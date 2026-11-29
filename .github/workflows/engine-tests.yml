@@ -74,7 +74,7 @@ jobs:
             -derivedDataPath build \
             -resultBundlePath "$RUNNER_TEMP/EngineTests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
-            -only-testing:HuefinEngineTests 2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E "ENGINE REPORT|HUEFIN SHARP|native_|any_|error:|Test Case|Executed" || true
+            -only-testing:HuefinEngineTests 2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E "ENGINE REPORT|HUEFIN SHARP|SOAK REPORT|native_|any_|error:|Test Case|Executed" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" "$RUNNER_TEMP/test.log"
 
       - name: Keep the results

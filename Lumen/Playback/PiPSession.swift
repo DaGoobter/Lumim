@@ -153,3 +153,56 @@ final class PiPSession: NSObject, AVPictureInPictureControllerDelegate {
         }
     }
 }
+
+
+/// Where Picture in Picture controllers go when their screen closes.
+///
+/// iOS's Picture in Picture service keeps talking to a controller for a while after an app lets go of it
+/// (swiping home just as a video closes, the little window animating away, an automatic pop-out being set up).
+/// Freeing the controller, its video layer or the player behind it during that time crashed the app inside
+/// Apple's code (crash reports from builds 73, 107 and 118). So retired controllers are switched off right away
+/// but kept alive, with everything they point at, until the app has been in the foreground and settled for a while.
+@MainActor
+enum PiPGraveyard {
+    private struct Grave { let controller: AVPictureInPictureController; let keep: [AnyObject]; let since: Date }
+    private static var graves: [Grave] = []
+    private static var sweeper: Timer?
+    private static var activeSince: Date? = UIApplication.shared.applicationState == .active ? Date() : nil
+    private static var watching = false
+
+    static func retire(_ controller: AVPictureInPictureController?, keeping keep: [AnyObject?] = []) {
+        guard let controller else { return }
+        controller.canStartPictureInPictureAutomaticallyFromInline = false
+        controller.delegate = nil
+        if controller.isPictureInPictureActive { controller.stopPictureInPicture() }
+        guard !graves.contains(where: { $0.controller === controller }) else { return }
+        graves.append(Grave(controller: controller, keep: keep.compactMap { $0 }, since: Date()))
+        watchAppState()
+        if sweeper == nil {
+            let t = Timer(timeInterval: 5, repeats: true) { _ in MainActor.assumeIsolated { sweep() } }
+            RunLoop.main.add(t, forMode: .common)
+            sweeper = t
+        }
+    }
+
+    private static func watchAppState() {
+        guard !watching else { return }
+        watching = true
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { activeSince = Date() }
+        }
+        nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { activeSince = nil }
+        }
+    }
+
+    private static func sweep() {
+        // Only let go while the app is in front, calm for 15 s, and the controller has been retired for 30 s.
+        guard UIApplication.shared.applicationState == .active, let since = activeSince,
+              Date().timeIntervalSince(since) > 15 else { return }
+        let now = Date()
+        graves.removeAll { !$0.controller.isPictureInPictureActive && now.timeIntervalSince($0.since) > 30 }
+        if graves.isEmpty { sweeper?.invalidate(); sweeper = nil }
+    }
+}

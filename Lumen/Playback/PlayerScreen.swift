@@ -648,22 +648,12 @@ final class VideoSurfaceHandle {
     var onPiPCreated: ((AVPictureInPictureController) -> Void)?
     /// Keeps the video view alive while it plays in Picture in Picture after the player screen closes.
     var container: UIView?
-    /// Old PiP controllers are kept a few seconds after their screen goes away. iOS's Picture in Picture service
-    /// can still be mid-update (e.g. you swiped home while the player closed) and would otherwise call into a
-    /// freed controller and crash the app (seen in crash reports from build 73).
-    private static var retired: [(AVPictureInPictureController, UIView?)] = []
-
-    /// Shut PiP for this surface down cleanly, unless the video is floating right now.
-    func retire() {
+    /// Shut PiP for this surface down cleanly, unless the video is floating right now. The controller, its video
+    /// view and the player go to PiPGraveyard, which keeps them alive until iOS is done with them.
+    @MainActor func retire() {
         guard let old = pip, !old.isPictureInPictureActive else { return }
-        old.canStartPictureInPictureAutomaticallyFromInline = false
-        old.delegate = nil
-        Self.retired.append((old, container))
+        PiPGraveyard.retire(old, keeping: [container, old.playerLayer, old.playerLayer.player])
         pip = nil
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(5))
-            if !Self.retired.isEmpty { Self.retired.removeFirst() }
-        }
     }
 
     func startPiP() {

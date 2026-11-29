@@ -672,6 +672,9 @@ struct EnginePlayerScreen: View {
         }
         .onChange(of: model?.coreGeneration) { _, _ in if let model { setUpNativePiP(model) } }
         .onDisappear {
+            // Let go of the engine's Picture in Picture controller safely (iOS may still be talking to it).
+            PiPGraveyard.retire(nativePiP, keeping: [model?.player as AnyObject?])
+            nativePiP = nil
             Task { await model?.stop() }
             // A warm-up that never made it into Picture in Picture shouldn't keep playing.
             if let standby, !PiPSession.shared.owns(standby) {
@@ -862,6 +865,7 @@ struct EnginePlayerScreen: View {
     /// video behind it, muted. Once it's playing at the same moment, the sound switches over and the picture
     /// shrinks into the corner, with no black screen or reload in between.
     private func setUpNativePiP(_ m: EnginePlayerModel) {
+        PiPGraveyard.retire(nativePiP, keeping: [m.player as AnyObject])
         nativePiP = nil
         #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
         if let native = m.player as? NativeCore { nativePiP = native.makePiPController() }
