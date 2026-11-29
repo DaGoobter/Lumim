@@ -21,7 +21,12 @@ jobs:
           echo "Using $X"; sudo xcode-select -s "$X"
 
       - name: Install tools
-        run: brew install xcodegen ffmpeg
+        run: |
+          brew install xcodegen ffmpeg gpac || brew install xcodegen ffmpeg
+          # dovi_tool (Dolby Vision metadata) for the Dolby Vision test clips; skipped if the download fails.
+          url=$(curl -fsSL https://api.github.com/repos/quietvoid/dovi_tool/releases/latest | grep -o 'https://[^"]*x86_64-apple-darwin[^"]*\.zip' | head -1)
+          [ -n "$url" ] && curl -fsSL -o /tmp/dovi.zip "$url" && unzip -o -q /tmp/dovi.zip -d /usr/local/bin && chmod +x /usr/local/bin/dovi_tool || echo "dovi_tool not available"
+          dovi_tool --version || true
 
       - name: Make the test clips
         run: scripts/make-test-clips.sh "$RUNNER_TEMP/clips"

@@ -33,5 +33,45 @@ mk any_avi_mpeg4_mp3.avi               $V $A -c:v mpeg4 -q:v 5 -c:a libmp3lame
 mk any_webm_vp9_opus.webm              $V $A -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -c:a libopus
 mk any_mkv_av1_opus.mkv                $V $A -c:v libsvtav1 -preset 12 -c:a libopus
 mk any_ts_mpeg2_ac3.ts                 $V $A -c:v mpeg2video -c:a ac3
+
+# ---- Torture pack: the hard cases from real libraries ----
+V60="-f lavfi -i testsrc2=size=1920x1080:rate=60:duration=6"
+mk native_mp4_h264_1080p60.mp4         $V60 -f lavfi -i sine=duration=6 $X264 -g 120 -c:a aac -tag:v avc1
+mk native_mkv_hevc10_4k60.mkv          -f lavfi -i testsrc2=size=3840x2160:rate=60:duration=3 -f lavfi -i sine=duration=3 $X265_10 $HDR -c:a eac3
+# Long, open GOPs with deep B-frame pyramids (UHD Blu-ray style).
+mk native_mkv_hevc10_opengop_b8.mkv    $V $A -c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -x265-params log-level=error:keyint=240:open-gop=1:bframes=8:b-pyramid=1 -c:a aac
+# Many tracks like big multi-language WEB-DLs: 11 audio + 39 subtitle tracks in one MP4.
+maps=""; ins=""; for i in $(seq 1 11); do ins="$ins -f lavfi -i sine=frequency=$((300+i*40)):sample_rate=48000:duration=8"; done
+sins=""; for i in $(seq 1 39); do sins="$sins -i $SRT"; done
+args="$V $ins $sins -map 0:v"; for i in $(seq 1 11); do args="$args -map $i:a"; done; for i in $(seq 12 50); do args="$args -map $i:s"; done
+mk native_mp4_hevc_11audio_39subs.mp4  $args $X265 -c:a eac3 -b:a 192k -c:s mov_text -tag:v hvc1
+# Odd MP4 layouts: fragmented, index at the end, start offset (edit list).
+mk native_mp4_h264_fragmented.mp4      $V $A $X264 -c:a aac -movflags frag_keyframe+empty_moov+default_base_moof
+mk native_mp4_h264_moov_at_end.mp4     $V $A $X264 -c:a aac
+mk native_mp4_h264_editlist.mp4        -ss 0.5 $V $A $X264 -c:a aac -output_ts_offset 0.4
+# 7.1 lossless sound and multichannel PCM.
+mk native_mkv_h264_truehd71.mkv        $V -f lavfi -i "sine=duration=8,aformat=channel_layouts=7.1" $X264 -c:a truehd -strict -2
+mk native_mkv_h264_pcm71.mkv           $V -f lavfi -i "sine=duration=8,aformat=channel_layouts=7.1" $X264 -c:a pcm_s24le
+# Anime-style styled subtitles with the font attached to the file.
+FONT=$(ls /System/Library/Fonts/Supplemental/*.ttf 2>/dev/null | head -1)
+if [ -n "$FONT" ]; then
+  mk native_mkv_hevc10_ass_fonts.mkv   $V $A -i "$ASS" -map 0 -map 1 -map 2 $X265_10 -c:a aac -c:s ass -attach "$FONT" -metadata:s:t mimetype=application/x-truetype-font
+fi
+# Dolby Vision: profile 8.1 (HDR10-compatible) and profile 5, made with dovi_tool + MP4Box when available.
+if command -v dovi_tool >/dev/null && command -v MP4Box >/dev/null; then
+  ffmpeg -nostdin -v error -y $V4K $X265_10 $HDR -an -f hevc base.hevc
+  for prof in 81 5; do
+    printf '{"cm_version":"V40","profile":"%s","length":96,"level6":{"max_display_mastering_luminance":1000,"min_display_mastering_luminance":1,"max_content_light_level":1000,"max_frame_average_light_level":400}}' \
+      "$([ $prof = 81 ] && echo 8.1 || echo 5)" > gen$prof.json
+    if dovi_tool generate -j gen$prof.json -o rpu$prof.bin >/dev/null 2>&1 && dovi_tool inject-rpu -i base.hevc --rpu-in rpu$prof.bin -o dv$prof.hevc >/dev/null 2>&1; then
+      p=$([ $prof = 81 ] && echo 8.1 || echo 5)
+      # Profile 8.1 plays on any HEVC decoder (the HDR10 base); profile 5 needs a Dolby Vision decoder (real devices).
+      f=$([ $prof = 81 ] && echo native_mp4_dv_p81.mp4 || echo any_mp4_dv_p5.mp4)
+      if MP4Box -quiet -add "dv$prof.hevc:dvp=$p:fps=24" -new "$f" >/dev/null 2>&1; then echo "made $f"; else echo "SKIPPED $f"; fi
+    else echo "SKIPPED dv profile $prof (dovi_tool)"; fi
+  done
+  rm -f base.hevc dv*.hevc rpu*.bin gen*.json
+else echo "SKIPPED Dolby Vision clips (dovi_tool / MP4Box not installed)"; fi
+
 rm -f "$SRT" "$ASS"
 ls -la
