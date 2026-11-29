@@ -125,6 +125,7 @@ targets:
         optional: true
       - path: Lumen/Playback/MPVCore.swift
       - path: Lumen/Playback/NativeCore.swift
+      - path: Lumen/Playback/Upscaler.swift
       - path: Lumen/Playback/EngineCore.swift
       - path: Shared/WatchShelf.swift
     dependencies:

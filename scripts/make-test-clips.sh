@@ -35,6 +35,8 @@ mk any_mkv_av1_opus.mkv                $V $A -c:v libsvtav1 -preset 12 -c:a libo
 mk any_ts_mpeg2_ac3.ts                 $V $A -c:v mpeg2video -c:a ac3
 
 # ---- Torture pack: the hard cases from real libraries ----
+# DVD-shaped: 720x480 stored, shown 16:9 (pixel aspect 32:27), the main target for Huefin Sharp.
+mk native_mkv_h264_sd_anamorphic.mkv   -f lavfi -i testsrc2=size=720x480:rate=30000/1001:duration=4 -f lavfi -i sine=duration=4 $X264 -vf setsar=32/27 -c:a ac3
 V60="-f lavfi -i testsrc2=size=1920x1080:rate=60:duration=6"
 mk native_mp4_h264_1080p60.mp4         $V60 -f lavfi -i sine=duration=6 $X264 -g 120 -c:a aac -tag:v avc1
 mk native_mkv_hevc10_4k60.mkv          -f lavfi -i testsrc2=size=3840x2160:rate=60:duration=3 -f lavfi -i sine=duration=3 $X265_10 $HDR -c:a eac3

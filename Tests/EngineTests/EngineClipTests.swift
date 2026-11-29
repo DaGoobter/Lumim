@@ -59,4 +59,37 @@ final class EngineClipTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+
+    /// Huefin Sharp: SD and 720p get enlarged for a 4K screen, in order, at the planned size, with detail kept;
+    /// HDR is left alone.
+    func testHuefinSharp() throws {
+        guard let dir = clipsDir else { throw XCTSkip("CLIPS_DIR not set") }
+        let cases: [(String, CGSize?)] = [
+            ("native_mkv_h264_sd_anamorphic.mkv", CGSize(width: 3840, height: 2160)),   // 720x480 @ 32:27 → 16:9
+            ("native_mp4_h264_avc1_aac.mp4", CGSize(width: 3840, height: 2160)),        // 720p ×3
+            ("native_mkv_hevc10_hdr10_4k.mkv", nil),                                     // HDR / 4K: untouched
+        ]
+        var report: [String] = []
+        for (name, expected) in cases {
+            let path = dir.appendingPathComponent(name).path
+            guard FileManager.default.fileExists(atPath: path) else { report.append("\(name): missing"); continue }
+            var result: VideoUpscaler.TestResult?
+            let done = expectation(description: name)
+            DispatchQueue.global().async { result = NativeCore.upscaleSelfTest(path: path); done.fulfill() }
+            if XCTWaiter().wait(for: [done], timeout: 60) != .completed { XCTFail("\(name): upscaler hung"); continue }
+            guard let r = result else { XCTFail("\(name): couldn't open"); continue }
+            report.append("\(name): \(r)")
+            guard let expected else { XCTAssertNil(r.planned, "\(name): should not be enlarged"); continue }
+            guard let plan = r.planned else { XCTFail("\(name): no upscale plan"); continue }
+            XCTAssertEqual(plan.output.width, expected.width, accuracy: 4, "\(name): wrong width \(plan.output)")
+            XCTAssertEqual(plan.output.height, expected.height, accuracy: 4, "\(name): wrong height \(plan.output)")
+            XCTAssertGreaterThanOrEqual(r.frames, 50, "\(name): only \(r.frames) frames came out")
+            XCTAssertTrue(r.inOrder, "\(name): frames came out of order")
+            XCTAssertEqual(r.size.width, plan.output.width, "\(name): frame isn't the planned size")
+            XCTAssertGreaterThan(r.detail, 0.01, "\(name): enlarged picture is blank or flat")
+        }
+        let text = report.joined(separator: "\n")
+        print("HUEFIN SHARP REPORT\n" + text)
+        let a = XCTAttachment(string: text); a.name = "huefin-sharp.txt"; a.lifetime = .keepAlways; add(a)
+    }
 }

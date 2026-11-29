@@ -195,6 +195,7 @@ struct TVSettingsView: View {
     @AppStorage(PlaybackPrefs.keys.autoCredits) private var autoCredits = false
     @AppStorage("prism.askWhoIsWatching") private var askWho = true
     @AppStorage(EnginePrefs.nativeKey) private var nativeEngine = true
+    @AppStorage(UpscalePrefs.key) private var upscale = true
 
     var body: some View {
         @Bindable var app = app
@@ -279,6 +280,7 @@ struct TVSettingsView: View {
                 Toggle("Skip intros automatically", isOn: $autoIntro)
                 Toggle("Go straight to the next episode at the credits", isOn: $autoCredits)
                 Toggle("Native Dolby Vision engine (beta)", isOn: $nativeEngine)
+                Toggle("Huefin Sharp: sharper SD and 720p", isOn: $upscale)
             }
             Section("Connection") {
                 LabeledContent("Using", value: app.route == .local ? "Home network" : "Remote address")

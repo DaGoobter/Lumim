@@ -73,6 +73,11 @@ final class NativeCore: NSObject, EngineCore {
     private var startWall = CACurrentMediaTime()
     /// How long opening took, for Stream info.
     private(set) var startTimings = ""
+    /// Huefin Sharp for this video (SD / 720p on a big screen); only touched on the video feed queue.
+    private var upscaler: VideoUpscaler?
+    /// What Huefin Sharp is doing, for the stats ("Huefin Sharp 720×480 → 3840×2160").
+    private(set) var upscaleLabel: String?
+    private var screenPixels = CGSize.zero
     private var demuxRunning = false
     private var audioStreamIndex: Int32 = -1
     private var subStreamIndex: Int32 = -1
@@ -182,6 +187,7 @@ final class NativeCore: NSObject, EngineCore {
 
     func load(_ url: URL, start: Double) {
         Self.prepareSurroundOutput()
+        screenPixels = UpscalePrefs.screenPixels
         teardown()
         currentURL = url
         lock.lock()
@@ -211,7 +217,7 @@ final class NativeCore: NSObject, EngineCore {
         demuxThread = nil
         layer.stopRequestingMediaData()
         audioRenderer.stopRequestingMediaData()
-        videoFeed.sync { layer.flush() }
+        videoFeed.sync { layer.flush(); upscaler?.reset() }
         audioFeed.sync { audioRenderer.flush() }
     }
 
@@ -243,6 +249,19 @@ final class NativeCore: NSObject, EngineCore {
         let timings = warmed != nil ? "opened ahead of time (Instant Play)"
                                     : String(format: "open %.2fs · first frame ready %.2fs", w.openSeconds, w.readySeconds)
         DispatchQueue.main.async { [weak self] in self?.startTimings = timings }
+        // Huefin Sharp: SD and 720p get enlarged on the GPU for big screens.
+        let up: VideoUpscaler? = VideoUpscaler.plan(format: format, screen: screenPixels).flatMap { VideoUpscaler(format: format, plan: $0) }
+        up?.onGiveUp = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.videoFeed.sync { self.upscaler = nil }
+                self.upscaleLabel = nil
+                self.seek(to: self.time)   // back to the normal path from the nearest keyframe
+            }
+        }
+        videoFeed.sync { self.upscaler = up }
+        let label = up?.label
+        DispatchQueue.main.async { [weak self] in self?.upscaleLabel = label }
         let durUs = ctx.pointee.duration
         // Files that don't record an average frame rate still have the base rate; without either the TV would never
         // switch to 24 Hz for a film.
@@ -348,7 +367,7 @@ final class NativeCore: NSObject, EngineCore {
                 lock.lock(); videoQ = []; audioQ = []; videoBytes = 0; eof = false; lastQueuedAudio = target; lastQueuedVideo = target
                 if target != s { snappedTo = target }
                 lock.unlock()
-                videoFeed.sync { layer.flush() }
+                videoFeed.sync { layer.flush(); upscaler?.reset() }
                 audioFeed.sync { audioRenderer.flush() }
                 seekTarget = target
             }
@@ -901,16 +920,32 @@ final class NativeCore: NSObject, EngineCore {
             while self.layer.isReadyForMoreMediaData {
                 self.lock.lock()
                 guard !self.videoQ.isEmpty else {
+                    let atEnd = self.eof
                     // Stop before saying we're waiting, so new data can never arrive in between and be missed.
                     self.layer.stopRequestingMediaData()
                     self.videoWaiting = true
                     self.lock.unlock()
+                    if atEnd, let up = self.upscaler { for f in up.drain() { self.layer.enqueue(f) } }
                     return
+                }
+                // Enlarged frames are big: keep only a short run of them queued ahead of the clock.
+                if self.upscaler != nil, let next = self.videoQ.first {
+                    let ahead = CMSampleBufferGetPresentationTimeStamp(next).seconds - self.sync.currentTime().seconds
+                    if ahead.isFinite && ahead > 0.6 {
+                        self.layer.stopRequestingMediaData()
+                        self.videoWaiting = true   // the clock wakes the feeder again in 50 ms
+                        self.lock.unlock()
+                        return
+                    }
                 }
                 let sb = self.videoQ.removeFirst()
                 self.videoBytes -= CMSampleBufferGetTotalSampleSize(sb)
                 self.lock.unlock()
-                self.layer.enqueue(sb)
+                if let up = self.upscaler {
+                    for f in up.process(sb) { self.layer.enqueue(f) }
+                } else {
+                    self.layer.enqueue(sb)
+                }
             }
         }
     }
@@ -1097,7 +1132,7 @@ final class NativeCore: NSObject, EngineCore {
         #else
         out = hdrLabel == "SDR" ? "SDR" : "HDR screen"
         #endif
-        return "\(hdrLabel) → \(out) · Apple decoder" + (audioLabel.isEmpty ? "" : " · \(audioLabel)")
+        return "\(hdrLabel) → \(out) · Apple decoder" + (upscaleLabel.map { " · \($0)" } ?? "") + (audioLabel.isEmpty ? "" : " · \(audioLabel)")
             + (startTimings.isEmpty ? "" : " · \(startTimings)")
     }
 
@@ -1561,6 +1596,30 @@ struct EngineSelfTest: CustomStringConvertible {
 }
 
 extension NativeCore {
+    /// Huefin Sharp check: runs the first couple of seconds of a clip through the upscaler for a 4K screen.
+    static func upscaleSelfTest(path: String, screen: CGSize = CGSize(width: 3840, height: 2160)) -> VideoUpscaler.TestResult? {
+        var fmt: UnsafeMutablePointer<AVFormatContext>?
+        guard avformat_open_input(&fmt, path, nil, nil) >= 0, let ctx = fmt else { return nil }
+        defer { var f: UnsafeMutablePointer<AVFormatContext>? = ctx; avformat_close_input(&f) }
+        guard avformat_find_stream_info(ctx, nil) >= 0 else { return nil }
+        let vi = av_find_best_stream(ctx, AVMEDIA_TYPE_VIDEO, -1, -1, nil, 0)
+        guard vi >= 0, let vs = ctx.pointee.streams[Int(vi)], let prepared = prepareVideo(ctx, vs, vi) else { return nil }
+        let core: NativeCore = Thread.isMainThread ? NativeCore() : DispatchQueue.main.sync { NativeCore() }
+        guard let format = core.makeVideoFormat(vs, config: prepared.config) else { return nil }
+        av_seek_frame(ctx, -1, 0, AVSEEK_FLAG_BACKWARD)
+        var samples: [CMSampleBuffer] = []
+        let pkt = av_packet_alloc()
+        defer { var p = pkt; av_packet_free(&p) }
+        var budget = 3000
+        while samples.count < 60, budget > 0, let p = pkt, av_read_frame(ctx, p) >= 0 {
+            defer { av_packet_unref(p) }
+            budget -= 1
+            guard p.pointee.stream_index == vi else { continue }
+            if let sb = core.videoSample(p, tb: vs.pointee.time_base, format: format, hideBefore: -1) { samples.append(sb) }
+        }
+        return VideoUpscaler.selfTest(format: format, samples: samples, screen: screen)
+    }
+
     static func selfTest(path: String) -> EngineSelfTest {
         var r = EngineSelfTest()
         let t0 = CACurrentMediaTime()

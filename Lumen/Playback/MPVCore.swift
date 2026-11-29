@@ -88,6 +88,9 @@ final class MPVCore: EngineCore {
             ("target-colorspace-hint", hdr ? "yes" : "no"),
             ("tone-mapping", "auto"), ("hdr-compute-peak", "auto"), ("gamut-mapping-mode", "auto"),
             ("video-rotate", "no"), ("keepaspect", "yes"),
+            // Huefin Sharp: a sharper, halo-free enlarging filter for low-resolution video.
+            ("scale", UpscalePrefs.enabled ? "ewa_lanczossharp" : "lanczos"), ("cscale", "spline36"),
+            ("scale-antiring", UpscalePrefs.enabled ? "0.6" : "0"),
             ("audio-channels", "auto"), ("volume-max", "200"),
             ("cache", "yes"), ("demuxer-max-bytes", "200MiB"), ("demuxer-max-back-bytes", "50MiB"), ("demuxer-readahead-secs", "30"),
             ("network-timeout", "30"), ("user-agent", "Huefin"),
