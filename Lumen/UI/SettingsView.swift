@@ -52,6 +52,22 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var app = app
         Form {
+            Section {
+                NavigationLink { RewindView() } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "sparkles.tv")
+                            .font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.ink)
+                            .frame(width: 46, height: 46)
+                            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.yellow))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Huefin Rewind").font(.headline)
+                            Text("Your year of watching, at a glance").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
             if isAdmin, let client = app.client {
                 Section {
                     NavigationLink { AdminDashboardView(client: client) } label: {

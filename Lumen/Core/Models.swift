@@ -74,6 +74,8 @@ struct UserItemData: Codable {
     let playedPercentage: Double?
     let isFavorite: Bool?
     let unplayedItemCount: Int?
+    var playCount: Int? = nil
+    var lastPlayedDate: String? = nil
 }
 
 struct MediaStream: Codable {
