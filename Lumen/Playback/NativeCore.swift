@@ -93,6 +93,10 @@ final class NativeCore: NSObject, EngineCore {
     /// The first frame shown since the last start or seek: where the frame grid sits (demux thread writes, under lock).
     private var frameBase: Double?
     @objc private func vsyncTick(_ link: CADisplayLink) {
+        if lastRefreshSeen > 0, vsyncPeriod > 0, case .playing = phase, link.timestamp - lastRefreshSeen > vsyncPeriod * 1.5 {
+            statsLock.lock(); refreshMisses += 1; statsLock.unlock()
+        }
+        lastRefreshSeen = link.timestamp
         lastVsync = link.timestamp
         let p = link.targetTimestamp - link.timestamp
         if p > 0.004 && p < 0.1 { vsyncPeriod = p }
@@ -133,6 +137,14 @@ final class NativeCore: NSObject, EngineCore {
     // Frame statistics, for playback reports (video feed queue writes, read under `statsLock`).
     private let statsLock = NSLock()
     private var framesHanded = 0, framesLate = 0, stallCount = 0
+    /// The clock itself: moments it moved slower than real time (it follows the sound, so a sound renderer running
+    /// short pauses it and the picture holds even though every frame was on time), and jumps forward.
+    private var clockHiccups = 0, clockLostMs = 0.0, clockJumps = 0
+    private var lastClockSample: (host: Double, media: Double)?
+    /// Feeders found nothing to hand over while playing (the queue ran dry).
+    private var audioDry = 0, videoDry = 0
+    /// Screen refreshes that came late (the display link skipped one or more).
+    private var refreshMisses = 0, lastRefreshSeen: CFTimeInterval = 0
     /// A frame handed to the screen after its moment had already passed can't be shown: it's dropped.
     private func countFrame(_ sb: CMSampleBuffer) {
         let pts = CMSampleBufferGetPresentationTimeStamp(sb).seconds
@@ -159,7 +171,11 @@ final class NativeCore: NSObject, EngineCore {
     }
     var frameReport: String {
         let s = frameStats
-        return String(format: "frames handed %d, late %d (dropped) · stalls %d · video %.3f fps", s.handed, s.late, s.stalls, frameRate)
+        statsLock.lock()
+        let clock = String(format: " · clock hiccups %d (%.0f ms lost), jumps %d · sound ran dry %d, video ran dry %d · refresh %.3f ms, missed %d",
+                           clockHiccups, clockLostMs, clockJumps, audioDry, videoDry, vsyncPeriod * 1000, refreshMisses)
+        statsLock.unlock()
+        return String(format: "frames handed %d, late %d (dropped) · stalls %d · video %.3f fps", s.handed, s.late, s.stalls, frameRate) + clock
             + (refreshPhase.map { String(format: " · refresh phase %.2f (0.50 ideal)", $0) } ?? "")
             + (upscaleLabel.map { " · \($0)" } ?? "")
     }
@@ -1207,6 +1223,7 @@ final class NativeCore: NSObject, EngineCore {
                 self.lock.lock()
                 guard !self.videoQ.isEmpty else {
                     let atEnd = self.eof
+                    if !atEnd { self.statsLock.lock(); self.videoDry += 1; self.statsLock.unlock() }
                     // Stop before saying we're waiting, so new data can never arrive in between and be missed.
                     self.layer.stopRequestingMediaData()
                     self.videoWaiting = true
@@ -1250,6 +1267,7 @@ final class NativeCore: NSObject, EngineCore {
             while self.audioRenderer.isReadyForMoreMediaData {
                 self.lock.lock()
                 guard !self.audioQ.isEmpty else {
+                    if !self.eof { self.statsLock.lock(); self.audioDry += 1; self.statsLock.unlock() }
                     // Stop before saying we're waiting, so new data can never arrive in between and be missed.
                     self.audioRenderer.stopRequestingMediaData()
                     self.audioWaiting = true
@@ -1273,6 +1291,20 @@ final class NativeCore: NSObject, EngineCore {
     }
 
     private func clockTick() {
+        // Is the clock keeping real time? (Measured at one instant: timer jitter doesn't matter.)
+        if case .playing = phase, !userPaused, sync.rate > 0 {
+            let h = CACurrentMediaTime(), m = sync.currentTime().seconds
+            if let last = lastClockSample {
+                let expected = (h - last.host) * Double(sync.rate), moved = m - last.media
+                statsLock.lock()
+                if expected - moved > 0.010 { clockHiccups += 1; clockLostMs += (expected - moved) * 1000 }
+                if moved - expected > 0.010 { clockJumps += 1 }
+                statsLock.unlock()
+            }
+            lastClockSample = (h, m)
+        } else {
+            lastClockSample = nil
+        }
         lock.lock(); let atEnd = eof; let lastMedia = max(lastQueuedVideo, audioStreamIndex >= 0 ? lastQueuedAudio : 0); lock.unlock()
         let ahead = bufferedAhead()
         // Safety net: if a feeder is idle but data is waiting, wake it.
