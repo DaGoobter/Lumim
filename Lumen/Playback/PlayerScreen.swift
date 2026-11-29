@@ -34,6 +34,7 @@ struct PlayerScreen: View {
             }
         }
         .environment(\.colorScheme, .dark)   // video always plays on black, whatever the app's look
+        .overlay { PlayerOverlayNotices() }    // messages and Watch Together reactions, over the video
         .task {
             guard useEngine == nil else { return }
             // Starting something new closes any video floating in Picture in Picture.

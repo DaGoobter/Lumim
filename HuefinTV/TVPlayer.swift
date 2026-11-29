@@ -134,6 +134,12 @@ final class PlayerModel {
     @ObservationIgnored private var diary: PlaybackDiary
     func trace(_ s: String) { diary.note(s) }
 
+    func react(_ emoji: String) {
+        guard let client else { return }
+        let me = app.session?.userName ?? "Someone"
+        Task { await SyncPlayManager.shared.react(emoji, client: client, me: me) }
+    }
+
     func start() async {
         trace("start")
         await load(item, startTicks: pendingSeek)
@@ -556,7 +562,14 @@ struct TVPlayerView: UIViewControllerRepresentable {
             })
         }
         vc.contextualActions = actions
-        vc.transportBarCustomMenuItems = subtitleMenus()
+        vc.transportBarCustomMenuItems = subtitleMenus() + reactionMenu()
+    }
+
+    /// Watch Together: send a reaction to the group.
+    @MainActor private func reactionMenu() -> [UIMenuElement] {
+        guard SyncPlayManager.shared.groupId != nil else { return [] }
+        let items = SyncPlayManager.reactionChoices.map { e in UIAction(title: e) { _ in model.react(e) } }
+        return [UIMenu(title: "React", image: UIImage(systemName: "face.smiling"), children: items)]
     }
 
     /// "Subtitles" (drawn by Huefin) and "Subtitle timing" in the player's top bar.
@@ -625,7 +638,10 @@ struct TVApplePlayerScreen: View {
 struct TVDrawnSubtitles: View {
     let model: PlayerModel
     var body: some View {
-        EngineSubtitleView(subtitle: model.drawnSubtitle, aspect: model.videoAspect)
+        ZStack {
+            EngineSubtitleView(subtitle: model.drawnSubtitle, aspect: model.videoAspect)
+            PlayerOverlayNotices()
+        }
     }
 }
 

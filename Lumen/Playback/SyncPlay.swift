@@ -280,6 +280,15 @@ struct SyncPlaySheet: View {
                             .font(.headline)
                         ForEach(sync.participants, id: \.self) { Label($0, systemImage: "person.fill") }
                         if let status = sync.status { Text(status).font(.footnote).foregroundStyle(.secondary) }
+                        HStack {
+                            ForEach(SyncPlayManager.reactionChoices, id: \.self) { e in
+                                Button(e) {
+                                    Task { await sync.react(e, client: client, me: app.session?.userName ?? "Someone") }
+                                }
+                                .font(.title2).buttonStyle(.borderless).frame(maxWidth: .infinity)
+                                .accessibilityLabel("React \(e)")
+                            }
+                        }
                         Button("Leave group", role: .destructive) { Task { await sync.leave(); dismiss() } }
                     } header: { Text("You're watching together") } footer: {
                         Text("Play, pause and seeking are shared with everyone in the group.")
@@ -352,3 +361,80 @@ struct SyncPlaySheet: View {
     }
 }
 #endif
+
+
+// MARK: - Reactions
+
+extension SyncPlayManager {
+    static let reactionChoices = ["😂", "😱", "😍", "👏", "😭", "🔥"]
+
+    /// Sends a reaction to everyone else in the group (their devices float it over the video).
+    /// Reaches people Jellyfin lets you send messages to: your own devices, and others' when you're an admin
+    /// or allowed to control other users.
+    func react(_ emoji: String, client: JellyfinClient, me: String) async {
+        SessionSocket.shared.reaction = .init(emoji: emoji, from: "You")
+        guard groupId != nil else { return }
+        var sessions: [[String: Any]] = []
+        if let data = try? await client.send("Sessions", query: ["controllableByUserId": client.userId, "activeWithinSeconds": "600"], method: "GET"),
+           let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] { sessions = list }
+        let names = Set(participants)
+        for s in sessions {
+            guard let id = s["Id"] as? String, (s["DeviceId"] as? String) != JellyfinClient.deviceId,
+                  let user = s["UserName"] as? String, names.contains(user) else { continue }
+            _ = try? await client.send("Sessions/\(id)/Message",
+                                       body: ["Header": SessionSocket.reactionHeader, "Text": "\(emoji)|\(me)", "TimeoutMs": 2500] as [String: Any])
+        }
+    }
+}
+
+/// Floats incoming reactions and messages over the video (the app's own banner is hidden under the player).
+struct PlayerOverlayNotices: View {
+    @State private var socket = SessionSocket.shared
+    @State private var floating: [SessionSocket.Reaction] = []
+
+    var body: some View {
+        ZStack {
+            ForEach(floating) { r in FloatingReaction(reaction: r) }
+            #if !os(tvOS)
+            if let n = socket.notice {
+                NoticeBanner(notice: n) { socket.notice = nil }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 20)
+                    .task(id: n.id) {
+                        try? await Task.sleep(for: .seconds(12))
+                        if socket.notice?.id == n.id { socket.notice = nil }
+                    }
+            }
+            #endif
+        }
+        .allowsHitTesting(socket.notice != nil)
+        .onChange(of: socket.reaction) { _, r in
+            guard let r else { return }
+            floating.append(r)
+            Task { try? await Task.sleep(for: .seconds(3.2)); floating.removeAll { $0.id == r.id } }
+        }
+    }
+}
+
+private struct FloatingReaction: View {
+    let reaction: SessionSocket.Reaction
+    @State private var up = false
+    private let x = CGFloat.random(in: -0.35...0.35)
+
+    var body: some View {
+        GeometryReader { geo in
+            VStack(spacing: 4) {
+                Text(reaction.emoji).font(.system(size: 64))
+                if !reaction.from.isEmpty {
+                    Text(reaction.from).font(.caption.bold()).foregroundStyle(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(.black.opacity(0.5), in: Capsule())
+                }
+            }
+            .position(x: geo.size.width * (0.82 + x * 0.3), y: up ? geo.size.height * 0.25 : geo.size.height * 0.85)
+            .opacity(up ? 0 : 1)
+            .scaleEffect(up ? 1.25 : 0.8)
+            .onAppear { withAnimation(.easeOut(duration: 3)) { up = true } }
+        }
+        .accessibilityLabel("\(reaction.from) reacted \(reaction.emoji)")
+    }
+}

@@ -381,6 +381,7 @@ private struct EngineOverlay: View {
         let m = model
         ZStack {
         EngineSubtitleView(subtitle: m.subtitle, aspect: m.player.videoAspect)
+        PlayerOverlayNotices()
         if m.isLoading && m.errorMessage == nil { ProgressView().scaleEffect(1.5) }
         if let e = m.errorMessage {
             VStack(spacing: 16) {

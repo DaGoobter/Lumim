@@ -15,6 +15,15 @@ final class SessionSocket {
     }
     var notice: Notice?
 
+    /// A Watch Together reaction ("😂" from Sam), floated over the video.
+    struct Reaction: Identifiable, Equatable {
+        let id = UUID()
+        let emoji: String
+        let from: String
+    }
+    var reaction: Reaction?
+    static let reactionHeader = "Huefin reaction"
+
     @ObservationIgnored private var client: JellyfinClient?
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var receiveTask: Task<Void, Never>?
@@ -151,6 +160,11 @@ final class SessionSocket {
         }
         #endif
         guard (d["Name"] as? String) == "DisplayMessage" else { return }
+        if (args["Header"] as? String) == Self.reactionHeader, let raw = args["Text"] as? String {
+            let parts = raw.split(separator: "|", maxSplits: 1).map(String.init)
+            reaction = Reaction(emoji: parts.first ?? raw, from: parts.count > 1 ? parts[1] : "")
+            return
+        }
         let text = args["Text"] as? String ?? ""
         guard !text.isEmpty else { return }
         notice = Notice(header: args["Header"] as? String ?? "Message", text: text)
