@@ -80,12 +80,48 @@ final class NativeCore: NSObject, EngineCore {
     private var lastShownPTS = -Double.infinity
 
     #if os(tvOS)
-    private var pacer: FramePacer?
-    /// For the pacer (any thread): the media clock, the frame grid, and the speed.
-    fileprivate func pacingState() -> (media: Double, rate: Double, base: Double?, frame: Double) {
+    /// The picture's clock: the sound's clock plus `videoOffset` (Apple TV).
+    private var videoTimebase: CMTimebase?
+    private var videoOffset = 0.0
+    private var lastCentring = 0.0
+
+    /// Where the TV's refreshes fall between frames on the picture's clock: 0.5 = half-way (safest).
+    private var videoRefreshPhase: Double? {
+        let r = vsyncPeriod
         lock.lock(); let base = frameBase; lock.unlock()
+        guard let tb = videoTimebase, r > 0, lastVsync > 0, let base, sync.rate > 0 else { return nil }
         let fd = gridDuration > 0 ? gridDuration : (frameRate > 0 ? 1 / Double(frameRate) : 0)
-        return (sync.currentTime().seconds, Double(sync.rate), base, fd)
+        guard fd > 0, abs(fd / r - (fd / r).rounded()) < 0.01 else { return nil }   // whole refreshes per frame only
+        let v = CMTimebaseGetTime(tb).seconds - (CACurrentMediaTime() - lastVsync) * Double(sync.rate)
+        var ph = (v - base).truncatingRemainder(dividingBy: r) / r
+        if ph < 0 { ph += 1 }
+        return ph
+    }
+
+    /// Twice a second while playing: if frames have drifted toward a refresh edge (a seek, the clock holding back,
+    /// slow drift), move the picture's clock back so they sit half-way again. At most half a frame, picture only;
+    /// usually it doesn't need to move at all.
+    private func keepFramesCentred() {
+        guard let tb = videoTimebase, case .playing = phase, !userPaused else { return }
+        let now = CACurrentMediaTime()
+        guard now - lastCentring > 0.5, let ph = videoRefreshPhase else { return }
+        lastCentring = now
+        guard ph < 0.3 || ph > 0.7 else { return }
+        let r = vsyncPeriod
+        var shift = (0.5 - ph) * r
+        // Keep the picture within half a frame of the sound.
+        let fd = gridDuration > 0 ? gridDuration : 1 / Double(frameRate)
+        if abs(videoOffset + shift) > 0.5 * fd { shift += (videoOffset + shift > 0 ? -r : r) }
+        videoOffset += shift
+        CMTimebaseSetTime(tb, time: CMTimeAdd(CMTimebaseGetTime(tb), CMTime(seconds: shift, preferredTimescale: 240_000)))
+        statsLock.lock(); centrings += 1; statsLock.unlock()
+        onNote?(String(format: "picture re-centred between refreshes (phase %.2f → 0.50, offset %+.1f ms)", ph, videoOffset * 1000))
+    }
+    /// After a seek or a new file: the picture's clock back on the sound's clock.
+    private func resetVideoOffset() {
+        guard let tb = videoTimebase else { return }
+        videoOffset = 0
+        CMTimebaseSetTime(tb, time: sync.currentTime())
     }
     #endif
 
@@ -120,6 +156,13 @@ final class NativeCore: NSObject, EngineCore {
 
     /// Starts (or resumes) the clock at `media`, timed so frames fall half-way between the screen's refreshes.
     private func startClock(at media: Double) {
+        #if os(tvOS)
+        // Apple TV keeps frames centred with a picture-only offset instead (keepFramesCentred): the sound isn't moved.
+        if videoTimebase != nil {
+            sync.setRate(rate, time: CMTime(seconds: media, preferredTimescale: 90_000))
+            return
+        }
+        #endif
         let fd = frameRate > 0 ? 1 / Double(frameRate) : 0
         let r = vsyncPeriod
         lock.lock(); let base = frameBase; lock.unlock()
@@ -155,6 +198,7 @@ final class NativeCore: NSObject, EngineCore {
     private var audioDry = 0, videoDry = 0
     /// Screen refreshes that came late (the display link skipped one or more).
     private var refreshMisses = 0, lastRefreshSeen: CFTimeInterval = 0
+    private var centrings = 0
     /// A frame handed to the screen after its moment had already passed can't be shown: it's dropped.
     private func countFrame(_ sb: CMSampleBuffer) {
         let pts = CMSampleBufferGetPresentationTimeStamp(sb).seconds
@@ -171,6 +215,9 @@ final class NativeCore: NSObject, EngineCore {
     }
     /// Where the screen's refreshes fall between frames right now: 0.5 = half-way (ideal), near 0 or 1 = on the edge.
     var refreshPhase: Double? {
+        #if os(tvOS)
+        if videoTimebase != nil { return videoRefreshPhase }
+        #endif
         let r = vsyncPeriod
         lock.lock(); let base = frameBase; lock.unlock()
         guard r > 0, lastVsync > 0, let base, sync.rate > 0 else { return nil }
@@ -182,8 +229,8 @@ final class NativeCore: NSObject, EngineCore {
     var frameReport: String {
         let s = frameStats
         statsLock.lock()
-        let clock = String(format: " · clock hiccups %d (%.0f ms lost), jumps %d · sound ran dry %d, video ran dry %d · refresh %.3f ms, missed %d",
-                           clockHiccups, clockLostMs, clockJumps, audioDry, videoDry, vsyncPeriod * 1000, refreshMisses)
+        let clock = String(format: " · clock hiccups %d (%.0f ms lost), jumps %d · sound ran dry %d, video ran dry %d · refresh %.3f ms, missed %d · picture re-centred %d",
+                           clockHiccups, clockLostMs, clockJumps, audioDry, videoDry, vsyncPeriod * 1000, refreshMisses, centrings)
         statsLock.unlock()
         return String(format: "frames handed %d, late %d (dropped) · stalls %d · video %.3f fps", s.handed, s.late, s.stalls, frameRate) + clock
             + (refreshPhase.map { String(format: " · refresh phase %.2f (0.50 ideal)", $0) } ?? "")
@@ -291,13 +338,14 @@ final class NativeCore: NSObject, EngineCore {
         layer = view.displayLayer
         super.init()
         #if os(tvOS)
-        // Apple TV: the picture is paced by Huefin on every screen refresh (see FramePacer), not left to the layer.
+        // Apple TV: the picture runs on its own clock that follows the sound's clock exactly, plus a small video-only
+        // offset that keeps frames half-way between the TV's refreshes (see keepFramesCentred).
         var tb: CMTimebase?
-        CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &tb)
+        CMTimebaseCreateWithSourceTimebase(allocator: kCFAllocatorDefault, sourceTimebase: sync.timebase, timebaseOut: &tb)
         if let tb {
-            CMTimebaseSetRate(tb, rate: 0)
+            CMTimebaseSetRate(tb, rate: 1)
             layer.controlTimebase = tb
-            pacer = FramePacer(core: self, timebase: tb)
+            videoTimebase = tb
         } else {
             sync.addRenderer(layer)
         }
@@ -476,9 +524,6 @@ final class NativeCore: NSObject, EngineCore {
     func destroy() {
         clock?.invalidate(); clock = nil
         vsyncLink?.invalidate(); vsyncLink = nil
-        #if os(tvOS)
-        pacer?.stop(); pacer = nil
-        #endif
         #if os(iOS)
         rateLink?.invalidate(); rateLink = nil
         #endif
@@ -1397,10 +1442,17 @@ final class NativeCore: NSObject, EngineCore {
                 phase = .playing
                 if userPaused { sync.setRate(0, time: CMTime(seconds: at, preferredTimescale: 90_000)) }
                 else { startClock(at: at) }
+                #if os(tvOS)
+                resetVideoOffset()
+                lastCentring = 0
+                #endif
                 if !startedOnce { startedOnce = true }
                 onPlaybackRestart?()
             }
         case .playing:
+            #if os(tvOS)
+            keepFramesCentred()
+            #endif
             if !atEnd && ahead < 0.25 && !userPaused {
                 statsLock.lock(); stallCount += 1; statsLock.unlock()
                 onNote?(String(format: "stalled at %.1f s (%.2f s buffered)", time, ahead))
@@ -2114,83 +2166,3 @@ final class PacketStash {
 }
 
 
-#if os(tvOS) && canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
-/// Shows each frame on the screen's refresh, the way Apple's own player does.
-///
-/// Left to itself, Apple TV's display layer decides which refresh each frame goes on from its timestamp. When the
-/// frames' moments sat close to a refresh, that choice wobbled: a frame stayed up an extra refresh, then the next one
-/// came on time. A small hitch every few seconds, with every frame delivered on time and a perfect clock (seen in
-/// playback reports from The Odyssey, Modern Family and Godzilla Minus One).
-///
-/// Now the layer runs on its own clock, which Huefin sets once per refresh, on its own thread, to the middle of the
-/// frame that belongs on that refresh. The choice of frame follows the sound's clock, but steps a whole number of
-/// frames per refresh and only re-syncs when it has drifted more than half a frame: every frame stays up for the
-/// same number of refreshes (one each at 23.976 Hz, the steady 3:2 rhythm at 60 Hz).
-final class FramePacer: NSObject {
-    private weak var core: NativeCore?
-    private let timebase: CMTimebase
-    private var thread: Thread?
-    private var runLoop: CFRunLoop?
-    private var link: CADisplayLink?
-    private var running = true
-    /// Position in frames (fractional) of what's on screen, kept half-way through a frame.
-    private var pos: Double?
-    private var lastTarget: CFTimeInterval = 0
-    private var lastBase: Double?
-
-    init(core: NativeCore, timebase: CMTimebase) {
-        self.core = core
-        self.timebase = timebase
-        super.init()
-        let t = Thread { [weak self] in self?.loop() }
-        t.name = "huefin.pacer"
-        t.qualityOfService = .userInteractive
-        thread = t
-        t.start()
-    }
-
-    private func loop() {
-        let rl = RunLoop.current
-        runLoop = CFRunLoopGetCurrent()
-        rl.add(Port(), forMode: .default)          // keeps the run loop alive between refreshes
-        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        l.add(to: rl, forMode: .default)
-        link = l
-        while running { _ = rl.run(mode: .default, before: .distantFuture) }
-        l.invalidate()
-    }
-
-    func stop() {
-        running = false
-        link?.invalidate()
-        if let runLoop { CFRunLoopStop(runLoop) }
-    }
-
-    @objc private func tick(_ l: CADisplayLink) {
-        guard let core else { return }
-        let st = core.pacingState()
-        let now = CACurrentMediaTime()
-        // The media moment at which this coming refresh appears on screen.
-        let m = st.media + (l.targetTimestamp - now) * st.rate
-        guard st.frame > 0, let base = st.base else {
-            CMTimebaseSetTime(timebase, time: CMTime(seconds: m, preferredTimescale: 240_000))
-            pos = nil
-            return
-        }
-        let c = (m - base) / st.frame                       // where the sound's clock says we are, in frames
-        if base != lastBase || pos == nil || st.rate == 0 {
-            pos = c.rounded(.down) + 0.5                       // re-sync: centre of the frame for this moment
-        } else if var p = pos {
-            let dt = l.targetTimestamp - lastTarget
-            p += max(0, dt) * st.rate / st.frame               // advance exactly one refresh's worth
-            if abs(c - p) > 0.6 { p = c.rounded(.down) + 0.5 } // drifted more than half a frame: re-sync once
-            pos = p
-        }
-        lastTarget = l.targetTimestamp
-        lastBase = base
-        let k = (pos ?? c).rounded(.down)
-        // The middle of frame k's slot: the layer shows frame k, never wavering between k and its neighbours.
-        CMTimebaseSetTime(timebase, time: CMTime(seconds: base + (k + 0.5) * st.frame, preferredTimescale: 240_000))
-    }
-}
-#endif
