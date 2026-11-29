@@ -130,6 +130,12 @@ final class NativeCore: NSObject, EngineCore {
     private var pendingExternal: [(URL, String, String?)] = []
     private(set) var videoFormat: CMVideoFormatDescription?
     private var frameRate: Float = 0
+    /// Steady frame timing: MKV/WebM store each frame's time rounded to the millisecond, so a 23.976 fps film's
+    /// frames arrive 41 or 42 ms apart instead of exactly 41.708. On a TV running at exactly 23.976 Hz that wobble
+    /// can push frames a refresh early or late (a constant slight stutter). Times within 2 ms of the film's
+    /// exact frame grid are put back on it.
+    private var gridDuration: Double = 0
+    private var gridBase: Double?
     private var dvProfile: Int = 0
     private var hdrLabel = "SDR"
     private var audioLabel = ""
@@ -165,7 +171,17 @@ final class NativeCore: NSObject, EngineCore {
 
     // MARK: - Loading
 
+    /// Lets surround sound reach the TV or receiver as surround: ask for every output channel the
+    /// HDMI / AirPlay route has (up to 7.1), so 5.1 and 7.1 sound isn't folded down to stereo on the way.
+    static func prepareSurroundOutput() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setSupportsMultichannelContent(true)
+        let most = session.maximumOutputNumberOfChannels
+        if most > 2 { try? session.setPreferredOutputNumberOfChannels(most) }
+    }
+
     func load(_ url: URL, start: Double) {
+        Self.prepareSurroundOutput()
         teardown()
         currentURL = url
         lock.lock()
@@ -228,7 +244,13 @@ final class NativeCore: NSObject, EngineCore {
                                     : String(format: "open %.2fs · first frame ready %.2fs", w.openSeconds, w.readySeconds)
         DispatchQueue.main.async { [weak self] in self?.startTimings = timings }
         let durUs = ctx.pointee.duration
-        let fps = vStream.pointee.avg_frame_rate
+        // Files that don't record an average frame rate still have the base rate; without either the TV would never
+        // switch to 24 Hz for a film.
+        var fps = vStream.pointee.avg_frame_rate
+        if fps.num <= 0 || fps.den <= 0 { fps = vStream.pointee.r_frame_rate }
+        let fpsValue = fps.den > 0 && fps.num > 0 ? Double(fps.num) / Double(fps.den) : 0
+        gridDuration = fpsValue >= 10 && fpsValue <= 120 ? 1 / fpsValue : 0
+        gridBase = nil
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.videoFormat = format
@@ -821,6 +843,23 @@ final class NativeCore: NSObject, EngineCore {
         var timing = CMSampleTimingInfo(duration: p.pointee.duration > 0 ? Self.cmTime(p.pointee.duration, tb) : .invalid,
                                         presentationTimeStamp: Self.cmTime(p.pointee.pts, tb),
                                         decodeTimeStamp: Self.cmTime(p.pointee.dts, tb))
+        // Coarse (millisecond) time bases only: those are the ones that wobble.
+        if gridDuration > 0, tb.num == 1, tb.den <= 1000, p.pointee.pts != AV_NOPTS {
+            func snap(_ t: Double) -> Double? {
+                guard let base = gridBase else { return nil }
+                let exact = base + ((t - base) / gridDuration).rounded() * gridDuration
+                return abs(exact - t) < 0.002 ? exact : nil
+            }
+            let pts = timing.presentationTimeStamp.seconds
+            if snap(pts) == nil { gridBase = pts }   // first frame, a seek, or a change of rhythm: start a new grid here
+            if let sp = snap(pts) {
+                timing.presentationTimeStamp = CMTime(seconds: sp, preferredTimescale: 240_000)
+                if timing.decodeTimeStamp.isValid, let sd = snap(timing.decodeTimeStamp.seconds) {
+                    timing.decodeTimeStamp = CMTime(seconds: min(sd, sp), preferredTimescale: 240_000)
+                }
+                timing.duration = CMTime(seconds: gridDuration, preferredTimescale: 240_000)
+            }
+        }
         var sz = size
         var sb: CMSampleBuffer?
         guard CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: format,
