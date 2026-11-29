@@ -140,6 +140,7 @@ final class EnginePlayerModel {
                 if !self.stopped { let sub = self.player.overlaySubtitle; if sub != self.subtitle { self.subtitle = sub } }
                 n += 1
                 if n % 5 == 0 { self.tick() }
+                if n % 300 == 0 { self.checkFrames() }   // every 30 s
             }
         }
         guard player.isReady else { errorMessage = "The Huefin Engine couldn't start on this device."; isLoading = false; return }
@@ -458,8 +459,41 @@ final class EnginePlayerModel {
         await load()
     }
 
+    /// What the screen is doing (refresh rate, Match Content), filled in by the screen; for reports.
+    @ObservationIgnored var displayInfo: (() -> String)?
+    @ObservationIgnored private var lastLate = 0
+
+    /// Every 30 s: frames that reached the screen too late to show are dropped frames, the uneven motion people
+    /// notice. Note them, and make sure a report goes to the server if it keeps happening.
+    private func checkFrames() {
+        #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
+        guard let native = player as? NativeCore, isPlaying else { return }
+        let s = native.frameStats
+        let newLate = s.late - lastLate
+        lastLate = s.late
+        if newLate > 0 { diary.note("\(newLate) frames late in the last 30 s · \(native.frameReport)") }
+        if newLate >= 12 { diary.flag("frames arriving too late to show (\(newLate) in 30 s)") }
+        #endif
+    }
+
+    /// "Send a playback report" from the player: everything about this playback, sent to your server now.
+    private(set) var reportSent = false
+    func sendReport() {
+        reportSent = true
+        var extra = "report requested at \(Int(currentTime)) s · \(pictureInfo)"
+        #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
+        if let native = player as? NativeCore { extra += " · \(native.frameReport)" }
+        #endif
+        if let d = displayInfo?() { extra += " · \(d)" }
+        diary.sendNow(client: client, extra: extra)
+    }
+
     func stop() async {
         guard !stopped else { return }
+        #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
+        if let native = player as? NativeCore { diary.note(native.frameReport) }
+        #endif
+        if let d = displayInfo?() { diary.note(d) }
         diary.note(pictureInfo.isEmpty ? "" : "picture: \(pictureInfo)")
         diary.end(client: client)
         poll?.cancel()

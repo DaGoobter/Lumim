@@ -17,7 +17,7 @@ final class EngineUIState {
 /// The small buttons next to the progress bar, like Apple's own player.
 enum EngineMenus {
     static let buttons: [(title: String, symbol: String)] = [("Subtitles", "captions.bubble"), ("Audio", "speaker.wave.2"),
-                                                             ("Speed", "gauge.with.dots.needle.67percent"), ("Subtitle timing", "timer")]
+                                                             ("Speed & report", "gauge.with.dots.needle.67percent"), ("Subtitle timing", "timer")]
     static let timingSteps: [Double] = [-0.5, -0.1, 0, 0.1, 0.5]
     static let audioSteps: [Double] = [-0.25, -0.05, 0, 0.05, 0.25]
     @MainActor static func audioExtras(_ m: EnginePlayerModel) -> [(name: String, on: Bool)] {
@@ -27,7 +27,7 @@ enum EngineMenus {
     }
     /// Rows that change a setting rather than pick a track keep the pop-up open.
     @MainActor static func keepsOpen(_ menu: Int, _ row: Int, _ m: EnginePlayerModel) -> Bool {
-        menu == 3 || (menu == 1 && row >= m.audioTracks.count)
+        menu == 3 || (menu == 1 && row >= m.audioTracks.count) || (menu == 2 && row == speeds.count)
     }
     static func timingLabel(_ d: Double) -> String {
         d == 0 ? "in sync" : String(format: "%@%.1f s %@", d > 0 ? "+" : "−", abs(d), d > 0 ? "later" : "earlier")
@@ -44,6 +44,7 @@ enum EngineMenus {
         case 0: return m.subtitleTracks.map { ($0.name, $0.index == m.subtitleTrack) }
         case 1: return m.audioTracks.map { ($0.name, $0.index == m.audioTrack) } + audioExtras(m)
         case 2: return speeds.map { ($0 == 1 ? "Normal" : String(format: "%gx", $0), $0 == m.speed) }
+            + [(m.reportSent ? "Playback report sent ✓" : "Something looks wrong? Send a playback report", false)]
         default: return timingSteps.map { ($0 == 0 ? "Reset" : String(format: "%@%.1f s", $0 > 0 ? "+" : "−", abs($0)), false) }
         }
     }
@@ -58,7 +59,9 @@ enum EngineMenus {
                 let step = audioSteps[extra - 1]
                 m.setAudioDelay(step == 0 ? 0 : m.audioDelay + step)   // voices before lips: +
             }
-        case 2: if speeds.indices.contains(row) { m.setSpeed(speeds[row]) }
+        case 2:
+            if speeds.indices.contains(row) { m.setSpeed(speeds[row]) }
+            else if row == speeds.count && !m.reportSent { m.sendReport() }
         default:
             // Subtitles too early: +. Too late: −.
             if timingSteps.indices.contains(row) { m.setSubtitleDelay(timingSteps[row] == 0 ? 0 : m.subtitleDelay + timingSteps[row]) }
@@ -204,6 +207,11 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         super.viewDidLoad()
         attachCore()
         model.onCoreChange = { [weak self] in self?.attachCore() }
+        model.displayInfo = { [weak self] in
+            let m = self?.view.window?.avDisplayManager
+            return "TV refresh \(UIScreen.main.maximumFramesPerSecond) Hz · Match Content \(m?.isDisplayCriteriaMatchingEnabled == true ? "on" : "off")"
+                + (m?.isDisplayModeSwitchInProgress == true ? " (switching)" : "")
+        }
         Task { await model.start(); reveal() }
     }
 

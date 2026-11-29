@@ -144,6 +144,11 @@ final class EngineSoakTests: XCTestCase {
             steps.append(finished ? (failed() ?? "?") : "NO END")
         }
         if let f = failed() { XCTFail("\(name): \(f)") }
+        // Frames that reach the screen after their moment are dropped: the stutter people see. The CI machine is
+        // slow, so allow some, but a starving feeder (like the 1080p-Sharp bug) drops most of them.
+        let st = core.frameStats
+        steps.append("late \(st.late)/\(st.handed)")
+        XCTAssertLessThanOrEqual(Double(st.late), Double(st.handed) * 0.2 + 3, "\(name): \(st.late) of \(st.handed) frames arrived too late to show")
         return steps.joined(separator: " · ")
     }
 }

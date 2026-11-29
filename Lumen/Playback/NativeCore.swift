@@ -78,6 +78,29 @@ final class NativeCore: NSObject, EngineCore {
     private var upscaler: VideoUpscaler?
     /// The latest enlarged picture handed to the screen (video feed queue only).
     private var lastShownPTS = -Double.infinity
+
+    // Frame statistics, for playback reports (video feed queue writes, read under `statsLock`).
+    private let statsLock = NSLock()
+    private var framesHanded = 0, framesLate = 0, stallCount = 0
+    /// A frame handed to the screen after its moment had already passed can't be shown: it's dropped.
+    private func countFrame(_ sb: CMSampleBuffer) {
+        let pts = CMSampleBufferGetPresentationTimeStamp(sb).seconds
+        var hidden = false
+        if let atts = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[String: Any]],
+           atts.first?[kCMSampleAttachmentKey_DoNotDisplay as String] as? Bool == true { hidden = true }
+        let late = !hidden && sync.rate > 0 && pts.isFinite && pts < sync.currentTime().seconds - 0.005
+        statsLock.lock(); framesHanded += 1; if late { framesLate += 1 }; statsLock.unlock()
+    }
+    /// "frames handed 1234, late 3 (dropped) · stalls 0 · 23.976 fps"
+    var frameStats: (handed: Int, late: Int, stalls: Int) {
+        statsLock.lock(); defer { statsLock.unlock() }
+        return (framesHanded, framesLate, stallCount)
+    }
+    var frameReport: String {
+        let s = frameStats
+        return String(format: "frames handed %d, late %d (dropped) · stalls %d · video %.3f fps", s.handed, s.late, s.stalls, frameRate)
+            + (upscaleLabel.map { " · \($0)" } ?? "")
+    }
     /// What Huefin Sharp is doing, for the stats ("Huefin Sharp 720×480 → 3840×2160").
     private(set) var upscaleLabel: String?
     private var screenPixels = CGSize.zero
@@ -1141,10 +1164,12 @@ final class NativeCore: NSObject, EngineCore {
                 self.lock.unlock()
                 if let up = self.upscaler {
                     for f in up.process(sb) {
+                        self.countFrame(f)
                         self.layer.enqueue(f)
                         self.lastShownPTS = CMSampleBufferGetPresentationTimeStamp(f).seconds
                     }
                 } else {
+                    self.countFrame(sb)
                     self.layer.enqueue(sb)
                 }
             }
@@ -1233,6 +1258,8 @@ final class NativeCore: NSObject, EngineCore {
             }
         case .playing:
             if !atEnd && ahead < 0.25 && !userPaused {
+                statsLock.lock(); stallCount += 1; statsLock.unlock()
+                onNote?(String(format: "stalled at %.1f s (%.2f s buffered)", time, ahead))
                 phase = .buffering
                 startWall = CACurrentMediaTime()
                 sync.rate = 0

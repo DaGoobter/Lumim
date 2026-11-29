@@ -45,6 +45,19 @@ final class PlaybackDiary {
         note("problem: \(why)")
     }
 
+    /// Something looked wrong without stopping playback (e.g. frames arriving too late to show): send on close.
+    private var flagged: String?
+    func flag(_ why: String) {
+        if flagged == nil { flagged = why }
+        note("flagged: \(why)")
+    }
+
+    /// The person pressed "Send a playback report": send what's here now (playback carries on).
+    func sendNow(client: JellyfinClient?, extra: String = "") {
+        if !extra.isEmpty { note(extra) }
+        upload(client: client, why: "sent by you from the player", force: true)
+    }
+
     /// Call once when the player closes. Sends the diary only when something went wrong.
     func end(client: JellyfinClient?, reason: String = "closed") {
         guard !ended else { return }
@@ -55,7 +68,13 @@ final class PlaybackDiary {
         if let problem { why = "error: \(problem)" }
         else if !everPlayed && seconds > 1.5 { why = "closed after \(Int(seconds)) s without the picture ever starting" }
         else if stalls >= 3 { why = "\(stalls) stalls" }
-        guard let why, Self.enabled, let client else { return }
+        else if let flagged { why = flagged }
+        guard let why else { return }
+        upload(client: client, why: why, force: false)
+    }
+
+    private func upload(client: JellyfinClient?, why: String, force: Bool) {
+        guard force || Self.enabled, let client else { return }
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         #if os(tvOS)
         let device = "Apple TV"
