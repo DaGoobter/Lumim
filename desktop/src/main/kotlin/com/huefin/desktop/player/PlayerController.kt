@@ -97,7 +97,12 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
     var item by mutableStateOf(start); private set
     var playing by mutableStateOf(false); private set
     var loading by mutableStateOf(true); private set
-    var error by mutableStateOf<String?>(null); private set
+    /** Sent to the person's own server only when playback goes wrong. */
+    private val diary = com.huefin.desktop.core.PlaybackDiary("Huefin Engine (mpv)", start.name ?: "")
+    private var errorState by mutableStateOf<String?>(null)
+    var error: String?
+        get() = errorState
+        private set(v) { errorState = v; if (v != null) diary.failed(v) }
     var positionMs by mutableStateOf(0L); private set
     var lengthMs by mutableStateOf(0L); private set
     var volume by mutableStateOf(100); private set
@@ -180,7 +185,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
             MpvApi.EVENT_VIDEO_RECONFIG -> pictureInfo = describePicture(p)
             MpvApi.EVENT_END_FILE -> when (reason) {
                 MpvApi.END_EOF -> onFinished()
-                MpvApi.END_ERROR -> if (isLive) scope.launch { reload() } else { error = "This couldn't be played (${p.errorText(err)})."; loading = false }
+                MpvApi.END_ERROR -> if (isLive) { diary.stalled(p.errorText(err)); scope.launch { reload() } } else { error = "This couldn't be played (${p.errorText(err)})."; loading = false }
             }
         }
     }
@@ -197,6 +202,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
         val p = mp ?: return
         restarted = false
         p.set("start", if (ticks > 0) "%.3f".format(java.util.Locale.US, ticks / 10_000_000.0) else "none")
+        diary.note("open $url")
         p.command("loadfile", url, "replace")
         subtitleDelay = com.huefin.desktop.core.Prefs.string("huefin.subDelay.${item.id}")?.toDoubleOrNull() ?: 0.0
         p.set("sub-delay", "%.1f".format(java.util.Locale.US, subtitleDelay))
@@ -286,7 +292,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
         val first = !reportedStart && playing
         if (!first && !force && (now - lastReport < 10_000 || !reportedStart)) return
         lastReport = now
-        if (first) reportedStart = true
+        if (first) { reportedStart = true; diary.playing() }
         val body = buildJsonObject {
             put("ItemId", item.id); mediaSourceId?.let { put("MediaSourceId", it) }; playSessionId?.let { put("PlaySessionId", it) }
             liveStreamId?.let { put("LiveStreamId", it) }
@@ -391,6 +397,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
     fun close() {
         if (closed) return
         closed = true
+        diary.end(client)
         if (active === this) active = null
         SyncPlay.unbind(this)
         report("Sessions/Playing/Stopped", true)

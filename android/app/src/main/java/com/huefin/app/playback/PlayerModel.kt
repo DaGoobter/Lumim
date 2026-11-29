@@ -39,7 +39,12 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     var buffering by mutableStateOf(false); private set
     var position by mutableStateOf(0.0); private set     // seconds
     var duration by mutableStateOf(0.0); private set
-    var error by mutableStateOf<String?>(null); private set
+    /** Sent to the person's own server only when playback goes wrong. */
+    private val diary = com.huefin.app.core.PlaybackDiary(if (backend is MpvBackend) "Huefin Engine (mpv)" else "Android player", request.item.name ?: "")
+    private var errorState by mutableStateOf<String?>(null)
+    var error: String?
+        get() = errorState
+        private set(v) { errorState = v; if (v != null) diary.failed(v) }
     var speed by mutableFloatStateOf(1f); private set
     var sleepAt by mutableStateOf<Long?>(null); private set
     var sleepAtEnd by mutableStateOf(false); private set
@@ -77,8 +82,8 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
 
     init {
         backend.onEnded = { com.huefin.app.core.CrashReport.step("Video ended"); scope.launch { ended() } }
-        backend.onError = { msg -> com.huefin.app.core.CrashReport.step("Playback error: $msg"); scope.launch { if (isLive) reconnectLive() else { error = msg; loading = false } } }
-        backend.onReady = { com.huefin.app.core.CrashReport.step("Video playing"); scope.launch { loading = false } }
+        backend.onError = { msg -> com.huefin.app.core.CrashReport.step("Playback error: $msg"); scope.launch { if (isLive) { diary.stalled(msg); reconnectLive() } else { error = msg; loading = false } } }
+        backend.onReady = { com.huefin.app.core.CrashReport.step("Video playing"); diary.playing(); scope.launch { loading = false } }
     }
 
     fun start() {
@@ -135,6 +140,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
             else -> { error = "The server can't stream this item."; loading = false; return }
         }
         com.huefin.app.core.CrashReport.step("Starting: $playMethod · ${src.container} · ${src.videoStream?.codec} ${src.videoStream?.videoRangeType} · audio ${src.audioStreams.joinToString { it.codec ?: "?" }}")
+        diary.note("$playMethod · ${src.container} · ${src.videoStream?.codec} ${src.videoStream?.videoRangeType} · audio ${src.audioStreams.joinToString { it.codec ?: "?" }} · $url")
         backend.prepare(url, if (isLive) 0 else startMs, subs, hls)
         restoreSubtitleDelay()
         report("Sessions/Playing")
@@ -384,6 +390,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
 
     suspend fun stop() {
         if (stopped) return
+        diary.end(client)
         report("Sessions/Playing/Stopped")
         stopped = true
         if (active === this) active = null
