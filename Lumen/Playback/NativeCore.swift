@@ -76,6 +76,8 @@ final class NativeCore: NSObject, EngineCore {
     private(set) var startTimings = ""
     /// Huefin Sharp for this video (SD / 720p on a big screen); only touched on the video feed queue.
     private var upscaler: VideoUpscaler?
+    /// The latest enlarged picture handed to the screen (video feed queue only).
+    private var lastShownPTS = -Double.infinity
     /// What Huefin Sharp is doing, for the stats ("Huefin Sharp 720×480 → 3840×2160").
     private(set) var upscaleLabel: String?
     private var screenPixels = CGSize.zero
@@ -334,7 +336,7 @@ final class NativeCore: NSObject, EngineCore {
         demuxThread = nil
         layer.stopRequestingMediaData()
         audioRenderer.stopRequestingMediaData()
-        videoFeed.sync { layer.flush(); upscaler?.reset() }
+        videoFeed.sync { layer.flush(); upscaler?.reset(); lastShownPTS = -.infinity }
         audioFeed.sync { audioRenderer.flush() }
     }
 
@@ -493,7 +495,7 @@ final class NativeCore: NSObject, EngineCore {
                 lock.lock(); videoQ = []; audioQ = []; videoBytes = 0; eof = false; lastQueuedAudio = target; lastQueuedVideo = target
                 if target != s { snappedTo = target }
                 lock.unlock()
-                videoFeed.sync { layer.flush(); upscaler?.reset() }
+                videoFeed.sync { layer.flush(); upscaler?.reset(); lastShownPTS = -.infinity }
                 audioFeed.sync { audioRenderer.flush() }
                 seekTarget = target
                 lastVideoDTS = nil; lastAudioPTS = nil; skipVideoThrough = nil; skipAudioThrough = nil; recovery = nil; shortFile = false
@@ -1122,10 +1124,11 @@ final class NativeCore: NSObject, EngineCore {
                     return
                 }
                 // Enlarged frames are big: keep only a short run of them queued ahead of the clock.
-                if let up = self.upscaler, let next = self.videoQ.first {
-                    // 4K frames are four times bigger: keep a shorter run of them.
-                    let limit = up.plan.output.height > 1500 ? 0.35 : 0.6
-                    let ahead = CMSampleBufferGetPresentationTimeStamp(next).seconds - self.sync.currentTime().seconds
+                if let up = self.upscaler {
+                    // Measured from the finished pictures already handed to the screen (they trail the compressed
+                    // queue by the decoder's reordering, about a quarter second): keep a real cushion of them.
+                    let limit = up.plan.output.height > 1500 ? 0.7 : 1.0
+                    let ahead = self.lastShownPTS - self.sync.currentTime().seconds
                     if ahead.isFinite && ahead > limit {
                         self.layer.stopRequestingMediaData()
                         self.videoWaiting = true   // the clock wakes the feeder again in 50 ms
@@ -1137,7 +1140,10 @@ final class NativeCore: NSObject, EngineCore {
                 self.videoBytes -= CMSampleBufferGetTotalSampleSize(sb)
                 self.lock.unlock()
                 if let up = self.upscaler {
-                    for f in up.process(sb) { self.layer.enqueue(f) }
+                    for f in up.process(sb) {
+                        self.layer.enqueue(f)
+                        self.lastShownPTS = CMSampleBufferGetPresentationTimeStamp(f).seconds
+                    }
                 } else {
                     self.layer.enqueue(sb)
                 }

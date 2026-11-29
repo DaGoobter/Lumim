@@ -196,7 +196,7 @@ struct TVSettingsView: View {
     @AppStorage("prism.askWhoIsWatching") private var askWho = true
     @AppStorage(EnginePrefs.nativeKey) private var nativeEngine = true
     @AppStorage(UpscalePrefs.key) private var upscale = true
-    @AppStorage(UpscalePrefs.hdKey) private var upscaleHD = true
+    @AppStorage(UpscalePrefs.hdKey) private var upscaleHD = false
 
     var body: some View {
         @Bindable var app = app
@@ -282,7 +282,7 @@ struct TVSettingsView: View {
                 Toggle("Go straight to the next episode at the credits", isOn: $autoCredits)
                 Toggle("Native Dolby Vision engine (beta)", isOn: $nativeEngine)
                 Toggle("Huefin Sharp: sharper SD and 720p", isOn: $upscale)
-                if upscale { Toggle("Huefin Sharp for 1080p on a 4K TV", isOn: $upscaleHD) }
+                if upscale { Toggle("Huefin Sharp for 1080p on a 4K TV (beta)", isOn: $upscaleHD) }
             }
             Section("Connection") {
                 LabeledContent("Using", value: app.route == .local ? "Home network" : "Remote address")
