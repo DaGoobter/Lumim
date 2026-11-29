@@ -135,7 +135,33 @@ final class NativeCore: NSObject, EngineCore {
     private var currentURL: URL?
     private var pendingExternal: [(URL, String, String?)] = []
     private(set) var videoFormat: CMVideoFormatDescription?
-    private var frameRate: Float = 0
+    private var frameRate: Float = 0 { didSet { updateScreenRate() } }
+
+    #if os(iOS)
+    /// ProMotion iPhones and iPads: ask the screen to refresh at a whole multiple of the video's frame rate
+    /// (120 Hz for 24 fps, 100 Hz for 25), so every frame stays on screen for the same time. Without this the
+    /// screen ran at 60 Hz and 24 fps film alternated 2 and 3 refreshes per frame (uneven motion on pans).
+    private var rateLink: CADisplayLink?
+    @objc private func rateTick() {}
+    private func updateScreenRate() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.rateLink?.invalidate(); self.rateLink = nil
+            let fps = self.frameRate
+            guard fps >= 10, fps <= 120 else { return }
+            let maxHz = Float(UIScreen.main.maximumFramesPerSecond)
+            let multiple = max(1, (maxHz / fps).rounded(.down))
+            let target = fps * multiple
+            let link = CADisplayLink(target: self, selector: #selector(self.rateTick))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: target, maximum: target, preferred: target)
+            link.add(to: .main, forMode: .common)
+            self.rateLink = link
+            self.onNote?(String(format: "screen asked for %.2f Hz (video %.3f fps, screen max %.0f Hz)", target, fps, maxHz))
+        }
+    }
+    #else
+    private func updateScreenRate() {}
+    #endif
     /// Steady frame timing: MKV/WebM store each frame's time rounded to the millisecond, so a 23.976 fps film's
     /// frames arrive 41 or 42 ms apart instead of exactly 41.708. On a TV running at exactly 23.976 Hz that wobble
     /// can push frames a refresh early or late (a constant slight stutter). Times within 2 ms of the film's
@@ -314,6 +340,9 @@ final class NativeCore: NSObject, EngineCore {
 
     func destroy() {
         clock?.invalidate(); clock = nil
+        #if os(iOS)
+        rateLink?.invalidate(); rateLink = nil
+        #endif
         NotificationCenter.default.removeObserver(self)
         teardown()
         sync.setRate(0, time: .zero)
@@ -1313,8 +1342,15 @@ final class NativeCore: NSObject, EngineCore {
     var displaySignature: String { hdrLabel + "@" + String(frameRate) }
 
     /// With the real format description, the TV switches into Dolby Vision (or HDR10/HLG) and the film's frame rate.
+    /// The video's frame rate, for the Apple TV's "match frame rate" check.
+    var videoFrameRate: Float { frameRate }
+
     @MainActor func matchDisplay(in window: UIWindow?) -> Bool {
-        guard let manager = window?.avDisplayManager, manager.isDisplayCriteriaMatchingEnabled, let videoFormat else { return false }
+        guard let manager = window?.avDisplayManager, manager.isDisplayCriteriaMatchingEnabled, let videoFormat else {
+            onNote?("TV mode not switched: Match Content is \(window?.avDisplayManager.isDisplayCriteriaMatchingEnabled == true ? "on" : "off") in the Apple TV's settings")
+            return false
+        }
+        onNote?(String(format: "TV asked for %.3f fps · %@", frameRate, hdrLabel))
         manager.preferredDisplayCriteria = AVDisplayCriteria(refreshRate: frameRate, formatDescription: videoFormat)
         return true
     }

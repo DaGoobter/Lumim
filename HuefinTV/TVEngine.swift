@@ -221,7 +221,12 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
     private var matchedGamma: String?
     private func matchDisplay() {
         let gamma = model.player.displaySignature
-        guard gamma != matchedGamma, model.player.matchDisplay(in: view.window) else { return }
+        guard gamma != matchedGamma else { return }
+        guard model.player.matchDisplay(in: view.window) else {
+            matchedGamma = gamma
+            suggestMatchContent()
+            return
+        }
         matchedGamma = gamma
         let wasPaused = model.player.isPaused
         model.player.pause()
@@ -233,6 +238,36 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
             }
             if !wasPaused { self?.model.player.play() }
         }
+    }
+
+    /// Films are 24 frames a second; a TV left at 60 Hz shows them unevenly (2 and 3 refreshes per frame).
+    /// The Apple TV only switches to the film's rate when Match Content is on, so say so (once).
+    private func suggestMatchContent() {
+        #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
+        guard let native = model.player as? NativeCore else { return }
+        let fps = native.videoFrameRate
+        #else
+        let fps: Float = 0
+        #endif
+        guard fps > 0, view.window?.avDisplayManager.isDisplayCriteriaMatchingEnabled == false else { return }
+        // 30 and 60 fps fit a 60 Hz TV evenly; 24 and 25 don't.
+        let even = [29.97, 30, 59.94, 60].contains { abs(Double(fps) - $0) < 0.05 }
+        let key = "huefin.matchContentTipShown"
+        guard !even, !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let tip = UILabel()
+        tip.text = "For smoother motion: Settings → Video and Audio → Match Content → turn on Match Frame Rate"
+        tip.font = .preferredFont(forTextStyle: .callout)
+        tip.textColor = .white
+        tip.textAlignment = .center
+        tip.backgroundColor = UIColor.black.withAlphaComponent(0.75)
+        tip.layer.cornerRadius = 18; tip.clipsToBounds = true
+        tip.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(tip)
+        NSLayoutConstraint.activate([tip.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                                     tip.topAnchor.constraint(equalTo: view.topAnchor, constant: 60),
+                                     tip.widthAnchor.constraint(equalToConstant: 1300), tip.heightAnchor.constraint(equalToConstant: 80)])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { UIView.animate(withDuration: 0.4, animations: { tip.alpha = 0 }) { _ in tip.removeFromSuperview() } }
     }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [view] }

@@ -40,6 +40,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
+        CADisableMinimumFrameDurationOnPhone: true
         NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLName: com.huefin.links
