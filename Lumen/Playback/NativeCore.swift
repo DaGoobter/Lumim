@@ -161,7 +161,7 @@ final class NativeCore: NSObject, EngineCore {
         nc.addObserver(self, selector: #selector(audioFlushedBySystem), name: .AVSampleBufferAudioRendererWasFlushedAutomatically, object: audioRenderer)
         if #available(iOS 17.0, tvOS 17.0, *) {
             // A different output (AirPods, a receiver switching modes, HDMI to speaker): rebuild the sound for it.
-            nc.addObserver(self, selector: #selector(audioOutputChanged), name: AVSampleBufferAudioRenderer.outputConfigurationDidChangeNotification, object: audioRenderer)
+            nc.addObserver(self, selector: #selector(audioOutputChanged), name: .AVSampleBufferAudioRendererOutputConfigurationDidChange, object: audioRenderer)
         }
         // Calls, Siri, alarms: pause, and carry on afterwards if the system says to.
         nc.addObserver(self, selector: #selector(audioInterrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
