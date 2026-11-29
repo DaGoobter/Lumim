@@ -199,6 +199,11 @@ struct TVSettingsView: View {
     var body: some View {
         @Bindable var app = app
         List {
+            Section {
+                NavigationLink { TVRewindView() } label: {
+                    Label("Huefin Rewind — your year of watching", systemImage: "sparkles.tv")
+                }
+            }
             Section("Who's watching") {
                 ForEach(app.accounts, id: \.key) { a in
                     Button {
