@@ -14,6 +14,7 @@ import Libswresample
 private let AV_NOPTS: Int64 = .min
 private let AVERR_EOF: Int32 = -0x2046_4F45          // FFERRTAG('E','O','F',' ')
 private let AVERR_EAGAIN: Int32 = -35                // AVERROR(EAGAIN) on Apple platforms
+private let AVERR_INVALIDDATA: Int32 = -0x4144_4E49   // FFERRTAG('I','N','D','A')
 
 /// The layer Apple's own video pipeline draws into.
 final class NativeVideoView: UIView {
@@ -403,7 +404,9 @@ final class NativeCore: NSObject, EngineCore {
                 recovery = rec
                 // A file whose header promises more than it holds: the same "end" three times in a row, with nothing
                 // new read in between, is the real end.
-                if isEOF && rec.tries >= 3 && reached <= rec.reached + 0.01 {
+                // A file on this device, or damaged data at the cut: no connection to come back, so same rule.
+                let noConnection = currentURL?.isFileURL == true || r == AVERR_INVALIDDATA
+                if (isEOF || noConnection) && rec.tries >= 3 && reached <= rec.reached + 0.01 {
                     trace("file ends at \(String(format: "%.1f", reached)) s (header said \(String(format: "%.1f", fileSeconds)) s)")
                     lock.lock(); eof = true; lock.unlock()
                     recovery = nil; shortFile = true
