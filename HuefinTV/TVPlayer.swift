@@ -124,11 +124,12 @@ final class PlayerModel {
     // MARK: Trace (sent to the server when playback ends within a few seconds, to find out why)
     @ObservationIgnored private let opened = Date()
     @ObservationIgnored private var traceLines: [String] = []
+    @ObservationIgnored private var everStarted = false
     func trace(_ s: String) {
         traceLines.append(String(format: "%6.2fs ", Date().timeIntervalSince(opened)) + s)
     }
     private func uploadTraceIfQuick() {
-        guard Date().timeIntervalSince(opened) < 20, let client else { return }
+        guard Date().timeIntervalSince(opened) < 20 || !everStarted, let client else { return }
         trace("close called from:\n" + Thread.callStackSymbols.prefix(14).joined(separator: "\n"))
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let text = "Huefin Apple TV quick-close trace (build \(build)) item=\(item.name ?? "") live=\(isLive)\n" + traceLines.joined(separator: "\n")
@@ -240,6 +241,8 @@ final class PlayerModel {
                         if !SyncPlayManager.shared.controls(self) { self.player.play() }
                         await self.report("Sessions/Playing", force: true)
                         self.reportedStart = true
+                        self.everStarted = true
+                        self.trace("playing")
                     case .failed:
                         if self.isLive { try? await Task.sleep(for: .seconds(2)); await self.load(self.item, startTicks: 0); return }
                         self.errorMessage = playerItem.error?.localizedDescription ?? "This couldn't be played."
