@@ -125,8 +125,10 @@ final class NativeCore: NSObject, EngineCore {
         if phase < 0 { phase += r }
         var host = lastVsync + phase
         while host < now + 0.03 { host += r }
-        sync.setRate(rate, time: CMTime(seconds: media, preferredTimescale: 90_000),
-                     atHostTime: CMTime(seconds: host, preferredTimescale: 1_000_000_000))
+        // Hand the start instant over in the host clock's own terms (now + the wait), not as an absolute number.
+        let hostNow = CMClockGetTime(CMClockGetHostTimeClock())
+        let start = CMTimeAdd(hostNow, CMTime(seconds: host - CACurrentMediaTime(), preferredTimescale: 1_000_000_000))
+        sync.setRate(rate, time: CMTime(seconds: media, preferredTimescale: 90_000), atHostTime: start)
         onNote?(String(format: "clock lined up with the screen: refresh %.3f ms, frame %.3f ms", r * 1000, fd * 1000))
     }
 
