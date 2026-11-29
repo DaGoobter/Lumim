@@ -94,6 +94,8 @@ final class VideoUpscaler {
     /// GPU milliseconds per frame, for the stats.
     private(set) var lastMilliseconds = 0.0
 
+    /// Stop enlarging on a device that can't keep up (off in tests, where the GPU is emulated).
+    var adaptive = true
     /// Huefin's sharpness, 0 (soft) … 1 (crisp).
     var sharpness: Float = 0.55
 
@@ -191,9 +193,9 @@ final class VideoUpscaler {
         return out.compactMap { pts, dur, image in
             let t0 = CACurrentMediaTime()
             let result = scaling ? enlarge(image) : nil
-            if scaling {
-                let ms = (CACurrentMediaTime() - t0) * 1000
-                lastMilliseconds = ms
+            let ms = (CACurrentMediaTime() - t0) * 1000
+            if scaling { lastMilliseconds = ms }
+            if scaling && adaptive {
                 // Keep well inside the frame's time; a device that can't, stops enlarging (picture still plays).
                 let budget = (dur.isValid && dur.seconds > 0 ? dur.seconds : 1 / 30.0) * 1000 * 0.6
                 slowFrames = ms > budget ? slowFrames + 1 : max(0, slowFrames - 1)
@@ -360,6 +362,7 @@ extension VideoUpscaler {
         guard let plan = plan(format: format, screen: screen, enabled: true) else { return r }
         r.planned = plan
         guard let up = VideoUpscaler(format: format, plan: plan) else { return r }
+        up.adaptive = false
         var out: [CMSampleBuffer] = []
         var ms = 0.0, n = 0
         for s in samples {
@@ -382,14 +385,15 @@ extension VideoUpscaler {
                 let w = CVPixelBufferGetWidthOfPlane(img, 0), h = CVPixelBufferGetHeightOfPlane(img, 0)
                 let row = CVPixelBufferGetBytesPerRowOfPlane(img, 0)
                 let p = base.assumingMemoryBound(to: UInt8.self)
-                var total = 0.0, count = 0
+                var sum = 0.0, sq = 0.0, count = 0.0
                 for y in stride(from: 0, to: h, by: 7) {
-                    for x in stride(from: 0, to: w - 1, by: 5) {
-                        total += abs(Double(p[y * row + x]) - Double(p[y * row + x + 1])) / 255
-                        count += 1
+                    for x in stride(from: 0, to: w, by: 5) {
+                        let v = Double(p[y * row + x]) / 255
+                        sum += v; sq += v * v; count += 1
                     }
                 }
-                r.detail = count > 0 ? total / Double(count) : 0
+                let mean = count > 0 ? sum / count : 0
+                r.detail = count > 0 ? (sq / count - mean * mean).squareRoot() : 0
             }
             CVPixelBufferUnlockBaseAddress(img, .readOnly)
         }

@@ -65,8 +65,8 @@ final class EngineClipTests: XCTestCase {
     func testHuefinSharp() throws {
         guard let dir = clipsDir else { throw XCTSkip("CLIPS_DIR not set") }
         let cases: [(String, CGSize?)] = [
-            ("native_mkv_h264_sd_anamorphic.mkv", CGSize(width: 3840, height: 2160)),   // 720x480 @ 32:27 → 16:9
-            ("native_mp4_h264_avc1_aac.mp4", CGSize(width: 3840, height: 2160)),        // 720p ×3
+            ("native_mkv_h264_sd_anamorphic.mkv", CGSize(width: 1920, height: 1080)),   // 720x480 @ 32:27 → 16:9
+            ("native_mp4_h264_avc1_aac.mp4", CGSize(width: 1920, height: 1080)),        // 720p ×1.5
             ("native_mkv_hevc10_hdr10_4k.mkv", nil),                                     // HDR / 4K: untouched
         ]
         var report: [String] = []
@@ -76,7 +76,7 @@ final class EngineClipTests: XCTestCase {
             var result: VideoUpscaler.TestResult?
             let done = expectation(description: name)
             DispatchQueue.global().async { result = NativeCore.upscaleSelfTest(path: path); done.fulfill() }
-            if XCTWaiter().wait(for: [done], timeout: 60) != .completed { XCTFail("\(name): upscaler hung"); continue }
+            if XCTWaiter().wait(for: [done], timeout: 120) != .completed { XCTFail("\(name): upscaler hung"); continue }
             guard let r = result else { XCTFail("\(name): couldn't open"); continue }
             report.append("\(name): \(r)")
             guard let expected else { XCTAssertNil(r.planned, "\(name): should not be enlarged"); continue }
@@ -86,7 +86,7 @@ final class EngineClipTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(r.frames, 50, "\(name): only \(r.frames) frames came out")
             XCTAssertTrue(r.inOrder, "\(name): frames came out of order")
             XCTAssertEqual(r.size.width, plan.output.width, "\(name): frame isn't the planned size")
-            XCTAssertGreaterThan(r.detail, 0.01, "\(name): enlarged picture is blank or flat")
+            XCTAssertGreaterThan(r.detail, 0.08, "\(name): enlarged picture is blank or flat (spread \(r.detail))")
         }
         let text = report.joined(separator: "\n")
         print("HUEFIN SHARP REPORT\n" + text)

@@ -1596,8 +1596,9 @@ struct EngineSelfTest: CustomStringConvertible {
 }
 
 extension NativeCore {
-    /// Huefin Sharp check: runs the first couple of seconds of a clip through the upscaler for a 4K screen.
-    static func upscaleSelfTest(path: String, screen: CGSize = CGSize(width: 3840, height: 2160)) -> VideoUpscaler.TestResult? {
+    /// Huefin Sharp check: runs the first couple of seconds of a clip through the upscaler (1080p screen by default:
+    /// the CI simulator's GPU is emulated and far too slow for 4K, while real devices take a few milliseconds).
+    static func upscaleSelfTest(path: String, screen: CGSize = CGSize(width: 1920, height: 1080)) -> VideoUpscaler.TestResult? {
         var fmt: UnsafeMutablePointer<AVFormatContext>?
         guard avformat_open_input(&fmt, path, nil, nil) >= 0, let ctx = fmt else { return nil }
         defer { var f: UnsafeMutablePointer<AVFormatContext>? = ctx; avformat_close_input(&f) }
