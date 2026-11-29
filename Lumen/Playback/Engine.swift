@@ -88,7 +88,20 @@ enum EngineDecider {
         // The item page already asked; pressing Play reuses that answer for two minutes instead of asking again.
         let key = "\(item.id)|\(mediaSourceId ?? "")|\(maxBitrate)|\(client.baseURL.absoluteString)"
         if let (p, at) = await MainActor.run(body: { recent[key] }), Date().timeIntervalSince(at) < 120 { return p }
-        let p = await askServer(item: item, client: client, maxBitrate: maxBitrate, mediaSourceId: mediaSourceId)
+        var p = await askServer(item: item, client: client, maxBitrate: maxBitrate, mediaSourceId: mediaSourceId)
+        #if os(tvOS)
+        // Apple TV prefers Apple's player when the picture can pass through untouched (see useEngine).
+        let picture: Set<String> = ["VideoRangeTypeNotSupported", "VideoCodecNotSupported", "VideoCodecTagNotSupported",
+                                    "VideoProfileNotSupported", "VideoLevelNotSupported", "VideoBitDepthNotSupported",
+                                    "VideoResolutionNotSupported", "UnknownVideoStreamInfo", "InterlacedVideoNotSupported"]
+        if p.kind == .prismEngine, PlaybackEngine.current == .auto, picture.isDisjoint(with: p.reasons) {
+            let audio = p.reasons.contains { $0.hasPrefix("Audio") }
+            p = Playability(kind: .repackaged,
+                            detail: audio ? "Same picture, repackaged by the server; the sound is converted for Apple's player."
+                                          : "Same picture and sound, just repackaged on the fly (light work for the server).",
+                            reasons: p.reasons, nativeOK: p.nativeOK)
+        }
+        #endif
         if p.kind != .unknown { await MainActor.run { recent[key] = (p, Date()) } }
         return p
     }
@@ -146,9 +159,17 @@ enum EngineDecider {
         // The native core plays the original itself with real Picture in Picture, so it can take everything it handles.
         return p.kind == .prismEngine && (p.nativeOK || !picture.isDisjoint(with: p.reasons))
         #else
+        // Apple TV on Automatic: Apple's player whenever the picture can go through untouched. It's the smoothest
+        // on the TV (frame timing locked to the screen); for MKV the server just repackages the file (picture
+        // copied as is, sound converted only if Apple can't play it). The Huefin Engine takes over only when the
+        // server would have to re-encode the picture itself (Dolby Vision Profile 7, an HDR type or codec Apple
+        // can't decode). "Huefin Engine always" in Settings still plays everything in the engine.
         let p = await playability(for: request.item, client: client, maxBitrate: maxBitrate,
                                   mediaSourceId: request.mediaSourceId)
-        return p.kind == .prismEngine
+        let picture: Set<String> = ["VideoRangeTypeNotSupported", "VideoCodecNotSupported", "VideoCodecTagNotSupported",
+                                    "VideoProfileNotSupported", "VideoLevelNotSupported", "VideoBitDepthNotSupported",
+                                    "VideoResolutionNotSupported", "UnknownVideoStreamInfo", "InterlacedVideoNotSupported"]
+        return p.kind == .prismEngine && !picture.isDisjoint(with: p.reasons)
         #endif
     }
 }
