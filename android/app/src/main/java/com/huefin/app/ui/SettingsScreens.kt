@@ -63,6 +63,11 @@ fun SettingsScreen(nav: NavHostController) {
     LaunchedEffect(AppState.session?.key) { isAdmin = c?.isAdministrator() == true; canFamily = c?.canControlOthers() == true }
     key(tick) {
     FormScreen("Settings", nav) {
+        item {
+            FormSection {
+                FormRow("Huefin Rewind", "Your year of watching, at a glance", Icons.Filled.AutoAwesome, Hue.sun, chevron = true, onClick = { nav.navigate("rewind") })
+            }
+        }
         if (isAdmin) item {
             FormSection {
                 FormRow("Server Dashboard", "Now playing, stats, libraries, users, logs", Icons.Filled.Dns, Hue.violet, chevron = true, onClick = { nav.navigate("admin") })
