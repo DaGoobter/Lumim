@@ -9,6 +9,9 @@ enum UpscalePrefs {
     static let key = "huefin.upscale"
     /// On unless turned off in Settings.
     static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+    /// 1080p on 4K screens too (on unless turned off).
+    static let hdKey = "huefin.upscaleHD"
+    static var hdEnabled: Bool { UserDefaults.standard.object(forKey: hdKey) as? Bool ?? true }
 
     /// The screen's size in pixels, landscape (read on the main thread).
     static var screenPixels: CGSize {
@@ -29,7 +32,11 @@ enum UpscalePrefs {
 /// with ringing control and contrast-adaptive sharpening; colour is scaled smoothly. HDR and Dolby Vision are left
 /// alone. If a device can't keep up, it quietly stops enlarging and shows the decoded frames as they are.
 final class VideoUpscaler {
-    struct Plan: Equatable { let source: CGSize; let output: CGSize }
+    struct Plan: Equatable {
+        let source: CGSize; let output: CGSize
+        /// HEVC is often 10-bit: keep 10 bits through the enlarging so skies and shadows don't band.
+        var tenBit = false
+    }
 
     /// Whether to enlarge this video, and to what size. nil = play it the normal way.
     static func plan(format: CMVideoFormatDescription, screen: CGSize, enabled: Bool = UpscalePrefs.enabled) -> Plan? {
@@ -44,7 +51,8 @@ final class VideoUpscaler {
         }
         let d = CMVideoFormatDescriptionGetDimensions(format)
         let w = Double(d.width), h = Double(d.height)
-        guard w > 0, h > 0, h <= 720, w <= 1280 else { return nil }
+        guard w > 0, h > 0, h <= 1088, w <= 1920 else { return nil }
+        if h > 720 && !UpscalePrefs.hdEnabled { return nil }
         // Anamorphic DVDs (720×480 shown as 16:9): bake the shape into the enlarged picture.
         var par = 1.0
         if let p = ext[kCMFormatDescriptionExtension_PixelAspectRatio as String] as? [String: Any],
@@ -58,7 +66,8 @@ final class VideoUpscaler {
         let scale = min(screenH / h, screenW / displayW)
         guard scale >= 1.4 else { return nil }   // too little to gain
         func even(_ v: Double) -> Double { (v / 2).rounded() * 2 }
-        return Plan(source: CGSize(width: w, height: h), output: CGSize(width: even(displayW * scale), height: even(h * scale)))
+        return Plan(source: CGSize(width: w, height: h), output: CGSize(width: even(displayW * scale), height: even(h * scale)),
+                    tenBit: codec == kCMVideoCodecType_HEVC)
     }
 
     let plan: Plan
@@ -70,6 +79,9 @@ final class VideoUpscaler {
     }
 
     private let device: MTLDevice
+    private let pixelFormat: OSType
+    private let lumaFormat: MTLPixelFormat
+    private let chromaFormat: MTLPixelFormat
     private let queue: MTLCommandQueue
     private let lumaPass: MTLComputePipelineState
     private let sharpenPass: MTLComputePipelineState
@@ -118,8 +130,12 @@ final class VideoUpscaler {
         guard CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &cache) == kCVReturnSuccess, let cache else { return nil }
         textures = cache
         let ow = Int(plan.output.width), oh = Int(plan.output.height)
+        let pf: OSType = plan.tenBit ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        pixelFormat = pf
+        lumaFormat = plan.tenBit ? .r16Unorm : .r8Unorm
+        chromaFormat = plan.tenBit ? .rg16Unorm : .rg8Unorm
         let attrs: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferPixelFormatTypeKey as String: pf,
             kCVPixelBufferWidthKey as String: ow, kCVPixelBufferHeightKey as String: oh,
             kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
             kCVPixelBufferMetalCompatibilityKey as String: true,
@@ -148,7 +164,7 @@ final class VideoUpscaler {
 
     private func makeSession() -> Bool {
         let dest: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferPixelFormatTypeKey as String: pixelFormat,
             kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
             kCVPixelBufferMetalCompatibilityKey as String: true,
         ]
@@ -231,8 +247,8 @@ final class VideoUpscaler {
     private func enlarge(_ image: CVPixelBuffer) -> CVPixelBuffer? {
         var outBuf: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &outBuf) == kCVReturnSuccess, let outBuf,
-              let inY = texture(image, plane: 0, format: .r8Unorm), let inC = texture(image, plane: 1, format: .rg8Unorm),
-              let outY = texture(outBuf, plane: 0, format: .r8Unorm), let outC = texture(outBuf, plane: 1, format: .rg8Unorm),
+              let inY = texture(image, plane: 0, format: lumaFormat), let inC = texture(image, plane: 1, format: chromaFormat),
+              let outY = texture(outBuf, plane: 0, format: lumaFormat), let outC = texture(outBuf, plane: 1, format: chromaFormat),
               let cb = queue.makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder()
         else { return nil }
         var sharp = sharpness
@@ -371,10 +387,11 @@ extension VideoUpscaler {
         var size = CGSize.zero
         var inOrder = true
         var averageMs = 0.0
+        var tenBit = false
         var detail = 0.0     // average brightness change between neighbours: higher = more detail survived
         var description: String {
             "plan=\(planned.map { "\(Int($0.source.width))x\(Int($0.source.height))→\(Int($0.output.width))x\(Int($0.output.height))" } ?? "none") " +
-            "frames=\(frames) size=\(Int(size.width))x\(Int(size.height)) ordered=\(inOrder) gpu=\(String(format: "%.1f", averageMs))ms detail=\(String(format: "%.4f", detail))"
+            "tenBit=\(tenBit) frames=\(frames) size=\(Int(size.width))x\(Int(size.height)) ordered=\(inOrder) gpu=\(String(format: "%.1f", averageMs))ms detail=\(String(format: "%.4f", detail))"
         }
     }
 
@@ -383,6 +400,7 @@ extension VideoUpscaler {
         var r = TestResult()
         guard let plan = plan(format: format, screen: screen, enabled: true) else { return r }
         r.planned = plan
+        r.tenBit = plan.tenBit
         guard let up = VideoUpscaler(format: format, plan: plan) else { return r }
         up.adaptive = false
         var out: [CMSampleBuffer] = []
@@ -406,11 +424,13 @@ extension VideoUpscaler {
             if let base = CVPixelBufferGetBaseAddressOfPlane(img, 0) {
                 let w = CVPixelBufferGetWidthOfPlane(img, 0), h = CVPixelBufferGetHeightOfPlane(img, 0)
                 let row = CVPixelBufferGetBytesPerRowOfPlane(img, 0)
-                let p = base.assumingMemoryBound(to: UInt8.self)
+                let tenBit = CVPixelBufferGetPixelFormatType(img) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
                 var sum = 0.0, sq = 0.0, count = 0.0
                 for y in stride(from: 0, to: h, by: 7) {
                     for x in stride(from: 0, to: w, by: 5) {
-                        let v = Double(p[y * row + x]) / 255
+                        let v = tenBit
+                            ? Double(base.advanced(by: y * row).assumingMemoryBound(to: UInt16.self)[x] >> 6) / 1023
+                            : Double(base.advanced(by: y * row).assumingMemoryBound(to: UInt8.self)[x]) / 255
                         sum += v; sq += v * v; count += 1
                     }
                 }

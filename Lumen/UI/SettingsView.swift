@@ -368,11 +368,11 @@ struct SettingsView: View {
                     ForEach(PlaybackEngine.allCases) { Text($0.label).tag($0.rawValue) }
                 }
                 Toggle("Native Dolby Vision engine (beta)", isOn: $nativeEngine)
-                Toggle("Huefin Sharp (sharper SD and 720p)", isOn: $upscale)
+                Toggle("Huefin Sharp (sharper SD, 720p and 1080p on 4K screens)", isOn: $upscale)
             } header: {
                 Text("Playback engine")
             } footer: {
-                Text("The native engine plays MKV and MP4 files itself through Apple's own video system: true Dolby Vision, Atmos and Picture in Picture, with nothing converted by the server. Anything it can't show as intended (like Dolby Vision Profile 7) plays in Huefin's mpv engine instead. Automatic uses Apple's player whenever it can play the original (best for Dolby Vision, HDR, AirPlay and Picture in Picture). For files it can't, like many MKV, AVI, DTS or TrueHD files, Huefin switches to its own engine and plays the original instead of making your server convert it. Each title's page shows which will happen. Huefin Sharp enlarges DVD-quality and 720p video on the GPU with detail-preserving sharpening, for a crisper picture on big screens; HDR is left as it is.")
+                Text("The native engine plays MKV and MP4 files itself through Apple's own video system: true Dolby Vision, Atmos and Picture in Picture, with nothing converted by the server. Anything it can't show as intended (like Dolby Vision Profile 7) plays in Huefin's mpv engine instead. Automatic uses Apple's player whenever it can play the original (best for Dolby Vision, HDR, AirPlay and Picture in Picture). For files it can't, like many MKV, AVI, DTS or TrueHD files, Huefin switches to its own engine and plays the original instead of making your server convert it. Each title's page shows which will happen. Huefin Sharp enlarges DVD-quality, 720p and (on 4K screens) 1080p video on the GPU with detail-preserving sharpening, for a crisper picture on big screens; HDR is left as it is.")
             }
 
             Section {

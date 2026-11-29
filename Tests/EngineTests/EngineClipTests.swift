@@ -64,18 +64,22 @@ final class EngineClipTests: XCTestCase {
     /// HDR is left alone.
     func testHuefinSharp() throws {
         guard let dir = clipsDir else { throw XCTSkip("CLIPS_DIR not set") }
-        let cases: [(String, CGSize?)] = [
-            ("native_mkv_h264_sd_anamorphic.mkv", CGSize(width: 1920, height: 1080)),   // 720x480 @ 32:27 → 16:9
-            ("native_mp4_h264_avc1_aac.mp4", CGSize(width: 1920, height: 1080)),        // 720p ×1.5
-            ("native_mkv_hevc10_hdr10_4k.mkv", nil),                                     // HDR / 4K: untouched
+        let hd = CGSize(width: 1920, height: 1080), uhd = CGSize(width: 3840, height: 2160)
+        // (clip, screen, expected output size or nil = left alone, 10-bit expected)
+        let cases: [(String, CGSize, CGSize?, Bool)] = [
+            ("native_mkv_h264_sd_anamorphic.mkv", hd, hd, false),   // 720x480 @ 32:27 → 16:9
+            ("native_mp4_h264_avc1_aac.mp4", hd, hd, false),        // 720p ×1.5
+            ("native_mkv_hevc10_srt_ass.mkv", hd, hd, true),        // 10-bit HEVC stays 10-bit
+            ("native_mp4_h264_1080p60.mp4", uhd, uhd, false),       // 1080p on a 4K TV
+            ("native_mkv_hevc10_hdr10_4k.mkv", uhd, nil, false),    // HDR / 4K: untouched
         ]
         var report: [String] = []
-        for (name, expected) in cases {
+        for (name, screen, expected, tenBit) in cases {
             let path = dir.appendingPathComponent(name).path
             guard FileManager.default.fileExists(atPath: path) else { report.append("\(name): missing"); continue }
             var result: VideoUpscaler.TestResult?
             let done = expectation(description: name)
-            DispatchQueue.global().async { result = NativeCore.upscaleSelfTest(path: path); done.fulfill() }
+            DispatchQueue.global().async { result = NativeCore.upscaleSelfTest(path: path, screen: screen); done.fulfill() }
             if XCTWaiter().wait(for: [done], timeout: 120) != .completed { XCTFail("\(name): upscaler hung"); continue }
             guard let r = result else { XCTFail("\(name): couldn't open"); continue }
             report.append("\(name): \(r)")
@@ -85,6 +89,7 @@ final class EngineClipTests: XCTestCase {
             XCTAssertEqual(plan.output.height, expected.height, accuracy: 4, "\(name): wrong height \(plan.output)")
             XCTAssertGreaterThanOrEqual(r.frames, 50, "\(name): only \(r.frames) frames came out")
             XCTAssertTrue(r.inOrder, "\(name): frames came out of order")
+            XCTAssertEqual(r.tenBit, tenBit, "\(name): wrong bit depth")
             XCTAssertEqual(r.size.width, plan.output.width, "\(name): frame isn't the planned size")
             XCTAssertGreaterThan(r.detail, 0.08, "\(name): enlarged picture is blank or flat (spread \(r.detail))")
         }

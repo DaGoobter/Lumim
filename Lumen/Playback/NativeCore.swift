@@ -1093,9 +1093,11 @@ final class NativeCore: NSObject, EngineCore {
                     return
                 }
                 // Enlarged frames are big: keep only a short run of them queued ahead of the clock.
-                if self.upscaler != nil, let next = self.videoQ.first {
+                if let up = self.upscaler, let next = self.videoQ.first {
+                    // 4K frames are four times bigger: keep a shorter run of them.
+                    let limit = up.plan.output.height > 1500 ? 0.35 : 0.6
                     let ahead = CMSampleBufferGetPresentationTimeStamp(next).seconds - self.sync.currentTime().seconds
-                    if ahead.isFinite && ahead > 0.6 {
+                    if ahead.isFinite && ahead > limit {
                         self.layer.stopRequestingMediaData()
                         self.videoWaiting = true   // the clock wakes the feeder again in 50 ms
                         self.lock.unlock()
