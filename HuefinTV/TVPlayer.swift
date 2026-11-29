@@ -40,6 +40,14 @@ final class PlayerModel {
     @ObservationIgnored private var skipped: Set<Double> = []
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var lastSkipLabel: String?
+    /// When the last stream failed. tvOS closes its own player when a stream fails; that isn't the person leaving.
+    @ObservationIgnored private(set) var lastFailure: Date?
+    @ObservationIgnored private(set) var reconnecting = false
+    @ObservationIgnored private var liveReconnects: [Date] = []
+    /// True right after a failure or while reconnecting, when a closing player should be put back, not left.
+    var playerClosedByFailure: Bool {
+        reconnecting || (lastFailure.map { Date().timeIntervalSince($0) < 3 } ?? false)
+    }
 
     // MARK: Subtitles drawn by Huefin (in sync, original file keeps playing, adjustable timing)
     private(set) var drawnSubtitle: EngineSubtitle?
@@ -184,6 +192,8 @@ final class PlayerModel {
                                             playSessionId: info.playSessionId, maxBitrate: app.playbackBitrate, audioIndex: audioIndex)
                 }
                 method = "Transcode"
+                await waitForLivePlaylist(url, client: client)
+                guard !closed else { return }
             } else if src.supportsDirectPlay == true && !custom {
                 url = client.directPlayURL(itemId: target.id, mediaSourceId: src.id, container: src.container)
                 method = "DirectPlay"
@@ -228,9 +238,14 @@ final class PlayerModel {
                         self.reportedStart = true
                         self.diary.playing()
                     case .failed:
+                        self.lastFailure = Date()
                         if self.isLive {
                             self.diary.stalled("live stream failed: \(playerItem.error.map { "\($0)" } ?? "") \(playerItem.errorLog()?.events.last.map { "\($0.errorStatusCode) \($0.errorDomain) \($0.errorComment ?? "")" } ?? "")")
-                            try? await Task.sleep(for: .seconds(2)); await self.load(self.item, startTicks: 0); return
+                            if await self.reconnectLive() { return }
+                            self.errorMessage = "This channel isn't sending a picture right now. Try again in a moment, or pick another channel."
+                            self.diary.failed("live: gave up after several reconnects")
+                            self.isLoading = false
+                            return
                         }
                         self.errorMessage = playerItem.error?.localizedDescription ?? "This couldn't be played."
                         self.diary.failed("\(playerItem.error.map { "\($0)" } ?? "item failed") \(playerItem.errorLog()?.events.last.map { "\($0.errorStatusCode) \($0.errorComment ?? "")" } ?? "")")
@@ -250,6 +265,49 @@ final class PlayerModel {
             diary.failed(error.localizedDescription)
             isLoading = false
         }
+    }
+
+    /// Live TV: the server needs a few seconds to tune and write the first pieces of the stream.
+    /// Handing Apple's player the playlist before then makes it fail at once, so wait until it has video in it.
+    private func waitForLivePlaylist(_ url: URL, client: JellyfinClient) async {
+        var req = URLRequest(url: url)
+        req.setValue(client.authorizationHeader, forHTTPHeaderField: "Authorization")
+        req.timeoutInterval = 8
+        let started = Date()
+        while Date().timeIntervalSince(started) < 20, !closed {
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               (resp as? HTTPURLResponse)?.statusCode == 200,
+               let text = String(data: data, encoding: .utf8) {
+                // A master playlist points at a variant; a media playlist lists segments.
+                if text.contains("#EXTINF") { trace("live playlist ready after \(Int(Date().timeIntervalSince(started) * 1000)) ms"); return }
+                if text.contains("#EXT-X-STREAM-INF"),
+                   let line = text.split(whereSeparator: \.isNewline).first(where: { !$0.hasPrefix("#") && !$0.isEmpty }),
+                   let variant = URL(string: String(line), relativeTo: url)?.absoluteURL {
+                    req.url = variant
+                    continue
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(600))
+        }
+        trace("live playlist still empty after 20 s; trying anyway")
+    }
+
+    /// Reopens a live channel cleanly (closing the old tuner session first). Gives up after 4 tries in 2 minutes.
+    private func reconnectLive() async -> Bool {
+        guard isLive, !closed, let client else { return false }
+        guard !reconnecting else { return true }
+        let now = Date()
+        liveReconnects = liveReconnects.filter { now.timeIntervalSince($0) < 120 } + [now]
+        guard liveReconnects.count <= 4 else { return false }
+        reconnecting = true
+        defer { reconnecting = false }
+        trace("live reconnect #\(liveReconnects.count)")
+        if let ps = playSessionId { await client.stopEncoding(playSessionId: ps) }
+        if let live = liveStreamId { await client.closeLiveStream(live); liveStreamId = nil }
+        try? await Task.sleep(for: .seconds(1))
+        guard !closed else { return true }
+        await load(item, startTicks: 0)
+        return true
     }
 
     private func metadata(for item: BaseItem) -> [AVMetadataItem] {
@@ -341,7 +399,7 @@ final class PlayerModel {
 
     private func finished() async {
         await report("Sessions/Playing/Stopped", force: true)
-        if isLive { await load(item, startTicks: 0); return }
+        if isLive { if await reconnectLive() { return }; close(); return }
         if nextEpisode != nil && !autoNextDisabled && !SyncPlayManager.shared.controls(self) { await playNext() } else if !SyncPlayManager.shared.controls(self) { close() }
     }
 
@@ -414,6 +472,14 @@ final class TVPlayerHost: UIViewController {
         player.modalPresentationStyle = .fullScreen
         present(player, animated: false)
     }
+    func reopenPlayer() {
+        guard player.presentingViewController == nil, presentedViewController == nil else { return }
+        player.closingOnPurpose = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, self.player.presentingViewController == nil, self.view.window != nil else { return }
+            self.present(self.player, animated: false)
+        }
+    }
     /// Takes the player away without leaving (to show an error underneath).
     func hidePlayer() {
         guard player.presentingViewController != nil else { return }
@@ -439,7 +505,16 @@ struct TVPlayerView: UIViewControllerRepresentable {
         let host = TVPlayerHost()
         let vc = host.player
         let model = model
-        vc.onGone = { model.trace("Apple's player was dismissed"); model.onClose?() }
+        vc.onGone = { [weak host] in
+            // A failing stream makes tvOS close its player by itself. Put it back while Huefin reconnects,
+            // instead of treating it as the person pressing Menu.
+            if model.playerClosedByFailure, model.errorMessage == nil, let host {
+                model.trace("Apple's player closed itself after a stream error; reopening it")
+                host.reopenPlayer()
+                return
+            }
+            model.trace("Apple's player was dismissed"); model.onClose?()
+        }
         vc.player = model.player
         vc.appliesPreferredDisplayCriteriaAutomatically = true   // match frame rate and HDR / Dolby Vision
         model.onActionsChanged = { [weak vc] in
