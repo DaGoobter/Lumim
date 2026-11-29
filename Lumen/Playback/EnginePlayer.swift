@@ -78,13 +78,18 @@ final class EnginePlayerModel {
             self.pictureInfo = self.player.pictureDescription
             if !self.startedReport { self.startedReport = true; Task { await self.report("Sessions/Playing") } }
         }
+        #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
+        (player as? NativeCore)?.onNote = { [weak self] note in self?.diary.note(note) }
+        #endif
         player.onEnd = { [weak self] reason in
             guard let self, !self.stopped else { return }
             switch reason {
             case .finished: Task { await self.finished() }
             case .failed(let why):
                 self.isLoading = false
-                self.errorMessage = "The Huefin Engine couldn't open this file (\(why))."
+                // Mid-movie (e.g. the server went away for good): say what happened, not "couldn't open".
+                self.errorMessage = self.startedReport ? "\(why) Your place is saved; try again in a moment."
+                                                       : "The Huefin Engine couldn't open this file (\(why))."
             case .fallback(let at):
                 self.diary.note("native core handed over to mpv at \(Int(at)) s")
                 self.switchToMPV(resumeAt: at)

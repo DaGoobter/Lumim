@@ -35,6 +35,12 @@ mk any_mkv_av1_opus.mkv                $V $A -c:v libsvtav1 -preset 12 -c:a libo
 mk any_ts_mpeg2_ac3.ts                 $V $A -c:v mpeg2video -c:a ac3
 
 # ---- Torture pack: the hard cases from real libraries ----
+# Cut short: the header promises 8 s, the file stops about 60% in (an interrupted copy). Must end, not hang.
+mk _full_for_truncate.mkv $V $A $X264 -c:a aac
+if [ -f _full_for_truncate.mkv ]; then
+  size=$(wc -c < _full_for_truncate.mkv); head -c $(( size * 6 / 10 )) _full_for_truncate.mkv > native_mkv_h264_truncated.mkv
+  rm -f _full_for_truncate.mkv; echo "made native_mkv_h264_truncated.mkv"
+fi
 # DVD-shaped: 720x480 stored, shown 16:9 (pixel aspect 32:27), the main target for Huefin Sharp.
 mk native_mkv_h264_sd_anamorphic.mkv   -f lavfi -i testsrc2=size=720x480:rate=30000/1001:duration=4 -f lavfi -i sine=duration=4 $X264 -vf setsar=32/27 -c:a ac3
 V60="-f lavfi -i testsrc2=size=1920x1080:rate=60:duration=6"

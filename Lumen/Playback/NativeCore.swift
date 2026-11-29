@@ -340,6 +340,12 @@ final class NativeCore: NSObject, EngineCore {
         defer { var p = pkt; av_packet_free(&p) }
         var seekTarget = start
         var openedAudio = audioStreamIndex
+        // Connection trouble mid-file: where reading got to (stream time units), to carry on from exactly there.
+        var lastVideoDTS: Int64? = nil, lastAudioPTS: Int64? = nil
+        var recovery: (since: Double, tries: Int, reached: Double)? = nil
+        var skipVideoThrough: Int64? = nil, skipAudioThrough: Int64? = nil
+        var shortFile = false   // the file really ends before its header says
+        let fileSeconds = durUs > 0 ? Double(durUs) / 1_000_000 : 0
         startFeeding()
 
         while running() {
@@ -370,6 +376,7 @@ final class NativeCore: NSObject, EngineCore {
                 videoFeed.sync { layer.flush(); upscaler?.reset() }
                 audioFeed.sync { audioRenderer.flush() }
                 seekTarget = target
+                lastVideoDTS = nil; lastAudioPTS = nil; skipVideoThrough = nil; skipAudioThrough = nil; recovery = nil; shortFile = false
             }
             // Read well ahead so Wi-Fi hiccups don't interrupt the picture: up to a minute, limited by how much
             // memory this device can spare (about 1/16 of it, 150–500 MB: roughly 15 s to a minute of a 4K remux).
@@ -379,17 +386,58 @@ final class NativeCore: NSObject, EngineCore {
 
             let r = stash.isEmpty ? av_read_frame(ctx, pkt) : stash.take(into: pkt)
             if r < 0 {
-                if r == AVERR_EOF || ctx.pointee.pb?.pointee.eof_reached == 1 { lock.lock(); eof = true; lock.unlock() }
-                else if r != AVERR_EAGAIN { lock.lock(); eof = true; lock.unlock() }
-                Thread.sleep(forTimeInterval: 0.05)
+                if r == AVERR_EAGAIN { Thread.sleep(forTimeInterval: 0.05); continue }
+                lock.lock(); let reached = max(lastQueuedVideo, lastQueuedAudio); lock.unlock()
+                let isEOF = r == AVERR_EOF || ctx.pointee.pb?.pointee.eof_reached == 1
+                // A real end only when reading got (nearly) to the end of the file. A dropped connection or a server
+                // hiccup also shows up as an "end" or an error: before, that ended the movie early (and could mark it
+                // watched or jump to the next episode). Now Huefin reconnects and carries on from where it got to.
+                if isEOF && (shortFile || fileSeconds <= 0 || reached >= fileSeconds - 3) {
+                    lock.lock(); eof = true; lock.unlock()
+                    Thread.sleep(forTimeInterval: 0.05)
+                    continue
+                }
+                let now = CACurrentMediaTime()
+                var rec = recovery ?? (since: now, tries: 0, reached: reached)
+                rec.tries += 1
+                recovery = rec
+                // A file whose header promises more than it holds: the same "end" three times in a row, with nothing
+                // new read in between, is the real end.
+                if isEOF && rec.tries >= 3 && reached <= rec.reached + 0.01 {
+                    trace("file ends at \(String(format: "%.1f", reached)) s (header said \(String(format: "%.1f", fileSeconds)) s)")
+                    lock.lock(); eof = true; lock.unlock()
+                    recovery = nil; shortFile = true
+                    Thread.sleep(forTimeInterval: 0.05)
+                    continue
+                }
+                if now - rec.since > 45 {
+                    fail("Lost the connection to your server.", fallback: false, at: reached)
+                    return
+                }
+                trace("read problem (\(r)) at \(String(format: "%.1f", reached)) s; reconnecting, try \(rec.tries)")
+                Thread.sleep(forTimeInterval: min(4, 0.25 * Double(rec.tries)))
+                guard running() else { break }
+                if let pb = ctx.pointee.pb { pb.pointee.eof_reached = 0; pb.pointee.error = 0 }
+                stash.clear()
+                // Back to the keyframe before where reading stopped, then skip everything already handed over.
+                skipVideoThrough = lastVideoDTS; skipAudioThrough = lastAudioPTS
+                let resumeAt = max(0, (lastVideoDTS.flatMap { d in ctx.pointee.streams[Int(videoIndex)].map { Self.cmTime(d, $0.pointee.time_base).seconds } } ?? reached) - 0.5)
+                av_seek_frame(ctx, -1, Int64(resumeAt * 1_000_000), AVSEEK_FLAG_BACKWARD)
                 continue
             }
+            if recovery != nil { trace("reconnected"); recovery = nil }
             defer { av_packet_unref(pkt) }
             guard let p = pkt else { continue }
             let si = p.pointee.stream_index
             guard let st = ctx.pointee.streams[Int(si)] else { continue }
             let tb = st.pointee.time_base
             if si == videoIndex {
+                let d = p.pointee.dts != AV_NOPTS ? p.pointee.dts : p.pointee.pts
+                if let skip = skipVideoThrough, d != AV_NOPTS {
+                    if d <= skip { continue }   // already played (re-read after reconnecting)
+                    skipVideoThrough = nil
+                }
+                if d != AV_NOPTS { lastVideoDTS = d }
                 if let sb = videoSample(p, tb: tb, format: format, hideBefore: seekTarget) {
                     let pts = CMSampleBufferGetPresentationTimeStamp(sb).seconds
                     lock.lock()
@@ -400,6 +448,11 @@ final class NativeCore: NSObject, EngineCore {
                     if wake { requestVideo() }
                 }
             } else if si == wantAudio, let a = audio {
+                if let skip = skipAudioThrough, p.pointee.pts != AV_NOPTS {
+                    if p.pointee.pts <= skip { continue }
+                    skipAudioThrough = nil
+                }
+                if p.pointee.pts != AV_NOPTS { lastAudioPTS = p.pointee.pts }
                 let samples = a.samples(for: p, tb: tb, dropBefore: seekTarget)
                 guard !samples.isEmpty else { continue }
                 lock.lock()
@@ -433,6 +486,10 @@ final class NativeCore: NSObject, EngineCore {
         return edge - (now.isFinite ? now : 0)
     }
     private func queuedVideoBytes() -> Int { lock.lock(); defer { lock.unlock() }; return videoBytes }
+
+    /// Notes for the problem report (reconnects and the like), delivered on the main thread.
+    var onNote: ((String) -> Void)?
+    private func trace(_ s: String) { DispatchQueue.main.async { [weak self] in self?.onNote?(s) } }
 
     private func fail(_ message: String, fallback: Bool, at time: Double) {
         DispatchQueue.main.async { [weak self] in

@@ -44,6 +44,24 @@ final class EngineSoakTests: XCTestCase {
         let a = XCTAttachment(string: text); a.name = "engine-soak.txt"; a.lifetime = .keepAlways; add(a)
     }
 
+    /// A file cut short (header says 8 s, data stops ~60% in) must end where the data ends, quickly, and not be
+    /// mistaken for a dropped connection that never comes back.
+    func testCutShortFileEnds() throws {
+        guard let dir = clipsDir else { throw XCTSkip("CLIPS_DIR not set") }
+        let path = dir.appendingPathComponent("native_mkv_h264_truncated.mkv").path
+        guard FileManager.default.fileExists(atPath: path) else { throw XCTSkip("no truncated clip") }
+        let core = NativeCore()
+        var ended: EngineEnd?
+        core.onEnd = { ended = $0 }
+        defer { core.destroy() }
+        core.load(URL(fileURLWithPath: path), start: 0)
+        XCTAssertTrue(spin(25, until: { core.isPlaying || ended != nil }), "cut-short file never started")
+        let t0 = Date()
+        XCTAssertTrue(spin(30, until: { ended != nil }), "cut-short file never ended (at \(core.time) of \(core.duration))")
+        if case .finished? = ended {} else { XCTFail("cut-short file ended badly: \(String(describing: ended))") }
+        print(String(format: "SOAK REPORT cut-short: ended at %.1f s of %.1f, %.1f s after starting", core.time, core.duration, Date().timeIntervalSince(t0)))
+    }
+
     private func soak(path: String, name: String) -> String {
         let core = NativeCore()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
