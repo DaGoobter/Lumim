@@ -1666,6 +1666,7 @@ extension NativeCore {
 
         // Night mode and audio sync: the first audio track must still come out as stereo sound, shifted by the delay.
         let ai = av_find_best_stream(ctx, AVMEDIA_TYPE_AUDIO, -1, -1, nil, 0)
+        let audioCheckStart = CACurrentMediaTime()
         if ai >= 0, let ast = ctx.pointee.streams[Int(ai)], let pipe = AudioPipe(stream: ast, allowPassthrough: false, delay: 0.5, night: true) {
             r.nightAudioOK = false
             let pkt = av_packet_alloc()
@@ -1686,6 +1687,8 @@ extension NativeCore {
             pipe.close()
             av_seek_frame(ctx, -1, 0, AVSEEK_FLAG_BACKWARD)
         }
+        // The audio check above is a test, not part of starting a video: leave it out of the start time.
+        let audioCheck = CACurrentMediaTime() - audioCheckStart
 
         let vi = av_find_best_stream(ctx, AVMEDIA_TYPE_VIDEO, -1, -1, nil, 0)
         guard vi >= 0, let vs = ctx.pointee.streams[Int(vi)] else { r.fallbackReason = "no video"; return r }
@@ -1695,7 +1698,7 @@ extension NativeCore {
         guard let format = core.makeVideoFormat(vs, config: prepared.config) else { r.fallbackReason = "mpv: codec or profile"; return r }
         guard decodesFirstFrame(format, keyframe: prepared.keyframe) else { r.fallbackReason = "mpv: Apple's decoder refused the first frame"; return r }
         r.nativeVideo = true
-        r.firstFrameSeconds = CACurrentMediaTime() - t0
+        r.firstFrameSeconds = CACurrentMediaTime() - t0 - audioCheck
 
         // Jump to the middle and decode the keyframe found there.
         let duration = ctx.pointee.duration
