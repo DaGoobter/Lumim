@@ -37,6 +37,8 @@ data class UserItemData(
     val playedPercentage: Double? = null,
     val isFavorite: Boolean? = null,
     val unplayedItemCount: Int? = null,
+    val playCount: Int? = null,
+    val lastPlayedDate: String? = null,
 )
 
 @Serializable

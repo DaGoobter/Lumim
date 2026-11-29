@@ -447,6 +447,7 @@ private fun Toggle(title: String, on: Boolean, change: (Boolean) -> Unit) {
 fun PathScreen(path: String) {
     when {
         path == "settings" -> SettingsScreen(nav)
+        path == "rewind" -> RewindScreen(nav)
         path == "requests" -> RequestsScreen(nav)
         path == "family" -> FamilyScreen(nav)
         path == "quickconnect" -> QuickConnectApproveScreen(nav)
