@@ -154,7 +154,56 @@ final class NativeCore: NSObject, EngineCore {
         sync.addRenderer(layer)
         sync.addRenderer(audioRenderer)
         audioRenderer.audioTimePitchAlgorithm = .spectral
-        NotificationCenter.default.addObserver(self, selector: #selector(foreground), name: UIApplication.willEnterForegroundNotification, object: nil)
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(foreground), name: UIApplication.willEnterForegroundNotification, object: nil)
+        // The system flushed the sound by itself (the output changed under it): refill from this moment, or the
+        // picture would carry on with no sound until the next seek.
+        nc.addObserver(self, selector: #selector(audioFlushedBySystem), name: .AVSampleBufferAudioRendererWasFlushedAutomatically, object: audioRenderer)
+        if #available(iOS 17.0, tvOS 17.0, *) {
+            // A different output (AirPods, a receiver switching modes, HDMI to speaker): rebuild the sound for it.
+            nc.addObserver(self, selector: #selector(audioOutputChanged), name: AVSampleBufferAudioRenderer.outputConfigurationDidChangeNotification, object: audioRenderer)
+        }
+        // Calls, Siri, alarms: pause, and carry on afterwards if the system says to.
+        nc.addObserver(self, selector: #selector(audioInterrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+        nc.addObserver(self, selector: #selector(mediaServicesReset), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+    }
+
+    private var pausedByInterruption = false
+    private var lastAudioRebuild = 0.0
+
+    /// Rebuild the sound at the current moment (at most every 2 s, so a burst of notices is one rebuild).
+    private func rebuildAudio(_ why: String) {
+        guard currentURL != nil else { return }
+        switch phase { case .idle, .ended: return; default: break }
+        let now = CACurrentMediaTime()
+        guard now - lastAudioRebuild > 2 else { return }
+        lastAudioRebuild = now
+        onNote?("sound rebuilt: \(why)")
+        Self.prepareSurroundOutput()
+        lock.lock(); reopenAudio = true; lock.unlock()
+        seek(to: time)
+    }
+
+    @objc private func audioFlushedBySystem() { DispatchQueue.main.async { [weak self] in self?.rebuildAudio("the system flushed it") } }
+    @objc private func audioOutputChanged() { DispatchQueue.main.async { [weak self] in self?.rebuildAudio("output changed") } }
+    @objc private func mediaServicesReset() { DispatchQueue.main.async { [weak self] in self?.rebuildAudio("media services restarted") } }
+
+    @objc private func audioInterrupted(_ n: Notification) {
+        guard let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        let options = (n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt).map(AVAudioSession.InterruptionOptions.init) ?? []
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            switch type {
+            case .began:
+                if self.isPlaying { self.pausedByInterruption = true; self.pause(); self.onNote?("paused for an interruption") }
+            case .ended:
+                guard self.pausedByInterruption else { return }
+                self.pausedByInterruption = false
+                if options.contains(.shouldResume) { try? AVAudioSession.sharedInstance().setActive(true); self.play() }
+            @unknown default: break
+            }
+        }
     }
 
     deinit { destroy() }
