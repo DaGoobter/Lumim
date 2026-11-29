@@ -79,6 +79,57 @@ final class NativeCore: NSObject, EngineCore {
     /// The latest enlarged picture handed to the screen (video feed queue only).
     private var lastShownPTS = -Double.infinity
 
+    // MARK: Lining frames up with the screen's refreshes
+    //
+    // With Match Frame Rate on, the TV refreshes exactly once per film frame. Each frame is shown at the first
+    // refresh after its moment on the clock. Where those moments fall between two refreshes depends on the instant
+    // the clock started, which was random: if they fell right at the edge of a refresh, the tiniest clock jitter
+    // pushed some frames to the next refresh (the old frame stays up, then the next one comes on time: a small
+    // hitch every few seconds, while every frame had arrived in time). So the clock is now started at the instant
+    // that puts every frame half-way between two refreshes. Sound moves with it, so lip sync is untouched.
+    private var vsyncLink: CADisplayLink?
+    private var lastVsync: CFTimeInterval = 0
+    private var vsyncPeriod: CFTimeInterval = 0
+    /// The first frame shown since the last start or seek: where the frame grid sits (demux thread writes, under lock).
+    private var frameBase: Double?
+    @objc private func vsyncTick(_ link: CADisplayLink) {
+        lastVsync = link.timestamp
+        let p = link.targetTimestamp - link.timestamp
+        if p > 0.004 && p < 0.1 { vsyncPeriod = p }
+    }
+    private func watchVsync() {
+        guard vsyncLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(vsyncTick(_:)))
+        link.add(to: .main, forMode: .common)
+        vsyncLink = link
+    }
+
+    /// Starts (or resumes) the clock at `media`, timed so frames fall half-way between the screen's refreshes.
+    private func startClock(at media: Double) {
+        let fd = frameRate > 0 ? 1 / Double(frameRate) : 0
+        let r = vsyncPeriod
+        lock.lock(); let base = frameBase; lock.unlock()
+        let now = CACurrentMediaTime()
+        // Only when each frame lasts a whole number of refreshes (24 fps at 24 Hz, or 48 Hz, …), rate 1, and the
+        // refresh clock is fresh.
+        guard rate == 1, fd > 0, r > 0, lastVsync > 0, now - lastVsync < 0.5, let base else {
+            sync.setRate(rate, time: CMTime(seconds: media, preferredTimescale: 90_000)); return
+        }
+        let ratio = fd / r
+        guard abs(ratio - ratio.rounded()) < 0.01 else {
+            sync.setRate(rate, time: CMTime(seconds: media, preferredTimescale: 90_000)); return
+        }
+        // Refreshes happen at lastVsync + k·r. Playing from host time H, media time at refresh V is media + (V − H).
+        // Choose H so that (media + V − H − base) is half a refresh past a frame boundary.
+        var phase = (media - base - 0.5 * r).truncatingRemainder(dividingBy: r)
+        if phase < 0 { phase += r }
+        var host = lastVsync + phase
+        while host < now + 0.03 { host += r }
+        sync.setRate(rate, time: CMTime(seconds: media, preferredTimescale: 90_000),
+                     atHostTime: CMTime(seconds: host, preferredTimescale: 1_000_000_000))
+        onNote?(String(format: "clock lined up with the screen: refresh %.3f ms, frame %.3f ms", r * 1000, fd * 1000))
+    }
+
     // Frame statistics, for playback reports (video feed queue writes, read under `statsLock`).
     private let statsLock = NSLock()
     private var framesHanded = 0, framesLate = 0, stallCount = 0
@@ -331,6 +382,8 @@ final class NativeCore: NSObject, EngineCore {
         Self.prepareSurroundOutput()
         screenPixels = UpscalePrefs.screenPixels
         teardown()
+        watchVsync()
+        lock.lock(); frameBase = nil; lock.unlock()
         currentURL = url
         lock.lock()
         videoQ = []; audioQ = []; videoBytes = 0; eof = false; pendingSeek = nil
@@ -365,6 +418,7 @@ final class NativeCore: NSObject, EngineCore {
 
     func destroy() {
         clock?.invalidate(); clock = nil
+        vsyncLink?.invalidate(); vsyncLink = nil
         #if os(iOS)
         rateLink?.invalidate(); rateLink = nil
         #endif
@@ -521,6 +575,7 @@ final class NativeCore: NSObject, EngineCore {
                 videoFeed.sync { layer.flush(); upscaler?.reset(); lastShownPTS = -.infinity }
                 audioFeed.sync { audioRenderer.flush() }
                 seekTarget = target
+                lock.lock(); frameBase = nil; lock.unlock()
                 lastVideoDTS = nil; lastAudioPTS = nil; skipVideoThrough = nil; skipAudioThrough = nil; recovery = nil; shortFile = false
             }
             // Read well ahead so Wi-Fi hiccups don't interrupt the picture: up to a minute, limited by how much
@@ -1113,6 +1168,8 @@ final class NativeCore: NSObject, EngineCore {
             if pts.isFinite && pts < hideBefore - 0.001 {   // after a seek: decode from the keyframe, show from the target
                 CFDictionarySetValue(dict, Unmanaged.passUnretained(kCMSampleAttachmentKey_DoNotDisplay).toOpaque(),
                                      Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+            } else if pts.isFinite {
+                lock.lock(); if frameBase == nil { frameBase = pts }; lock.unlock()
             }
         }
         return sb
@@ -1252,7 +1309,8 @@ final class NativeCore: NSObject, EngineCore {
             let fastLink = ahead >= 0.5 && ahead / waited >= 2.5
             if fastLink || ahead >= 1.5 || atEnd {
                 phase = .playing
-                sync.setRate(userPaused ? 0 : rate, time: CMTime(seconds: at, preferredTimescale: 90_000))
+                if userPaused { sync.setRate(0, time: CMTime(seconds: at, preferredTimescale: 90_000)) }
+                else { startClock(at: at) }
                 if !startedOnce { startedOnce = true }
                 onPlaybackRestart?()
             }
@@ -1273,7 +1331,7 @@ final class NativeCore: NSObject, EngineCore {
             let waited = max(0.05, CACurrentMediaTime() - startWall)
             if ahead >= 2.5 || atEnd || (ahead >= 1 && ahead / waited >= 2.5) {
                 phase = .playing
-                if !userPaused { sync.rate = rate }
+                if !userPaused { startClock(at: sync.currentTime().seconds) }
             }
         case .idle, .ended:
             break
@@ -1290,7 +1348,7 @@ final class NativeCore: NSObject, EngineCore {
 
     func play() {
         userPaused = false
-        if case .playing = phase { sync.rate = rate }
+        if case .playing = phase { startClock(at: sync.currentTime().seconds) }
     }
     func pause() {
         userPaused = true
