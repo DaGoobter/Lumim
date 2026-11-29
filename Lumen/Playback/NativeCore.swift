@@ -79,6 +79,16 @@ final class NativeCore: NSObject, EngineCore {
     /// The latest enlarged picture handed to the screen (video feed queue only).
     private var lastShownPTS = -Double.infinity
 
+    #if os(tvOS)
+    private var pacer: FramePacer?
+    /// For the pacer (any thread): the media clock, the frame grid, and the speed.
+    fileprivate func pacingState() -> (media: Double, rate: Double, base: Double?, frame: Double) {
+        lock.lock(); let base = frameBase; lock.unlock()
+        let fd = gridDuration > 0 ? gridDuration : (frameRate > 0 ? 1 / Double(frameRate) : 0)
+        return (sync.currentTime().seconds, Double(sync.rate), base, fd)
+    }
+    #endif
+
     // MARK: Lining frames up with the screen's refreshes
     //
     // With Match Frame Rate on, the TV refreshes exactly once per film frame. Each frame is shown at the first
@@ -280,7 +290,20 @@ final class NativeCore: NSObject, EngineCore {
     override init() {
         layer = view.displayLayer
         super.init()
+        #if os(tvOS)
+        // Apple TV: the picture is paced by Huefin on every screen refresh (see FramePacer), not left to the layer.
+        var tb: CMTimebase?
+        CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &tb)
+        if let tb {
+            CMTimebaseSetRate(tb, rate: 0)
+            layer.controlTimebase = tb
+            pacer = FramePacer(core: self, timebase: tb)
+        } else {
+            sync.addRenderer(layer)
+        }
+        #else
         sync.addRenderer(layer)
+        #endif
         sync.addRenderer(audioRenderer)
         audioRenderer.audioTimePitchAlgorithm = .spectral
         let nc = NotificationCenter.default
@@ -453,6 +476,9 @@ final class NativeCore: NSObject, EngineCore {
     func destroy() {
         clock?.invalidate(); clock = nil
         vsyncLink?.invalidate(); vsyncLink = nil
+        #if os(tvOS)
+        pacer?.stop(); pacer = nil
+        #endif
         #if os(iOS)
         rateLink?.invalidate(); rateLink = nil
         #endif
@@ -2086,3 +2112,85 @@ final class PacketStash {
     func clear() { for p in packets { var q: UnsafeMutablePointer<AVPacket>? = p; av_packet_free(&q) }; packets = [] }
     deinit { clear() }
 }
+
+
+#if os(tvOS) && canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
+/// Shows each frame on the screen's refresh, the way Apple's own player does.
+///
+/// Left to itself, Apple TV's display layer decides which refresh each frame goes on from its timestamp. When the
+/// frames' moments sat close to a refresh, that choice wobbled: a frame stayed up an extra refresh, then the next one
+/// came on time. A small hitch every few seconds, with every frame delivered on time and a perfect clock (seen in
+/// playback reports from The Odyssey, Modern Family and Godzilla Minus One).
+///
+/// Now the layer runs on its own clock, which Huefin sets once per refresh, on its own thread, to the middle of the
+/// frame that belongs on that refresh. The choice of frame follows the sound's clock, but steps a whole number of
+/// frames per refresh and only re-syncs when it has drifted more than half a frame: every frame stays up for the
+/// same number of refreshes (one each at 23.976 Hz, the steady 3:2 rhythm at 60 Hz).
+final class FramePacer: NSObject {
+    private weak var core: NativeCore?
+    private let timebase: CMTimebase
+    private var thread: Thread?
+    private var runLoop: CFRunLoop?
+    private var link: CADisplayLink?
+    private var running = true
+    /// Position in frames (fractional) of what's on screen, kept half-way through a frame.
+    private var pos: Double?
+    private var lastTarget: CFTimeInterval = 0
+    private var lastBase: Double?
+
+    init(core: NativeCore, timebase: CMTimebase) {
+        self.core = core
+        self.timebase = timebase
+        super.init()
+        let t = Thread { [weak self] in self?.loop() }
+        t.name = "huefin.pacer"
+        t.qualityOfService = .userInteractive
+        thread = t
+        t.start()
+    }
+
+    private func loop() {
+        let rl = RunLoop.current
+        runLoop = CFRunLoopGetCurrent()
+        rl.add(Port(), forMode: .default)          // keeps the run loop alive between refreshes
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        l.add(to: rl, forMode: .default)
+        link = l
+        while running { _ = rl.run(mode: .default, before: .distantFuture) }
+        l.invalidate()
+    }
+
+    func stop() {
+        running = false
+        link?.invalidate()
+        if let runLoop { CFRunLoopStop(runLoop) }
+    }
+
+    @objc private func tick(_ l: CADisplayLink) {
+        guard let core else { return }
+        let st = core.pacingState()
+        let now = CACurrentMediaTime()
+        // The media moment at which this coming refresh appears on screen.
+        let m = st.media + (l.targetTimestamp - now) * st.rate
+        guard st.frame > 0, let base = st.base else {
+            CMTimebaseSetTime(timebase, time: CMTime(seconds: m, preferredTimescale: 240_000))
+            pos = nil
+            return
+        }
+        let c = (m - base) / st.frame                       // where the sound's clock says we are, in frames
+        if base != lastBase || pos == nil || st.rate == 0 {
+            pos = c.rounded(.down) + 0.5                       // re-sync: centre of the frame for this moment
+        } else if var p = pos {
+            let dt = l.targetTimestamp - lastTarget
+            p += max(0, dt) * st.rate / st.frame               // advance exactly one refresh's worth
+            if abs(c - p) > 0.6 { p = c.rounded(.down) + 0.5 } // drifted more than half a frame: re-sync once
+            pos = p
+        }
+        lastTarget = l.targetTimestamp
+        lastBase = base
+        let k = (pos ?? c).rounded(.down)
+        // The middle of frame k's slot: the layer shows frame k, never wavering between k and its neighbours.
+        CMTimebaseSetTime(timebase, time: CMTime(seconds: base + (k + 0.5) * st.frame, preferredTimescale: 240_000))
+    }
+}
+#endif
