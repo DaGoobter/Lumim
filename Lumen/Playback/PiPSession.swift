@@ -75,7 +75,8 @@ final class PiPSession: NSObject, AVPictureInPictureControllerDelegate {
     func endForNewVideo() async {
         guard let f = floating, !restoring else { return }
         floating = nil
-        f.handle.pip?.stopPictureInPicture()
+        // Not freed here: iOS is still animating the little window away.
+        PiPGraveyard.retire(f.handle.pip, keeping: [f.handle, f.model, f.handle.pip?.playerLayer, f.handle.pip?.playerLayer.player])
         await f.model.stop()
     }
 
@@ -145,7 +146,10 @@ final class PiPSession: NSObject, AVPictureInPictureControllerDelegate {
                 if !screenClosed { candidate = f } // same screen keeps going; it can pop out again
                 screenClosed = false
             } else if screenClosed {
-                Task { await f.model.stop() } // closed the little window: stop and save your spot
+                // Closed the little window: stop and save your spot. The controller is not freed inside this
+                // callback (iOS is still in the middle of it; freeing it here crashed the app inside AVKit).
+                PiPGraveyard.retire(controller, keeping: [f.handle, f.model, controller.playerLayer, controller.playerLayer.player])
+                Task { await f.model.stop() }
             } else {
                 candidate = f                 // player screen is still open underneath; just stay put (paused)
             }
