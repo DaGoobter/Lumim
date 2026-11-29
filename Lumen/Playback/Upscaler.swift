@@ -77,6 +77,8 @@ final class VideoUpscaler {
     private var textures: CVMetalTextureCache
     private var pool: CVPixelBufferPool
     private let middle: MTLTexture
+    /// Brightness sharpened at the video's own size, before enlarging (where sharpening actually shows).
+    private let source: MTLTexture
     private var session: VTDecompressionSession?
     private let inputFormat: CMVideoFormatDescription
     private var outFormat: CMVideoFormatDescription?
@@ -98,6 +100,8 @@ final class VideoUpscaler {
     var adaptive = true
     /// Huefin's sharpness, 0 (soft) … 1 (crisp).
     var sharpness: Float = 0.55
+    /// Sharpening at the video's own size (stronger for big enlargements).
+    private(set) var preSharpness: Float = 0.5
 
     init?(format: CMVideoFormatDescription, plan: Plan) {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
@@ -128,6 +132,15 @@ final class VideoUpscaler {
         md.usage = [.shaderRead, .shaderWrite]; md.storageMode = .private
         guard let mid = device.makeTexture(descriptor: md) else { return nil }
         middle = mid
+        let sd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: Int(plan.source.width),
+                                                          height: Int(plan.source.height), mipmapped: false)
+        sd.usage = [.shaderRead, .shaderWrite]; sd.storageMode = .private
+        guard let src = device.makeTexture(descriptor: sd) else { return nil }
+        source = src
+        // The bigger the enlargement, the more the source needs crisping first (416×320 on a 4K TV is ×6.75).
+        let factor = Float(plan.output.height / plan.source.height)
+        preSharpness = min(1, 0.45 + 0.12 * max(0, factor - 1.5))
+        sharpness = factor >= 3 ? 0.35 : 0.55
         guard makeSession() else { return nil }
     }
 
@@ -232,7 +245,16 @@ final class VideoUpscaler {
             enc.dispatchThreadgroups(MTLSize(width: (out.width + tw - 1) / tw, height: (out.height + th - 1) / th, depth: 1),
                                      threadsPerThreadgroup: MTLSize(width: tw, height: th, depth: 1))
         }
-        run(lumaPass, [inY], over: middle)
+        var pre = preSharpness
+        enc.setComputePipelineState(sharpenPass)
+        enc.setTexture(inY, index: 0); enc.setTexture(source, index: 1)
+        enc.setBytes(&pre, length: MemoryLayout<Float>.size, index: 0)
+        do {
+            let pipe = sharpenPass, tw = pipe.threadExecutionWidth, th = max(1, pipe.maxTotalThreadsPerThreadgroup / tw)
+            enc.dispatchThreadgroups(MTLSize(width: (source.width + tw - 1) / tw, height: (source.height + th - 1) / th, depth: 1),
+                                     threadsPerThreadgroup: MTLSize(width: tw, height: th, depth: 1))
+        }
+        run(lumaPass, [source], over: middle)
         run(sharpenPass, [middle], over: outY)
         run(chromaPass, [inC], over: outC)
         enc.endEncoding()

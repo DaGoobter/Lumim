@@ -421,6 +421,9 @@ private struct EngineOverlay: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(m.item.type == "Episode" ? (m.item.name ?? "") : m.item.displayTitle).font(.title3.bold())
                         if let e = m.item.episodeLabel { Text("\(m.item.seriesName ?? "") · \(e)").font(.callout).foregroundStyle(.secondary) }
+                        if !m.pictureInfo.isEmpty {
+                            Text(m.pictureInfo).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
                     Spacer()
                     HStack(spacing: 14) {
