@@ -11,9 +11,13 @@ enum UpscalePrefs {
     static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 
     /// The screen's size in pixels, landscape (read on the main thread).
-    @MainActor static var screenPixels: CGSize {
-        let b = UIScreen.main.nativeBounds.size
-        return CGSize(width: max(b.width, b.height), height: min(b.width, b.height))
+    static var screenPixels: CGSize {
+        let read: @MainActor () -> CGSize = {
+            let b = UIScreen.main.nativeBounds.size
+            return CGSize(width: max(b.width, b.height), height: min(b.width, b.height))
+        }
+        if Thread.isMainThread { return MainActor.assumeIsolated { read() } }
+        return DispatchQueue.main.sync { MainActor.assumeIsolated { read() } }
     }
 }
 
