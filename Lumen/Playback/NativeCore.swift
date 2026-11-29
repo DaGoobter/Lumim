@@ -501,7 +501,11 @@ final class NativeCore: NSObject, EngineCore {
                 av_seek_frame(ctx, -1, Int64(resumeAt * 1_000_000), AVSEEK_FLAG_BACKWARD)
                 continue
             }
-            if recovery != nil { trace("reconnected"); recovery = nil }
+            // Back to normal only once something new has arrived (re-reading what was already played doesn't count).
+            if let rec = recovery {
+                lock.lock(); let got = max(lastQueuedVideo, lastQueuedAudio); lock.unlock()
+                if got > rec.reached + 0.01 { trace("reconnected"); recovery = nil }
+            }
             defer { av_packet_unref(pkt) }
             guard let p = pkt else { continue }
             let si = p.pointee.stream_index
