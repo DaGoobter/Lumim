@@ -277,6 +277,10 @@ struct TVSettingsView: View {
             }
             Section("Connection") {
                 LabeledContent("Using", value: app.route == .local ? "Home network" : "Remote address")
+                LabeledContent("Top Shelf", value: WatchShelf.folder != nil ? "Connected"
+                               : WatchShelf.keychainWorks ? "Connected (keychain)"
+                               : WatchShelf.profile == nil ? "Not set up (no install profile found)"
+                               : "Not set up (keychain: \(WatchShelf.keychainGroups.first ?? "none allowed"))")
                 LabeledContent("Server", value: app.session?.serverURL ?? "")
                 Button("Check connection") { Task { await app.recheckConnection() } }
             }

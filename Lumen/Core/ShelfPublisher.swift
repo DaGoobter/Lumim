@@ -2,6 +2,9 @@ import Foundation
 #if canImport(WidgetKit)
 import WidgetKit
 #endif
+#if os(tvOS)
+import TVServices
+#endif
 
 /// Hands Continue Watching to the iPhone widget / Apple TV Top Shelf (see Shared/WatchShelf.swift).
 enum ShelfPublisher {
@@ -29,6 +32,9 @@ enum ShelfPublisher {
         WatchShelf.save(items)
         #if canImport(WidgetKit) && !os(tvOS)
         WidgetCenter.shared.reloadAllTimelines()
+        #endif
+        #if os(tvOS)
+        TVTopShelfContentProvider.topShelfContentDidChange()   // ask the Home Screen to refresh the Top Shelf
         #endif
     }
 }
