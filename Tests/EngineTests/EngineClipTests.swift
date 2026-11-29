@@ -70,7 +70,7 @@ final class EngineClipTests: XCTestCase {
             ("native_mkv_h264_sd_anamorphic.mkv", hd, hd, false),   // 720x480 @ 32:27 → 16:9
             ("native_mp4_h264_avc1_aac.mp4", hd, hd, false),        // 720p ×1.5
             ("native_mkv_hevc10_srt_ass.mkv", hd, hd, true),        // 10-bit HEVC stays 10-bit
-            ("native_mp4_h264_1080p60.mp4", uhd, uhd, false),       // 1080p on a 4K TV
+            ("native_mp4_h264_1080p60.mp4", uhd, nil, false),       // 1080p: never enlarged
             ("native_mkv_hevc10_hdr10_4k.mkv", uhd, nil, false),    // HDR / 4K: untouched
         ]
         var report: [String] = []

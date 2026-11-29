@@ -9,9 +9,6 @@ enum UpscalePrefs {
     static let key = "huefin.upscale"
     /// On unless turned off in Settings.
     static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
-    /// 1080p on 4K screens too: a beta, off unless turned on (it made some 1080p HEVC stutter on Apple TV).
-    static let hdKey = "huefin.upscaleHD.beta"
-    static var hdEnabled: Bool { UserDefaults.standard.object(forKey: hdKey) as? Bool ?? false }
 
     /// The screen's size in pixels, landscape (read on the main thread).
     static var screenPixels: CGSize {
@@ -51,8 +48,8 @@ final class VideoUpscaler {
         }
         let d = CMVideoFormatDescriptionGetDimensions(format)
         let w = Double(d.width), h = Double(d.height)
-        guard w > 0, h > 0, h <= 1088, w <= 1920 else { return nil }
-        if h > 720 && !UpscalePrefs.hdEnabled { return nil }
+        // Never above 720p: 1080p and up are left exactly as they are.
+        guard w > 0, h > 0, h <= 720, w <= 1280 else { return nil }
         // Anamorphic DVDs (720×480 shown as 16:9): bake the shape into the enlarged picture.
         var par = 1.0
         if let p = ext[kCMFormatDescriptionExtension_PixelAspectRatio as String] as? [String: Any],
