@@ -71,6 +71,8 @@ struct RootView: View {
     @State private var launchLocked = false
     @State private var askedThisLaunch = false
     @AppStorage("prism.askWhoIsWatching") private var askOnLaunch = true
+    @AppStorage(WelcomeTour.seenKey) private var tourSeen = false
+    @State private var showTour = false
 
     var body: some View {
         Group {
@@ -108,6 +110,10 @@ struct RootView: View {
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: socket.notice)
+        .sheet(isPresented: $showTour) { WelcomeTour() }
+        .onChange(of: app.client != nil) { _, signedIn in
+            if signedIn && !tourSeen { Task { try? await Task.sleep(for: .seconds(1)); showTour = !tourSeen && !showProfiles } }
+        }
         .fullScreenCover(isPresented: $showProfiles, onDismiss: { launchLocked = false }) { ProfilePickerView(atLaunch: launchLocked) }
         .onChange(of: router.showProfiles) { _, v in if v { router.showProfiles = false; showProfiles = true } }
         .onAppear {
