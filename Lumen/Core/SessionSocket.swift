@@ -116,7 +116,16 @@ final class SessionSocket {
     private func handlePlaystate(_ d: [String: Any]) {
         let command = d["Command"] as? String ?? ""
         let ticks = (d["SeekPositionTicks"] as? NSNumber)?.int64Value
-        if let player = PlayerModel.active {
+        if let engine = EnginePlayerModel.active {
+            switch command {
+            case "Pause": if engine.isPlaying { engine.togglePlay() }
+            case "Unpause": if !engine.isPlaying { engine.togglePlay() }
+            case "PlayPause": engine.togglePlay()
+            case "Stop": engine.closeScreen?()
+            case "Seek": if let ticks { engine.seek(to: Double(ticks) / 10_000_000) }
+            default: break
+            }
+        } else if let player = PlayerModel.active {
             switch command {
             case "Pause": player.syncPause()
             case "Unpause": player.syncPlay()
@@ -144,6 +153,10 @@ final class SessionSocket {
         guard let client, let id = (d["ItemIds"] as? [Any])?.first.map({ "\($0)" }),
               let item = try? await client.item(id) else { return }
         let start = (d["StartPositionTicks"] as? NSNumber)?.int64Value
+        if let engine = EnginePlayerModel.active {
+            engine.closeScreen?()
+            try? await Task.sleep(for: .milliseconds(900))
+        }
         if PlayerModel.active != nil {
             PlayerModel.requestClose()
             try? await Task.sleep(for: .milliseconds(900))

@@ -53,11 +53,22 @@ struct TVRoot: View {
         .background(Theme.background.ignoresSafeArea())
         .task(id: app.client.map { ObjectIdentifier($0) }) {
             if let c = app.client {
-                await ServerDefaults.apply(app: app)
+                // The live link first (it's what lets your phone see and control this TV), then the rest.
                 await socket.connect(c)
+                await ServerDefaults.apply(app: app)
+                // Keep it up: the TV sleeps, Wi-Fi drops, the server restarts.
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(30))
+                    if !socket.isConnected, let c = app.client { await socket.connect(c) }
+                }
             } else { socket.disconnect() }
         }
-        .onChange(of: scenePhase) { _, p in if p == .active { app.scheduleRouteCheck() } }
+        .onChange(of: scenePhase) { _, p in
+            if p == .active {
+                app.scheduleRouteCheck()
+                if let c = app.client { Task { await socket.connect(c) } }
+            }
+        }
         .onAppear {
             guard !asked else { return }
             asked = true

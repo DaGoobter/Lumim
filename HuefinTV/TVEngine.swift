@@ -84,6 +84,8 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         model = EnginePlayerModel(request: request, client: client)
         self.client = client
         super.init(nibName: nil, bundle: nil)
+        EnginePlayerModel.active = model
+        model.closeScreen = { [weak self] in self?.close() }
         modalPresentationStyle = .fullScreen
     }
     required init?(coder: NSCoder) { fatalError() }

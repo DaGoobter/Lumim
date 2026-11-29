@@ -57,6 +57,11 @@ final class EnginePlayerModel {
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var tracksLoaded = false
 
+    /// The engine video on screen now (for the phone remote and parents' controls).
+    static weak var active: EnginePlayerModel?
+    /// Closes the player screen (the remote's Stop).
+    @ObservationIgnored var closeScreen: (() -> Void)?
+
     init(request: PlaybackRequest, client: JellyfinClient?) {
         self.request = request
         self.item = request.item
@@ -671,6 +676,8 @@ struct EnginePlayerScreen: View {
             guard model == nil else { return }
             let m = EnginePlayerModel(request: request, client: app.client)
             model = m
+            EnginePlayerModel.active = m
+            m.closeScreen = { close() }
             await m.start()
             setUpNativePiP(m)
             scheduleHide()

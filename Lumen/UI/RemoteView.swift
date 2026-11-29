@@ -5,9 +5,20 @@ import SwiftUI
 extension JellyfinClient {
     /// Your other devices that can be controlled from here (not this phone).
     func remoteTargets() async -> [AdminSession] {
-        let all: [AdminSession] = (try? await get("Sessions", query: ["controllableByUserId": userId, "activeWithinSeconds": "1800"])) ?? []
-        return all.filter { $0.deviceId != JellyfinClient.deviceId && $0.supportsRemoteControl == true }
-            .sorted { ($0.nowPlayingItem != nil ? 0 : 1, $0.deviceName ?? "") < ($1.nowPlayingItem != nil ? 0 : 1, $1.deviceName ?? "") }
+        await remoteDevices().filter { $0.supportsRemoteControl == true }
+    }
+
+    /// All your other devices seen recently: controllable ones first, then ones that aren't (with no live link).
+    func remoteDevices() async -> [AdminSession] {
+        let controllable: [AdminSession] = (try? await get("Sessions", query: ["controllableByUserId": userId, "activeWithinSeconds": "3600"])) ?? []
+        let mine: [AdminSession] = ((try? await get("Sessions", query: ["activeWithinSeconds": "3600"]) as [AdminSession]) ?? [])
+            .filter { $0.userId?.replacingOccurrences(of: "-", with: "").lowercased() == userId?.replacingOccurrences(of: "-", with: "").lowercased() }
+        var seen = Set<String>(), out: [AdminSession] = []
+        for s in controllable + mine where s.deviceId != JellyfinClient.deviceId && !seen.contains(s.id) {
+            seen.insert(s.id); out.append(s)
+        }
+        func rank(_ s: AdminSession) -> Int { (s.supportsRemoteControl == true ? 0 : 2) + (s.nowPlayingItem != nil ? 0 : 1) }
+        return out.sorted { (rank($0), $0.deviceName ?? "") < (rank($1), $1.deviceName ?? "") }
     }
 
     func remotePlay(_ sessionId: String, itemId: String, startTicks: Int64) async -> Bool {
@@ -33,7 +44,9 @@ struct RemoteView: View {
     @State private var loading = true
     @State private var typed = ""
 
-    private var target: AdminSession? { targets.first { $0.id == chosen } ?? targets.first }
+    private var target: AdminSession? {
+        targets.first { $0.id == chosen && $0.supportsRemoteControl == true } ?? targets.first { $0.supportsRemoteControl == true }
+    }
 
     var body: some View {
         List {
@@ -45,12 +58,14 @@ struct RemoteView: View {
             } else {
                 Section("Device") {
                     ForEach(targets) { s in
-                        Button { chosen = s.id } label: {
+                        let ok = s.supportsRemoteControl == true
+                        Button { if ok { chosen = s.id } } label: {
                             HStack {
                                 Image(systemName: icon(s)).frame(width: 28).accessibilityHidden(true)
                                 VStack(alignment: .leading) {
                                     Text(s.deviceName ?? "Device").font(.headline)
-                                    Text(s.nowPlayingItem.map { "Playing \($0.displayTitle)" } ?? (s.client ?? "Idle"))
+                                    Text(ok ? (s.nowPlayingItem.map { "Playing \($0.displayTitle)" } ?? (s.client ?? "Idle"))
+                                            : "Can't be controlled yet: open \(s.client ?? "Huefin") on it (or update it), then wait a moment")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -67,7 +82,7 @@ struct RemoteView: View {
         .navigationTitle("Remote")
         .task {
             while !Task.isCancelled {
-                if let c = app.client { targets = await c.remoteTargets() }
+                if let c = app.client { targets = await c.remoteDevices() }
                 loading = false
                 try? await Task.sleep(for: .seconds(3))
             }
@@ -146,7 +161,7 @@ struct RemoteView: View {
 
     private func refresh() async {
         try? await Task.sleep(for: .milliseconds(500))
-        if let c = app.client { targets = await c.remoteTargets() }
+        if let c = app.client { targets = await c.remoteDevices() }
     }
 
     private func icon(_ s: AdminSession) -> String {
