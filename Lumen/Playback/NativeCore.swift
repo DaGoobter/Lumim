@@ -147,9 +147,20 @@ final class NativeCore: NSObject, EngineCore {
         statsLock.lock(); defer { statsLock.unlock() }
         return (framesHanded, framesLate, stallCount)
     }
+    /// Where the screen's refreshes fall between frames right now: 0.5 = half-way (ideal), near 0 or 1 = on the edge.
+    var refreshPhase: Double? {
+        let r = vsyncPeriod
+        lock.lock(); let base = frameBase; lock.unlock()
+        guard r > 0, lastVsync > 0, let base, sync.rate > 0 else { return nil }
+        let atVsync = sync.currentTime().seconds - (CACurrentMediaTime() - lastVsync) * Double(sync.rate)
+        var ph = (atVsync - base).truncatingRemainder(dividingBy: r) / r
+        if ph < 0 { ph += 1 }
+        return ph
+    }
     var frameReport: String {
         let s = frameStats
         return String(format: "frames handed %d, late %d (dropped) · stalls %d · video %.3f fps", s.handed, s.late, s.stalls, frameRate)
+            + (refreshPhase.map { String(format: " · refresh phase %.2f (0.50 ideal)", $0) } ?? "")
             + (upscaleLabel.map { " · \($0)" } ?? "")
     }
     /// What Huefin Sharp is doing, for the stats ("Huefin Sharp 720×480 → 3840×2160").

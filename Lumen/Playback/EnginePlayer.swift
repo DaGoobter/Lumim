@@ -472,6 +472,7 @@ final class EnginePlayerModel {
         let newLate = s.late - lastLate
         lastLate = s.late
         if newLate > 0 { diary.note("\(newLate) frames late in the last 30 s · \(native.frameReport)") }
+        if let ph = native.refreshPhase { diary.note(String(format: "refresh phase %.2f", ph)) }
         if newLate >= 12 { diary.flag("frames arriving too late to show (\(newLate) in 30 s)") }
         #endif
     }
