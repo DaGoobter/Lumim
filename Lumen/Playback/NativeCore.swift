@@ -119,16 +119,14 @@ final class NativeCore: NSObject, EngineCore {
         guard abs(ratio - ratio.rounded()) < 0.01 else {
             sync.setRate(rate, time: CMTime(seconds: media, preferredTimescale: 90_000)); return
         }
-        // Refreshes happen at lastVsync + k·r. Playing from host time H, media time at refresh V is media + (V − H).
-        // Choose H so that (media + V − H − base) is half a refresh past a frame boundary.
-        var phase = (media - base - 0.5 * r).truncatingRemainder(dividingBy: r)
-        if phase < 0 { phase += r }
-        var host = lastVsync + phase
-        while host < now + 0.03 { host += r }
-        // Hand the start instant over in the host clock's own terms (now + the wait), not as an absolute number.
-        let hostNow = CMClockGetTime(CMClockGetHostTimeClock())
-        let start = CMTimeAdd(hostNow, CMTime(seconds: host - CACurrentMediaTime(), preferredTimescale: 1_000_000_000))
-        sync.setRate(rate, time: CMTime(seconds: media, preferredTimescale: 90_000), atHostTime: start)
+        // Start now from (media + shift): the media time at refresh V = lastVsync + k·r is then
+        // media + shift + (V − now). Choose the shift (at most half a frame either way, ~20 ms) so that falls
+        // half a refresh past a frame boundary: frames land half-way between refreshes.
+        let atLastVsync = media + (lastVsync - now) - base
+        var shift = (0.5 * r - atLastVsync).truncatingRemainder(dividingBy: r)
+        if shift < -0.5 * r { shift += r }
+        if shift >= 0.5 * r { shift -= r }
+        sync.setRate(rate, time: CMTime(seconds: max(0, media + shift), preferredTimescale: 240_000))
         onNote?(String(format: "clock lined up with the screen: refresh %.3f ms, frame %.3f ms", r * 1000, fd * 1000))
     }
 
