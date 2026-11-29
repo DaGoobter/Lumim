@@ -365,6 +365,14 @@ struct SettingsView: View {
                 Text("Auto-skip shows a \"Watch it\" button during the wait so you can keep an intro you like. Needs intro/credits markers on the server (Intro Skipper plugin).")
             }
 
+            Section {
+                Toggle("Send problem reports to my server", isOn: Binding(
+                    get: { PlaybackDiary.enabled },
+                    set: { UserDefaults.standard.set($0, forKey: PlaybackDiary.enabledKey) }))
+            } footer: {
+                Text("When something won't play, stalls or fails, Huefin sends a short note of what happened to your own Jellyfin server (Dashboard → Logs). Nothing goes anywhere else.")
+            }
+
             Section("This device") {
                 LabeledContent("Home Screen widget", value: WatchShelf.folder != nil ? "Connected"
                                : WatchShelf.keychainWorks ? "Connected (keychain)"

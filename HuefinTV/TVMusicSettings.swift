@@ -277,6 +277,9 @@ struct TVSettingsView: View {
             }
             Section("Connection") {
                 LabeledContent("Using", value: app.route == .local ? "Home network" : "Remote address")
+                Toggle("Send problem reports to my server", isOn: Binding(
+                    get: { PlaybackDiary.enabled },
+                    set: { UserDefaults.standard.set($0, forKey: PlaybackDiary.enabledKey) }))
                 LabeledContent("Top Shelf", value: WatchShelf.folder != nil ? "Connected"
                                : WatchShelf.keychainWorks ? "Connected (keychain)"
                                : WatchShelf.profile == nil ? "Not set up (no install profile found)"

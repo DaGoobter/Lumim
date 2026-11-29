@@ -100,6 +100,7 @@ final class PlayerModel {
     init(request: PlaybackRequest, app: AppState) {
         self.item = request.item
         self.app = app
+        diary = PlaybackDiary(player: "Apple's player", title: request.item.name ?? "")
         pendingSeek = request.startTicks
         PlayerModel.active = self
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] t in
@@ -121,25 +122,9 @@ final class PlayerModel {
         }.store(in: &cancellables)
     }
 
-    // MARK: Trace (sent to the server when playback ends within a few seconds, to find out why)
-    @ObservationIgnored private let opened = Date()
-    @ObservationIgnored private var traceLines: [String] = []
-    @ObservationIgnored private var everStarted = false
-    func trace(_ s: String) {
-        traceLines.append(String(format: "%6.2fs ", Date().timeIntervalSince(opened)) + s)
-    }
-    private func uploadTraceIfQuick() {
-        guard Date().timeIntervalSince(opened) < 20 || !everStarted, let client else { return }
-        trace("close called from:\n" + Thread.callStackSymbols.prefix(14).joined(separator: "\n"))
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        let text = "Huefin Apple TV quick-close trace (build \(build)) item=\(item.name ?? "") live=\(isLive)\n" + traceLines.joined(separator: "\n")
-        var req = URLRequest(url: client.baseURL.appendingPathComponent("ClientLog/Document"))
-        req.httpMethod = "POST"
-        req.setValue(client.authorizationHeader, forHTTPHeaderField: "Authorization")
-        req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-        req.httpBody = Data(text.utf8)
-        Task { _ = try? await URLSession.shared.data(for: req) }
-    }
+    // MARK: Problem report (sent to the person's own server when playback goes wrong)
+    @ObservationIgnored private var diary: PlaybackDiary
+    func trace(_ s: String) { diary.note(s) }
 
     func start() async {
         trace("start")
@@ -241,11 +226,14 @@ final class PlayerModel {
                         if !SyncPlayManager.shared.controls(self) { self.player.play() }
                         await self.report("Sessions/Playing", force: true)
                         self.reportedStart = true
-                        self.everStarted = true
-                        self.trace("playing")
+                        self.diary.playing()
                     case .failed:
-                        if self.isLive { try? await Task.sleep(for: .seconds(2)); await self.load(self.item, startTicks: 0); return }
+                        if self.isLive {
+                            self.diary.stalled("live stream failed: \(playerItem.error.map { "\($0)" } ?? "") \(playerItem.errorLog()?.events.last.map { "\($0.errorStatusCode) \($0.errorDomain) \($0.errorComment ?? "")" } ?? "")")
+                            try? await Task.sleep(for: .seconds(2)); await self.load(self.item, startTicks: 0); return
+                        }
                         self.errorMessage = playerItem.error?.localizedDescription ?? "This couldn't be played."
+                        self.diary.failed("\(playerItem.error.map { "\($0)" } ?? "item failed") \(playerItem.errorLog()?.events.last.map { "\($0.errorStatusCode) \($0.errorComment ?? "")" } ?? "")")
                         self.isLoading = false
                     default: break
                     }
@@ -259,6 +247,7 @@ final class PlayerModel {
             trace("load failed: \(error)")
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             errorMessage = error.localizedDescription
+            diary.failed(error.localizedDescription)
             isLoading = false
         }
     }
@@ -390,7 +379,7 @@ final class PlayerModel {
     func close() {
         guard !closed else { return }
         closed = true
-        uploadTraceIfQuick()
+        diary.end(client: client)
         SyncPlayManager.shared.unbind(self)
         if PlayerModel.active === self { PlayerModel.active = nil }
         let c = client, ps = playSessionId, live = liveStreamId

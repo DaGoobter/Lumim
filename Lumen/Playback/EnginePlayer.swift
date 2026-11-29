@@ -24,7 +24,11 @@ final class EnginePlayerModel {
     private(set) var isLoading = true
     private(set) var currentTime: Double = 0
     private(set) var duration: Double = 0
-    private(set) var errorMessage: String?
+    private(set) var errorMessage: String? {
+        didSet { if let e = errorMessage { diary.failed(e) } }
+    }
+    /// Sent to the person's own server only when playback goes wrong (see PlaybackDiary).
+    @ObservationIgnored private let diary: PlaybackDiary
     struct Track: Hashable { let index: Int32; let name: String }
     private(set) var audioTracks: [Track] = []
     private(set) var subtitleTracks: [Track] = []
@@ -57,6 +61,7 @@ final class EnginePlayerModel {
         self.request = request
         self.item = request.item
         self.client = client
+        self.diary = PlaybackDiary(player: "Huefin Engine", title: request.item.name ?? "")
         #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
         player = EnginePrefs.nativeEnabled && request.localDownload == nil ? NativeCore() : MPVCore()
         #else
@@ -69,6 +74,7 @@ final class EnginePlayerModel {
         player.onPlaybackRestart = { [weak self] in
             guard let self else { return }
             self.isLoading = false
+            self.diary.playing()
             self.pictureInfo = self.player.pictureDescription
             if !self.startedReport { self.startedReport = true; Task { await self.report("Sessions/Playing") } }
         }
@@ -80,6 +86,7 @@ final class EnginePlayerModel {
                 self.isLoading = false
                 self.errorMessage = "The Huefin Engine couldn't open this file (\(why))."
             case .fallback(let at):
+                self.diary.note("native core handed over to mpv at \(Int(at)) s")
                 self.switchToMPV(resumeAt: at)
             }
         }
@@ -162,6 +169,7 @@ final class EnginePlayerModel {
                 if self?.item.id == itemId { self?.thumbs = t }
             }
         }
+        diary.note("\(player.engineName) · \(url.absoluteString.prefix(400))")
         player.load(url, start: Double(request.startTicks) / 10_000_000)
         restoreSubtitleDelay()
         if speed != 1 { player.speed = Double(speed) }
@@ -442,6 +450,8 @@ final class EnginePlayerModel {
 
     func stop() async {
         guard !stopped else { return }
+        diary.note(pictureInfo.isEmpty ? "" : "picture: \(pictureInfo)")
+        diary.end(client: client)
         poll?.cancel()
         let ticks = Int64(currentTime * 10_000_000)
         if let local = request.localDownload {

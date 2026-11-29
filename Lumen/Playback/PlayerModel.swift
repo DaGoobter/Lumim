@@ -188,6 +188,8 @@ final class PlayerModel {
     @ObservationIgnored private var playSessionId: String?
     @ObservationIgnored private var liveStreamId: String?
     @ObservationIgnored private var reportedMethod = "DirectPlay"
+    /// Sent to the person's own server only when playback goes wrong (see PlaybackDiary).
+    @ObservationIgnored private var diary: PlaybackDiary
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var uiTimeObserver: Any?
     @ObservationIgnored private var remoteTargets: [Any] = []
@@ -250,6 +252,7 @@ final class PlayerModel {
         self.client = client
         self.maxBitrate = maxBitrate
         self.prefs = prefs
+        self.diary = PlaybackDiary(player: "Apple's player", title: request.item.name ?? "")
     }
 
     var itemId: String { request.item.id }
@@ -795,6 +798,7 @@ final class PlayerModel {
                 }
                 if airPlayMode { diagnostics.playMethod = "AirPlay (1080p H.264 for the receiver)" }
                 diagnostics.connection = client.baseURL.host ?? client.baseURL.absoluteString
+                diary.note("\(diagnostics.playMethod) · \(url.absoluteString.prefix(400))")
                 asset = AVURLAsset(url: url, options: [
                     "AVURLAssetHTTPHeaderFieldsKey": ["Authorization": client.authorizationHeader],
                 ])
@@ -821,8 +825,10 @@ final class PlayerModel {
             guard generation == loadGeneration else { return }
             // A request cut short by a reconnect or by closing the player isn't a real failure.
             if error is CancellationError || (error as? URLError)?.code == .cancelled || (error as NSError).code == NSURLErrorCancelled { return }
+            diary.note("load error: \(error)")
             if isLive, !reconnecting, await reconnectLive(reason: "Reconnecting to the channel…") { return }
             errorMessage = error.localizedDescription
+            diary.failed(error.localizedDescription)
             isLoading = false
         }
     }
@@ -842,6 +848,7 @@ final class PlayerModel {
         case .readyToPlay:
             guard !itemReady else { return }
             itemReady = true
+            diary.playing()
             isLoading = false
             liveStatus = nil
             errorMessage = nil
@@ -860,8 +867,10 @@ final class PlayerModel {
             if isLive { startLiveWatchdog(item) }
         case .failed:
             if let e = item.error as NSError?, e.code == NSURLErrorCancelled { return }
-            if isLive, await reconnectLive(reason: "The channel dropped. Reconnecting…") { return }
+            let detail = "\(item.error.map { "\($0)" } ?? "failed") \(item.errorLog()?.events.last.map { "· \($0.errorStatusCode) \($0.errorDomain) \($0.errorComment ?? "")" } ?? "")"
+            if isLive, await reconnectLive(reason: "The channel dropped. Reconnecting…") { diary.stalled(detail); return }
             errorMessage = item.error?.localizedDescription ?? "Playback failed."
+            diary.failed(detail)
             isLoading = false
         default:
             break
@@ -995,6 +1004,7 @@ final class PlayerModel {
                     if stalledFor >= 2 { self.liveStatus = "Buffering…" }
                     if stalledFor >= 12 {
                         stalledFor = 0
+                        self.diary.stalled("live stream stuck")
                         _ = await self.reconnectLive(reason: "Reconnecting to the channel…")
                         return
                     }
@@ -1030,6 +1040,7 @@ final class PlayerModel {
     func stop() async {
         guard !stopped else { return }
         stopped = true
+        diary.end(client: client)
         if PlayerModel.active === self { PlayerModel.active = nil }
         sleepTask?.cancel()
         SyncPlayManager.shared.unbind(self)
