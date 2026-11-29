@@ -33,7 +33,7 @@ final class SessionSocket {
         _ = try? await client.send("Sessions/Capabilities/Full", body: [
             "PlayableMediaTypes": ["Video", "Audio"],
             "SupportsMediaControl": true,
-            "SupportedCommands": ["DisplayMessage", "Play", "Pause", "Seek", "Stop", "PlayPause", "SetVolume"],
+            "SupportedCommands": ["DisplayMessage", "Play", "Pause", "Seek", "Stop", "PlayPause", "SetVolume", "SendString"],
         ])
         guard var comps = URLComponents(url: client.baseURL.appendingPathComponent("socket"), resolvingAgainstBaseURL: false)
         else { return }
@@ -96,6 +96,8 @@ final class SessionSocket {
                 handlePlaystate(payload as? [String: Any] ?? [:])
             case "GeneralCommand":
                 handleGeneral(payload as? [String: Any] ?? [:])
+            case "Play":
+                await handlePlay(payload as? [String: Any] ?? [:])
             default:
                 break
             }
@@ -128,9 +130,27 @@ final class SessionSocket {
         }
     }
 
+    /// "Play this here" from another Huefin (hand-off from a phone) or any Jellyfin remote.
+    private func handlePlay(_ d: [String: Any]) async {
+        guard let client, let id = (d["ItemIds"] as? [Any])?.first.map({ "\($0)" }),
+              let item = try? await client.item(id) else { return }
+        let start = (d["StartPositionTicks"] as? NSNumber)?.int64Value
+        if PlayerModel.active != nil {
+            PlayerModel.requestClose()
+            try? await Task.sleep(for: .milliseconds(900))
+        }
+        AppRouter.shared.playRequest = PlaybackRequest(item: item, startTicks: start ?? item.resumeTicks)
+    }
+
     private func handleGeneral(_ d: [String: Any]) {
-        guard (d["Name"] as? String) == "DisplayMessage" else { return }
         let args = d["Arguments"] as? [String: Any] ?? [:]
+        #if os(tvOS)
+        if (d["Name"] as? String) == "SendString", let text = args["String"] as? String {
+            AppRouter.shared.remoteText = text
+            return
+        }
+        #endif
+        guard (d["Name"] as? String) == "DisplayMessage" else { return }
         let text = args["Text"] as? String ?? ""
         guard !text.isEmpty else { return }
         notice = Notice(header: args["Header"] as? String ?? "Message", text: text)

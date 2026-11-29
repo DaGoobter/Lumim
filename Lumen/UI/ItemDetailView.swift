@@ -19,6 +19,7 @@ struct ItemDetailView: View {
     @State private var error: String?
     @State private var artColor: ArtColor?
     @State private var favorite: Bool?
+    @State private var playOn: BaseItem?
     @State private var similar: [BaseItem] = []
     @State private var extras: [BaseItem] = []
     @State private var parts: [BaseItem] = []
@@ -107,6 +108,7 @@ struct ItemDetailView: View {
         .background(Theme.background)
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $playOn) { PlayOnSheet(item: $0) }
         .task { await load() }
         .task(id: version) {
             guard let client = app.client, let it = shown, it.isPlayable, !it.isLiveChannel else { return }
@@ -166,6 +168,14 @@ struct ItemDetailView: View {
             .buttonStyle(PlayButtonStyle())
 
             if it.isPlayable && !it.isLiveChannel { DownloadButton(item: it) }
+
+            if it.isPlayable {
+                Button { playOn = it } label: {
+                    Image(systemName: "tv.and.mediabox").font(.title3).frame(width: 22, height: 22)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityLabel("Play on another device")
+            }
 
             if !it.isLiveChannel, app.client != nil {
                 let on = favorite ?? it.userData?.isFavorite ?? false

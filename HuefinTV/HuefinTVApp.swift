@@ -102,5 +102,6 @@ struct TVTabs: View {
             NavigationStack { TVSearchView() }.tabItem { Image(systemName: "magnifyingglass") }.tag(4)
             NavigationStack { TVSettingsView() }.tabItem { Image(systemName: "gearshape") }.tag(5)
         }
+        .onChange(of: AppRouter.shared.remoteText) { _, t in if t != nil { tab = 4 } }
     }
 }

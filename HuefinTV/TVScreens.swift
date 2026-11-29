@@ -490,6 +490,9 @@ struct TVSearchView: View {
             }.padding(.vertical, 40)
         }
         .searchable(text: $query, prompt: "Movies, shows, channels, music")
+        .onChange(of: AppRouter.shared.remoteText, initial: true) { _, t in
+            if let t { query = t; AppRouter.shared.remoteText = nil }
+        }
         .sheet(item: $picked) { r in TVSeerrDetail(result: r, alreadyRequested: requested.contains(r.id)) { requested.insert(r.id) } }
         .itemDestinations()
         .task(id: query) {

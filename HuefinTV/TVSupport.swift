@@ -100,6 +100,8 @@ final class AppRouter {
     /// Set whenever a player closes, so Home and the detail pages refresh your progress.
     var playerClosedAt: Date?
     var showProfiles = false
+    /// Text typed on a phone (Huefin's remote keyboard): opens Search with it.
+    var remoteText: String?
     private init() {}
 
     /// Top Shelf: huefin://play/<id> plays that item.

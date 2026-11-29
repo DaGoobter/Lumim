@@ -53,6 +53,20 @@ struct SettingsView: View {
         @Bindable var app = app
         Form {
             Section {
+                NavigationLink { RemoteView() } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "appletvremote.gen4.fill")
+                            .font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.ink)
+                            .frame(width: 46, height: 46)
+                            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.blue))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Remote").font(.headline)
+                            Text("Control your Apple TV and type into its search").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
                 NavigationLink { RewindView() } label: {
                     HStack(spacing: 14) {
                         Image(systemName: "sparkles.tv")
