@@ -45,9 +45,9 @@ final class EngineClipTests: XCTestCase {
                 XCTAssertTrue(r.seekOK, "\(name): jumping to the middle didn't produce a picture")
                 // The simulator decodes in software; odd clips (interlaced) vary a lot there, so they get more room.
                 XCTAssertNotEqual(r.nightAudioOK, false, "\(name): night mode / audio sync produced no usable sound")
-                // The CI Mac is an Intel machine decoding 4K HEVC in software, so starts there are slower than on a real
-                // device; 8 s still catches a start that hangs or loops.
-                XCTAssertLessThan(r.firstFrameSeconds, mustBeNative ? 8 : 12, "\(name): first picture took \(r.firstFrameSeconds) s")
+                // This is a decoder check, not a real start (the CI simulator's media service sometimes restarts in the
+                // middle and makes it slow); it only catches hangs. EngineSoakTests times real starts strictly.
+                XCTAssertLessThan(r.firstFrameSeconds, 25, "\(name): first picture took \(r.firstFrameSeconds) s (hang)")
             } else {
                 XCTAssertNotNil(r.fallbackReason, "\(name): not native and no reason given")
             }

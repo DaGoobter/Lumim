@@ -86,7 +86,9 @@ final class EngineSoakTests: XCTestCase {
         guard spin(25, until: { core.isPlaying || ended != nil }), core.isPlaying else {
             XCTFail("\(name): never started (\(failed() ?? "timed out"))"); return "NEVER STARTED"
         }
-        steps.append(String(format: "start %.1fs", Date().timeIntervalSince(t0)))
+        let startTime = Date().timeIntervalSince(t0)
+        XCTAssertLessThan(startTime, 6, "\(name): took \(startTime) s to start playing")
+        steps.append(String(format: "start %.1fs", startTime))
 
         // 2. The clock moves while playing (allow for the slow CI machine buffering).
         var before = core.time
