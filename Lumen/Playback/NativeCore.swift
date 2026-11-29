@@ -295,6 +295,13 @@ final class NativeCore: NSObject, EngineCore {
         // Calls, Siri, alarms: pause, and carry on afterwards if the system says to.
         nc.addObserver(self, selector: #selector(audioInterrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         nc.addObserver(self, selector: #selector(mediaServicesReset), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        // The synchronizer changing its own rate (e.g. pausing itself when the sound runs short): log it.
+        if #available(iOS 15.0, tvOS 15.0, *) {
+            nc.addObserver(forName: AVSampleBufferRenderSynchronizer.rateDidChangeNotification, object: sync, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                self.onNote?(String(format: "synchronizer rate → %.2f at %.2f s", self.sync.rate, self.sync.currentTime().seconds))
+            }
+        }
         // Apple's decoder choked on a frame: restart it from this moment (and give the file to mpv if it keeps happening).
         nc.addObserver(self, selector: #selector(videoDecodeFailed), name: .AVSampleBufferDisplayLayerFailedToDecode, object: layer)
     }
@@ -1297,9 +1304,19 @@ final class NativeCore: NSObject, EngineCore {
             if let last = lastClockSample {
                 let expected = (h - last.host) * Double(sync.rate), moved = m - last.media
                 statsLock.lock()
-                if expected - moved > 0.010 { clockHiccups += 1; clockLostMs += (expected - moved) * 1000 }
+                let hiccup = expected - moved > 0.010
+                if hiccup { clockHiccups += 1; clockLostMs += (expected - moved) * 1000 }
                 if moved - expected > 0.010 { clockJumps += 1 }
+                let n = clockHiccups
                 statsLock.unlock()
+                // The first 40: exactly what the sound side looked like when the clock held back.
+                if hiccup && n <= 40 {
+                    lock.lock(); let qa = audioQ.count, aheadA = lastQueuedAudio - m, dry = audioWaiting; lock.unlock()
+                    onNote?(String(format: "clock held back %.0f ms at %.2f s · sound queued %d buffers (%.1f s) · renderer wants more %@ · feeder idle %@ · renderer %@",
+                                   (expected - moved) * 1000, m, qa, aheadA,
+                                   audioRenderer.isReadyForMoreMediaData ? "yes" : "no", dry ? "yes" : "no",
+                                   audioRenderer.status == .rendering ? "rendering" : audioRenderer.status == .failed ? "failed" : "unknown"))
+                }
             }
             lastClockSample = (h, m)
         } else {
