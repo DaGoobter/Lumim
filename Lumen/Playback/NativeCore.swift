@@ -629,6 +629,16 @@ final class NativeCore: NSObject, EngineCore {
         default: break
         }
         if par.color_range == AVCOL_RANGE_JPEG { ext[kCMFormatDescriptionExtension_FullRangeVideo] = true }
+        // Pixel shape (anamorphic DVDs: 720×480 shown at 16:9). The container's value wins over the stream's,
+        // as players do; square pixels need nothing.
+        var sar = st.pointee.sample_aspect_ratio
+        if sar.num <= 0 || sar.den <= 0 { sar = par.sample_aspect_ratio }
+        if sar.num > 0, sar.den > 0, sar.num != sar.den {
+            ext[kCMFormatDescriptionExtension_PixelAspectRatio] = [
+                kCMFormatDescriptionKey_PixelAspectRatioHorizontalSpacing: Int(sar.num),
+                kCMFormatDescriptionKey_PixelAspectRatioVerticalSpacing: Int(sar.den),
+            ] as [CFString: Any]
+        }
 
         var desc: CMVideoFormatDescription?
         let status = CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: codec,
