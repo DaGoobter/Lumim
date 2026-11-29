@@ -72,6 +72,27 @@ enum WatchShelf {
         return out.filter { seen.insert($0).inserted && !$0.contains("$(") }
     }
 
+    /// What this install was actually given, for Settings: the keychain group the app lands in by default
+    /// (its first allowed group), plus the shared folders and keychain groups its profile lists.
+    static var installDetails: String {
+        var lines: [String] = []
+        lines.append("App: \(Bundle.main.bundleIdentifier ?? "?")")
+        // Add a throwaway item without naming a group; iOS files it under the app's default group.
+        let probe: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "huefin.probe",
+                                    kSecAttrAccount as String: "probe", kSecValueData as String: Data([1]),
+                                    kSecReturnAttributes as String: true]
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "huefin.probe"] as CFDictionary)
+        var out: CFTypeRef?
+        if SecItemAdd(probe as CFDictionary, &out) == errSecSuccess, let a = out as? [String: Any] {
+            lines.append("Keychain default: \(a[kSecAttrAccessGroup as String] as? String ?? "?")")
+        }
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "huefin.probe"] as CFDictionary)
+        lines.append("Profile groups: \(grantedGroups.isEmpty ? "none" : grantedGroups.joined(separator: ", "))")
+        let kc = entitlements["keychain-access-groups"] as? [String] ?? []
+        lines.append("Profile keychain: \(kc.isEmpty ? "none" : kc.joined(separator: ", "))")
+        return lines.joined(separator: "\n")
+    }
+
     private static var usableGroupKey: String { "huefin.shelf.keychainGroup" }
 
     /// True when the app managed to share through the keychain (shown in Settings).

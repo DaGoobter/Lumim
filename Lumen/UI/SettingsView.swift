@@ -370,6 +370,9 @@ struct SettingsView: View {
                                : WatchShelf.keychainWorks ? "Connected (keychain)"
                                : WatchShelf.profile == nil ? "Not set up (no install profile found)"
                                : "Not set up (keychain: \(WatchShelf.keychainGroups.first ?? "none allowed"))")
+                if WatchShelf.folder == nil {
+                    Text(WatchShelf.installDetails).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                }
                 capability("Dolby Vision", DeviceCapabilities.dolbyVision)
                 capability("HDR10", DeviceCapabilities.hdr10)
                 capability("HLG", DeviceCapabilities.hlg)
