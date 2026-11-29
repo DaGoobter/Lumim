@@ -18,6 +18,9 @@ final class PlayerModel {
     private(set) var currentTime: Double = 0
     @ObservationIgnored var onClose: (() -> Void)?
     @ObservationIgnored var onActionsChanged: (() -> Void)?
+    /// The video is ready: the screen can put Apple's player up.
+    @ObservationIgnored var onReadyForPicture: (() -> Void)?
+    @ObservationIgnored var playerOnScreen: (() -> Bool)?
 
     @ObservationIgnored private let app: AppState
     @ObservationIgnored private var client: JellyfinClient? { app.client }
@@ -198,8 +201,6 @@ final class PlayerModel {
                                             playSessionId: info.playSessionId, maxBitrate: app.playbackBitrate, audioIndex: audioIndex)
                 }
                 method = "Transcode"
-                await waitForLivePlaylist(url, client: client)
-                guard !closed else { return }
             } else if src.supportsDirectPlay == true && !custom {
                 url = client.directPlayURL(itemId: target.id, mediaSourceId: src.id, container: src.container)
                 method = "DirectPlay"
@@ -243,6 +244,14 @@ final class PlayerModel {
                         await self.report("Sessions/Playing", force: true)
                         self.reportedStart = true
                         self.diary.playing()
+                        self.onReadyForPicture?()
+                        // Evidence for the problem report: sound playing but still no picture after 8 s.
+                        Task { @MainActor [weak self, weak playerItem] in
+                            try? await Task.sleep(for: .seconds(8))
+                            guard let self, let playerItem, playerItem === self.player.currentItem,
+                                  self.player.timeControlStatus == .playing, playerItem.presentationSize == .zero else { return }
+                            self.diary.stalled("sound but no picture 8 s after starting (live=\(self.isLive), player on screen: \(self.playerOnScreen?() ?? false))")
+                        }
                     case .failed:
                         self.lastFailure = Date()
                         if self.isLive {
@@ -271,31 +280,6 @@ final class PlayerModel {
             diary.failed(error.localizedDescription)
             isLoading = false
         }
-    }
-
-    /// Live TV: the server needs a few seconds to tune and write the first pieces of the stream.
-    /// Handing Apple's player the playlist before then makes it fail at once, so wait until it has video in it.
-    private func waitForLivePlaylist(_ url: URL, client: JellyfinClient) async {
-        var req = URLRequest(url: url)
-        req.setValue(client.authorizationHeader, forHTTPHeaderField: "Authorization")
-        req.timeoutInterval = 8
-        let started = Date()
-        while Date().timeIntervalSince(started) < 20, !closed {
-            if let (data, resp) = try? await URLSession.shared.data(for: req),
-               (resp as? HTTPURLResponse)?.statusCode == 200,
-               let text = String(data: data, encoding: .utf8) {
-                // A master playlist points at a variant; a media playlist lists segments.
-                if text.contains("#EXTINF") { trace("live playlist ready after \(Int(Date().timeIntervalSince(started) * 1000)) ms"); return }
-                if text.contains("#EXT-X-STREAM-INF"),
-                   let line = text.split(whereSeparator: \.isNewline).first(where: { !$0.hasPrefix("#") && !$0.isEmpty }),
-                   let variant = URL(string: String(line), relativeTo: url)?.absoluteURL {
-                    req.url = variant
-                    continue
-                }
-            }
-            try? await Task.sleep(for: .milliseconds(600))
-        }
-        trace("live playlist still empty after 20 s; trying anyway")
     }
 
     /// Reopens a live channel cleanly (closing the old tuner session first). Gives up after 4 tries in 2 minutes.
@@ -469,22 +453,48 @@ final class PlayerModel {
 /// Placed inside a SwiftUI screen instead, Menu went straight to that screen and quit playback.
 final class TVPlayerHost: UIViewController {
     let player = HuefinAVPlayerController()
-    private var presentedOnce = false
-    override func viewDidLoad() { super.viewDidLoad(); view.backgroundColor = .black }
+    /// Apple's player screen goes up only once the video is ready (tvOS closes it by itself if the stream fails
+    /// while it's showing, which left live channels playing sound with no picture and nothing on screen).
+    var isReady: () -> Bool = { false }
+    /// The player couldn't be put back on screen: stop instead of playing on invisibly.
+    var onCantShow: (() -> Void)?
+    private var appeared = false
+    private let spinner = UIActivityIndicatorView(style: .large)
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        spinner.color = .white
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(spinner)
+        NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                                     spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+        spinner.startAnimating()
+        player.modalPresentationStyle = .fullScreen
+    }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard !presentedOnce else { return }
-        presentedOnce = true
-        player.modalPresentationStyle = .fullScreen
+        appeared = true
+        showPlayerIfReady()
+    }
+    var isShowingPlayer: Bool { player.presentingViewController != nil }
+
+    /// Puts Apple's player up when the video is ready and nothing is in the way.
+    func showPlayerIfReady(attempt: Int = 0) {
+        guard appeared, isReady(), !isShowingPlayer else { return }
+        guard view.window != nil, presentedViewController == nil, !isBeingDismissed, !player.isBeingDismissed else {
+            // Mid-transition: try again shortly; after ~3 s give up rather than play on with nothing on screen.
+            if attempt < 10 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.showPlayerIfReady(attempt: attempt + 1) }
+            } else { onCantShow?() }
+            return
+        }
+        player.closingOnPurpose = false
         present(player, animated: false)
     }
     func reopenPlayer() {
-        guard player.presentingViewController == nil, presentedViewController == nil else { return }
         player.closingOnPurpose = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self, self.player.presentingViewController == nil, self.view.window != nil else { return }
-            self.present(self.player, animated: false)
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.showPlayerIfReady() }
     }
     /// Takes the player away without leaving (to show an error underneath).
     func hidePlayer() {
@@ -521,6 +531,10 @@ struct TVPlayerView: UIViewControllerRepresentable {
             }
             model.trace("Apple's player was dismissed"); model.onClose?()
         }
+        model.onReadyForPicture = { [weak host] in host?.showPlayerIfReady() }
+        model.playerOnScreen = { [weak host] in host?.isShowingPlayer ?? false }
+        host.isReady = { [weak model] in model.map { !$0.isLoading && $0.errorMessage == nil } ?? false }
+        host.onCantShow = { [weak model] in model?.trace("couldn't put the player back on screen; stopping"); model?.close() }
         vc.player = model.player
         vc.appliesPreferredDisplayCriteriaAutomatically = true   // match frame rate and HDR / Dolby Vision
         model.onActionsChanged = { [weak vc] in
@@ -546,6 +560,7 @@ struct TVPlayerView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ host: TVPlayerHost, context: Context) {
         if model.errorMessage != nil { host.hidePlayer() }
+        else if !model.isLoading { host.showPlayerIfReady() }
     }
 
     final class Coordinator { var host: UIViewController? }
