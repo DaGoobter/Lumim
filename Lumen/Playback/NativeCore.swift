@@ -166,6 +166,30 @@ final class NativeCore: NSObject, EngineCore {
         // Calls, Siri, alarms: pause, and carry on afterwards if the system says to.
         nc.addObserver(self, selector: #selector(audioInterrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
         nc.addObserver(self, selector: #selector(mediaServicesReset), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+        // Apple's decoder choked on a frame: restart it from this moment (and give the file to mpv if it keeps happening).
+        nc.addObserver(self, selector: #selector(videoDecodeFailed), name: .AVSampleBufferDisplayLayerFailedToDecode, object: layer)
+    }
+
+    private var videoRestarts: [Double] = []
+
+    @objc private func videoDecodeFailed() { DispatchQueue.main.async { [weak self] in self?.restartVideo("a frame couldn't be decoded") } }
+
+    /// Restart the picture at the current moment. Three times in a minute means this file isn't for Apple's
+    /// decoder: carry on in mpv from here.
+    private func restartVideo(_ why: String) {
+        guard currentURL != nil else { return }
+        switch phase { case .idle, .ended: return; default: break }
+        let now = CACurrentMediaTime()
+        if let last = videoRestarts.last, now - last < 3 { return }
+        videoRestarts = videoRestarts.filter { now - $0 < 60 } + [now]
+        onNote?("video restarted: \(why)")
+        if videoRestarts.count >= 3 {
+            let t = time
+            clock?.invalidate(); clock = nil
+            onEnd?(.fallback(t))
+            return
+        }
+        seek(to: time)
     }
 
     private var pausedByInterruption = false
@@ -1109,6 +1133,11 @@ final class NativeCore: NSObject, EngineCore {
         if kickVideo { requestVideo() }
         if kickAudio { requestAudio() }
 
+        // The decoder was suspended or lost its place (not just from going to the background): restart it here.
+        if layer.requiresFlushToResumeDecoding, layer.status != .failed, case .playing = phase {
+            restartVideo("decoder needed a restart")
+            return
+        }
         // Apple's decoder refused the video (e.g. a Dolby Vision file this device can't decode): mpv takes over.
         if layer.status == .failed {
             let code = (layer.error as NSError?)?.code ?? 0
