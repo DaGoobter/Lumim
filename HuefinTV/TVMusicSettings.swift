@@ -196,6 +196,7 @@ struct TVSettingsView: View {
     @AppStorage("prism.askWhoIsWatching") private var askWho = true
     @AppStorage(EnginePrefs.nativeKey) private var nativeEngine = true
     @AppStorage(UpscalePrefs.key) private var upscale = true
+    @AppStorage(PlaybackPrefs.keys.engine) private var engine = PlaybackEngine.auto.rawValue
 
     var body: some View {
         @Bindable var app = app
@@ -279,6 +280,11 @@ struct TVSettingsView: View {
                 .onChange(of: app.maxBitrate) { _, _ in app.persistSettings() }
                 Toggle("Skip intros automatically", isOn: $autoIntro)
                 Toggle("Go straight to the next episode at the credits", isOn: $autoCredits)
+                Picker("Player", selection: $engine) {
+                    Text("Automatic (Apple's player when it can)").tag(PlaybackEngine.auto.rawValue)
+                    Text("Huefin Engine always").tag(PlaybackEngine.prism.rawValue)
+                    Text("Apple's player only").tag(PlaybackEngine.apple.rawValue)
+                }
                 Toggle("Native Dolby Vision engine (beta)", isOn: $nativeEngine)
                 Toggle("Huefin Sharp: sharper SD and 720p", isOn: $upscale)
             }
