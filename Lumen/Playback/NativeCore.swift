@@ -209,7 +209,24 @@ final class NativeCore: NSObject, EngineCore {
     }
 
     @objc private func audioFlushedBySystem() { DispatchQueue.main.async { [weak self] in self?.rebuildAudio("the system flushed it") } }
-    @objc private func audioOutputChanged() { DispatchQueue.main.async { [weak self] in self?.rebuildAudio("output changed") } }
+    /// The speakers in use (device, connection and channel count). Switching to a Dolby track changes the
+    /// renderer's own format and sends the same "output changed" notice; only a real change of speakers counts.
+    private static func outputSignature() -> String {
+        let s = AVAudioSession.sharedInstance()
+        return s.currentRoute.outputs.map { "\($0.portType.rawValue)|\($0.uid)|\($0.channels?.count ?? 0)" }.joined(separator: ",")
+            + "#\(s.maximumOutputNumberOfChannels)"
+    }
+    private var lastOutput = NativeCore.outputSignature()
+
+    @objc private func audioOutputChanged() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let now = Self.outputSignature()
+            guard now != self.lastOutput else { return }
+            self.lastOutput = now
+            self.rebuildAudio("output changed")
+        }
+    }
     @objc private func mediaServicesReset() { DispatchQueue.main.async { [weak self] in self?.rebuildAudio("media services restarted") } }
 
     @objc private func audioInterrupted(_ n: Notification) {
