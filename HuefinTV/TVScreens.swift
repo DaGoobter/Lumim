@@ -418,6 +418,17 @@ struct TVDetailView: View {
                 : seasons.first { ($0.userData?.unplayedItemCount ?? 0) > 0 && ($0.indexNumber ?? 0) > 0 } ?? seasons.first
         }
         if similar.isEmpty { similar = await c.similar(i.seriesId ?? i.id) }
+        await instantPlay(c)
+    }
+
+    /// Instant Play: when the Huefin Engine will play this, open the file now so Play starts right away.
+    private func instantPlay(_ c: JellyfinClient) async {
+        let it = i
+        guard it.type == "Movie" || it.type == "Episode" else { return }
+        let p = await EngineDecider.playability(for: it, client: c, maxBitrate: app.playbackBitrate)
+        guard p.kind == .prismEngine, p.nativeOK else { return }
+        NativeCore.prewarm(url: EnginePlayerModel.sourceURL(for: it, mediaSourceId: nil, client: c),
+                           start: Double(it.resumeTicks) / 10_000_000)
     }
 
     private func toggleWatched() async {
