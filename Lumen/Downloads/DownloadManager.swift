@@ -9,6 +9,34 @@ enum DownloadKind: String, Codable {
 
 enum DownloadState: String, Codable { case queued, downloading, paused, completed, failed }
 
+/// How big downloaded videos are. Original keeps the file untouched; the others ask the server for a
+/// smaller copy made for the phone (about 3.5 / 1.8 / 0.9 GB per hour), so a season fits.
+enum DownloadQuality: String, CaseIterable, Identifiable {
+    case original, high, medium, small
+    static let key = "huefin.downloadQuality"
+    static var current: DownloadQuality {
+        DownloadQuality(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .original
+    }
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .original: "Original (full quality)"
+        case .high: "High · 1080p, about 3.5 GB an hour"
+        case .medium: "Medium · 720p, about 1.8 GB an hour"
+        case .small: "Small · about 0.9 GB an hour"
+        }
+    }
+    /// Bits per second asked of the server; nil means the untouched original.
+    var bitrate: Int? {
+        switch self {
+        case .original: nil
+        case .high: 8_000_000
+        case .medium: 4_000_000
+        case .small: 2_000_000
+        }
+    }
+}
+
 struct DownloadRecord: Codable, Identifiable, Hashable {
     var id: String { itemId }
     let itemId: String
@@ -268,8 +296,10 @@ final class DownloadManager {
             return
         }
         do {
-            // Ask for a very high bitrate so the server never lowers quality for downloads.
-            let info = try await client.playbackInfo(itemId: item.id, maxBitrate: 400_000_000)
+            // Original: ask for a very high bitrate so the server never lowers quality. A chosen size: ask for that
+            // bitrate, and the server makes a smaller copy whenever the file is bigger than that.
+            let cap = DownloadQuality.current.bitrate ?? 400_000_000
+            let info = try await client.playbackInfo(itemId: item.id, maxBitrate: cap)
             guard let src = info.mediaSources.first else { throw JellyfinError.noMediaSource }
             guard records[id] != nil else { return }   // deleted meanwhile
             record.mediaSourceId = src.id
@@ -289,7 +319,7 @@ final class DownloadManager {
                 ])
                 guard let task = assetSession.makeAssetDownloadTask(
                     asset: asset, assetTitle: item.displayTitle, assetArtworkData: nil,
-                    options: [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: 400_000_000]
+                    options: [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: cap]
                 ) else { throw JellyfinError.noMediaSource }
                 task.taskDescription = item.id
                 task.resume()

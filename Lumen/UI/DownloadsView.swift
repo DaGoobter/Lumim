@@ -4,6 +4,7 @@ struct DownloadsView: View {
     @Environment(AppState.self) private var app
     @Environment(DownloadManager.self) private var downloads
     @State private var playRequest: PlaybackRequest?
+    @AppStorage(DownloadQuality.key) private var quality = DownloadQuality.original.rawValue
     @State private var reading: (book: BaseItem, file: BookFile)?
     @State private var showReader = false
     @State private var used: Int64 = 0
@@ -19,6 +20,12 @@ struct DownloadsView: View {
                     Section {
                         StorageBar(used: used, free: free)
                             .listRowBackground(Theme.card)
+                        Picker("New downloads", selection: $quality) {
+                            ForEach(DownloadQuality.allCases) { Text($0.label).tag($0.rawValue) }
+                        }
+                        .listRowBackground(Theme.card)
+                    } footer: {
+                        Text("Smaller sizes are made by your server for the phone; videos already smaller than the size you pick download as they are.")
                     }
                     if !downloads.smartRules.isEmpty {
                         Section {
