@@ -39,7 +39,7 @@ V60="-f lavfi -i testsrc2=size=1920x1080:rate=60:duration=6"
 mk native_mp4_h264_1080p60.mp4         $V60 -f lavfi -i sine=duration=6 $X264 -g 120 -c:a aac -tag:v avc1
 mk native_mkv_hevc10_4k60.mkv          -f lavfi -i testsrc2=size=3840x2160:rate=60:duration=3 -f lavfi -i sine=duration=3 $X265_10 $HDR -c:a eac3
 # Long, open GOPs with deep B-frame pyramids (UHD Blu-ray style).
-mk native_mkv_hevc10_opengop_b8.mkv    $V $A -c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -x265-params log-level=error:keyint=240:open-gop=1:bframes=8:b-pyramid=1 -c:a aac
+mk native_mkv_hevc10_opengop_b8.mkv    $V $A -c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -x265-params log-level=error:keyint=240:open-gop=1:bframes=8 -c:a aac
 # Many tracks like big multi-language WEB-DLs: 11 audio + 39 subtitle tracks in one MP4.
 maps=""; ins=""; for i in $(seq 1 11); do ins="$ins -f lavfi -i sine=frequency=$((300+i*40)):sample_rate=48000:duration=8"; done
 sins=""; for i in $(seq 1 39); do sins="$sins -i $SRT"; done

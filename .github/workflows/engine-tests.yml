@@ -21,11 +21,16 @@ jobs:
           echo "Using $X"; sudo xcode-select -s "$X"
 
       - name: Install tools
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           brew install xcodegen ffmpeg gpac || brew install xcodegen ffmpeg
           # dovi_tool (Dolby Vision metadata) for the Dolby Vision test clips; skipped if the download fails.
-          url=$(curl -fsSL https://api.github.com/repos/quietvoid/dovi_tool/releases/latest | grep -o 'https://[^"]*x86_64-apple-darwin[^"]*\.zip' | head -1)
-          [ -n "$url" ] && curl -fsSL -o /tmp/dovi.zip "$url" && unzip -o -q /tmp/dovi.zip -d /usr/local/bin && chmod +x /usr/local/bin/dovi_tool || echo "dovi_tool not available"
+          gh release download -R quietvoid/dovi_tool -p '*x86_64-apple-darwin*' -D /tmp/dovi --clobber || echo "dovi_tool download failed"
+          for f in /tmp/dovi/*; do case "$f" in *.zip) unzip -o -q "$f" -d /tmp/dovi ;; *.tar.gz) tar -xzf "$f" -C /tmp/dovi ;; esac; done
+          find /tmp/dovi -name dovi_tool -type f -exec cp {} /usr/local/bin/ \; -quit || true
+          chmod +x /usr/local/bin/dovi_tool 2>/dev/null || true
+          which MP4Box || echo "MP4Box missing"
           dovi_tool --version || true
 
       - name: Make the test clips
