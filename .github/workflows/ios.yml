@@ -47,7 +47,7 @@ jobs:
       - name: Fetch packages (retries with a clean cache)
         run: |
           for i in 1 2 3; do
-            if xcodebuild -resolvePackageDependencies -project Lumen.xcodeproj -derivedDataPath build -quiet; then exit 0; fi
+            if xcodebuild -resolvePackageDependencies -project Lumen.xcodeproj -scheme Lumen -derivedDataPath build -quiet; then exit 0; fi
             echo "Package fetch failed (attempt $i); clearing the package cache"
             rm -rf ~/Library/Caches/org.swift.swiftpm/artifacts build/SourcePackages
             sleep 5
