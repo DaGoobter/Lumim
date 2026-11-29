@@ -470,7 +470,10 @@ final class TVPlayerHost: UIViewController {
         NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
                                      spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
         spinner.startAnimating()
-        player.modalPresentationStyle = .fullScreen
+        // Over the screen, not instead of it: a full-screen presentation takes the screen underneath out of view,
+        // which tvOS reports as that screen disappearing, and Huefin took that as you leaving (live channels opened
+        // and closed at once).
+        player.modalPresentationStyle = .overFullScreen
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -645,7 +648,11 @@ struct TVApplePlayerScreen: View {
             model = m
             await m.start()
         }
-        .onDisappear { model?.trace("screen disappeared"); model?.close() }
+        .onDisappear {
+            // Covered by Apple's player isn't leaving.
+            if model?.playerOnScreen?() == true { model?.trace("screen covered by the player (not closing)"); return }
+            model?.trace("screen disappeared"); model?.close()
+        }
     }
 }
 
