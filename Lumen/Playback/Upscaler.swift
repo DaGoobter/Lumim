@@ -116,16 +116,9 @@ final class VideoUpscaler {
     private(set) var preSharpness: Float = 0.5
 
     init?(format: CMVideoFormatDescription, plan: Plan) {
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
-        self.device = device; self.queue = queue; self.plan = plan; self.inputFormat = format
-        do {
-            let lib = try device.makeLibrary(source: Self.shaders, options: nil)
-            guard let l = lib.makeFunction(name: "huefinLuma"), let s = lib.makeFunction(name: "huefinSharpen"),
-                  let c = lib.makeFunction(name: "huefinChroma") else { return nil }
-            lumaPass = try device.makeComputePipelineState(function: l)
-            sharpenPass = try device.makeComputePipelineState(function: s)
-            chromaPass = try device.makeComputePipelineState(function: c)
-        } catch { return nil }
+        guard let gpu = Self.gpu, let queue = gpu.device.makeCommandQueue() else { return nil }
+        self.device = gpu.device; self.queue = queue; self.plan = plan; self.inputFormat = format
+        lumaPass = gpu.luma; sharpenPass = gpu.sharpen; chromaPass = gpu.chroma
         var cache: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &cache) == kCVReturnSuccess, let cache else { return nil }
         textures = cache
@@ -159,6 +152,21 @@ final class VideoUpscaler {
         sharpness = factor >= 3 ? 0.35 : 0.55
         guard makeSession() else { return nil }
     }
+
+    /// The GPU programs, compiled once per launch (compiling them for every video delayed the first picture).
+    private struct GPU { let device: MTLDevice; let luma, sharpen, chroma: MTLComputePipelineState }
+    private static let gpu: GPU? = {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let lib = try? device.makeLibrary(source: shaders, options: nil),
+              let l = lib.makeFunction(name: "huefinLuma"), let s = lib.makeFunction(name: "huefinSharpen"),
+              let c = lib.makeFunction(name: "huefinChroma"),
+              let lp = try? device.makeComputePipelineState(function: l),
+              let sp = try? device.makeComputePipelineState(function: s),
+              let cp = try? device.makeComputePipelineState(function: c) else { return nil }
+        return GPU(device: device, luma: lp, sharpen: sp, chroma: cp)
+    }()
+    /// Compile ahead (call at launch, off the main thread) so the first video doesn't wait for it.
+    static func warmUp() { _ = gpu }
 
     deinit { if let session { VTDecompressionSessionInvalidate(session) } }
 

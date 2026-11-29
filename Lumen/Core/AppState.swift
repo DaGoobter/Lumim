@@ -119,6 +119,8 @@ final class AppState {
     }
 
     init() {
+        // Huefin Sharp's GPU programs, compiled in the background so the first video doesn't wait for them.
+        DispatchQueue.global(qos: .utility).async { VideoUpscaler.warmUp() }
         let saved = UserDefaults.standard.integer(forKey: "lumen.maxBitrate")
         if saved > 0 { maxBitrate = saved }
         if UserDefaults.standard.object(forKey: "lumen.autoQuality") != nil {
