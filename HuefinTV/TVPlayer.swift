@@ -112,6 +112,7 @@ final class PlayerModel {
             .sink { [weak self] n in
                 Task { @MainActor in
                     guard let self, (n.object as? AVPlayerItem) === self.player.currentItem else { return }
+                    self.trace("played to end")
                     await self.finished()
                 }
             }.store(in: &cancellables)
@@ -120,7 +121,27 @@ final class PlayerModel {
         }.store(in: &cancellables)
     }
 
+    // MARK: Trace (sent to the server when playback ends within a few seconds, to find out why)
+    @ObservationIgnored private let opened = Date()
+    @ObservationIgnored private var traceLines: [String] = []
+    func trace(_ s: String) {
+        traceLines.append(String(format: "%6.2fs ", Date().timeIntervalSince(opened)) + s)
+    }
+    private func uploadTraceIfQuick() {
+        guard Date().timeIntervalSince(opened) < 20, let client else { return }
+        trace("close called from:\n" + Thread.callStackSymbols.prefix(14).joined(separator: "\n"))
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        let text = "Huefin Apple TV quick-close trace (build \(build)) item=\(item.name ?? "") live=\(isLive)\n" + traceLines.joined(separator: "\n")
+        var req = URLRequest(url: client.baseURL.appendingPathComponent("ClientLog/Document"))
+        req.httpMethod = "POST"
+        req.setValue(client.authorizationHeader, forHTTPHeaderField: "Authorization")
+        req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data(text.utf8)
+        Task { _ = try? await URLSession.shared.data(for: req) }
+    }
+
     func start() async {
+        trace("start")
         await load(item, startTicks: pendingSeek)
         await SyncPlayManager.shared.playerOpened(self)
     }
@@ -132,8 +153,10 @@ final class PlayerModel {
         isLoading = true; errorMessage = nil; reportedStart = false; skipped = []
         item = target; pendingSeek = startTicks
         do {
+            trace("load \(target.name ?? "") live=\(target.isLiveChannel)")
             var info = try await client.playbackInfo(itemId: target.id, maxBitrate: app.playbackBitrate, startTicks: startTicks)
             guard var src = info.mediaSources.first else { throw URLError(.fileDoesNotExist) }
+            trace("playbackInfo ok: sources=\(info.mediaSources.count) direct=\(src.supportsDirectPlay == true) transcodingUrl=\(src.transcodingUrl ?? "nil") liveStreamId=\(src.liveStreamId ?? "nil")")
             // The person's default audio and subtitle languages (Settings).
             let choice = app.trackPrefs.choose(for: src, seriesId: target.seriesId)
             audioIndex = choice.audio; subtitleIndex = choice.subtitle
@@ -183,6 +206,7 @@ final class PlayerModel {
                 method = "Transcode"
             } else { throw URLError(.fileDoesNotExist) }
 
+            trace("url \(method): \(url.absoluteString.prefix(300))")
             let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["Authorization": client.authorizationHeader]])
             let playerItem = AVPlayerItem(asset: asset)
             playerItem.externalMetadata = metadata(for: target)
@@ -199,6 +223,7 @@ final class PlayerModel {
             playerItem.publisher(for: \.status).sink { [weak self, weak playerItem] status in
                 Task { @MainActor in
                     guard let self, let playerItem, playerItem === self.player.currentItem else { return }
+                    self.trace("item status \(status.rawValue) \(playerItem.error.map { "\($0)" } ?? "")")
                     switch status {
                     case .readyToPlay:
                         guard self.isLoading else { return }
@@ -228,6 +253,7 @@ final class PlayerModel {
             nextEpisode = target.type == "Episode" ? await client.episodeAfter(target) : nil
             onActionsChanged?()
         } catch {
+            trace("load failed: \(error)")
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             errorMessage = error.localizedDescription
             isLoading = false
@@ -361,6 +387,7 @@ final class PlayerModel {
     func close() {
         guard !closed else { return }
         closed = true
+        uploadTraceIfQuick()
         SyncPlayManager.shared.unbind(self)
         if PlayerModel.active === self { PlayerModel.active = nil }
         let c = client, ps = playSessionId, live = liveStreamId
@@ -420,7 +447,7 @@ struct TVPlayerView: UIViewControllerRepresentable {
         let host = TVPlayerHost()
         let vc = host.player
         let model = model
-        vc.onGone = { model.onClose?() }
+        vc.onGone = { model.trace("Apple's player was dismissed"); model.onClose?() }
         vc.player = model.player
         vc.appliesPreferredDisplayCriteriaAutomatically = true   // match frame rate and HDR / Dolby Vision
         model.onActionsChanged = { [weak vc] in
@@ -523,7 +550,7 @@ struct TVApplePlayerScreen: View {
             model = m
             await m.start()
         }
-        .onDisappear { model?.close() }
+        .onDisappear { model?.trace("screen disappeared"); model?.close() }
     }
 }
 
