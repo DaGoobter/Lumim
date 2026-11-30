@@ -119,9 +119,6 @@ fun SettingsScreen(nav: NavHostController) {
             FormSection("Problem reports", "When something won't play, stalls or fails, Huefin sends a short note of what happened to your own Jellyfin server (Dashboard → Logs). Nothing goes anywhere else.") {
                 FormToggle("Send problem reports to my server", reports) { reports = it; com.huefin.app.core.PlaybackDiary.setEnabled(it) }
             }
-            FormSection("Appearance", "Huefin is the bright, outlined look. Night is dark, easier on the eyes in a dark room. Videos always play on black.") {
-                FormPicker("Look", if (Hue.light) "huefin" else "night", listOf("huefin" to "Huefin", "night" to "Night")) { Hue.setLook(night = it == "night") }
-            }
         }
         item {
             FormSection("Subtitles", "How text subtitles look in the Huefin Engine. Styled anime subtitles keep their own look. Takes effect the next time a video starts.") {
