@@ -75,6 +75,8 @@ final class VideoUpscaler {
         if decodeOnly { return "decoded ahead by Huefin" }
         return scaling ? "Huefin Sharp \(s) → \(o)" : "Huefin Sharp off (device busy), \(s)"
     }
+    /// What came attached to the first decoded picture (for reports: is the Dolby Vision data there?).
+    private(set) var firstAttachments: String?
     /// Test mode C: decode ahead with Apple's hardware and hand the screen finished pictures (no enlarging).
     private(set) var decodeOnly = false
     static func decodeAhead(format: CMVideoFormatDescription) -> VideoUpscaler? {
@@ -190,6 +192,9 @@ final class VideoUpscaler {
         guard VTDecompressionSessionCreate(allocator: kCFAllocatorDefault, formatDescription: inputFormat, decoderSpecification: nil,
                                            imageBufferAttributes: dest as CFDictionary, outputCallback: nil,
                                            decompressionSessionOut: &s) == noErr, let s else { return false }
+        // Keep each frame's HDR / Dolby Vision display data attached to the decoded picture (Apple's default for
+        // Dolby Vision, set explicitly), so the screen can still show it as Dolby Vision.
+        VTSessionSetProperty(s, key: kVTDecompressionPropertyKey_PropagatePerFrameHDRDisplayMetadata, value: kCFBooleanTrue)
         session = s
         return true
     }
@@ -210,6 +215,10 @@ final class VideoUpscaler {
         let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sb, flags: [._EnableTemporalProcessing],
                                                        infoFlagsOut: nil) { [weak self] st, _, image, framePTS, frameDur in
             guard let self, st == noErr, let image, !hide else { return }
+            if self.firstAttachments == nil {
+                let keys = (CVBufferCopyAttachments(image, .shouldPropagate) as? [String: Any])?.keys.sorted() ?? []
+                self.firstAttachments = keys.joined(separator: ", ")
+            }
             self.lock.lock()
             self.held.append((framePTS.isValid ? framePTS : pts, frameDur.isValid ? frameDur : dur, image))
             self.lock.unlock()

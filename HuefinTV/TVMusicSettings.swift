@@ -198,6 +198,7 @@ struct TVSettingsView: View {
     @AppStorage(UpscalePrefs.key) private var upscale = true
     @AppStorage(PlaybackPrefs.keys.engine) private var engine = PlaybackEngine.auto.rawValue
     @AppStorage("huefin.presentMode") private var presentMode = "decoded"
+    @AppStorage("huefin.dvDecoded") private var dvDecoded = false
 
     var body: some View {
         @Bindable var app = app
@@ -291,6 +292,9 @@ struct TVSettingsView: View {
                         Text("A · follows the sound's clock").tag("sync")
                         Text("B · own clock, kept centred").tag("centred")
                         Text("C · decoded ahead by Huefin (recommended)").tag("decoded")
+                    }
+                    if presentMode == "decoded" {
+                        Toggle("Dolby Vision through C too (experiment)", isOn: $dvDecoded)
                     }
                 }
                 Toggle("Native Dolby Vision engine (beta)", isOn: $nativeEngine)
