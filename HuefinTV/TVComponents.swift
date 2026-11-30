@@ -22,7 +22,7 @@ struct TVProgress: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.25))
-                Capsule().fill(Theme.spectrum).frame(width: g.size.width * min(1, max(0, value)))
+                AccentProgressFill().frame(width: g.size.width * min(1, max(0, value)))
             }
         }.frame(height: 6)
     }

@@ -527,7 +527,29 @@ struct SubtitleStyleSection: View {
 
 
 
-/// The look is fixed now (Huefin, glowing); kept so screens that list it still compile.
+/// Appearance: the accent colour (progress bars, the playhead, sliders, switches) and section colours on tabs.
 struct AppearanceSection: View {
-    var body: some View { EmptyView() }
+    @AppStorage(Accent.key) private var accent = "sky"
+    @AppStorage(Accent.sectionColorsKey) private var sectionColors = true
+    var body: some View {
+        Section {
+            HStack {
+                ForEach(Accent.choices) { c in
+                    Button { accent = c.id } label: {
+                        Circle().fill(c.color).frame(width: 34, height: 34)
+                            .shadow(color: c.color.opacity(0.6), radius: accent == c.id ? 8 : 0)
+                            .overlay(Circle().strokeBorder(Color.white, lineWidth: accent == c.id ? 3 : 0).padding(-5))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(c.name)
+                    .accessibilityAddTraits(accent == c.id ? .isSelected : [])
+                    if c.id != Accent.choices.last?.id { Spacer(minLength: 0) }
+                }
+            }
+            .padding(.vertical, 6)
+            Toggle("Section colours on tabs", isOn: $sectionColors)
+        } header: { Text("Accent colour") } footer: {
+            Text("Used for progress bars, the playhead, sliders and switches. With section colours off, tabs and headings use it too.")
+        }
+    }
 }

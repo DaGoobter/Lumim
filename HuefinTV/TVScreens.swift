@@ -20,10 +20,9 @@ struct TVLoginView: View {
         HStack(alignment: .center, spacing: 140) {
             // Brand side.
             VStack(alignment: .leading, spacing: 34) {
-                Image("Mark").resizable().scaledToFit().frame(width: 120, height: 120)
-                    .padding(22).background(Theme.paper, in: RoundedRectangle(cornerRadius: 34))
-                Text("huefin").font(.system(size: 96, weight: .black, design: .rounded))
-                Capsule().fill(Theme.spectrum).frame(width: 200, height: 10)
+                Image("Mark").resizable().scaledToFit().frame(width: 164, height: 164)
+                    .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
+                HuefinWordmark(size: 96)
                 Text(adding ? "Add someone to this Apple TV" : "Connect to your Jellyfin server")
                     .font(.sora(.title3)).foregroundStyle(.secondary)
                 if let code {

@@ -113,7 +113,7 @@ struct PlayerScrubPill<Track: View, Bubble: View>: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.25)).frame(height: scrubbing ? 7 : 5)
                     track()
-                    Capsule().fill(.white).frame(width: max(0, g.size.width * frac), height: scrubbing ? 7 : 5)
+                    Capsule().fill(Accent.current).frame(width: max(0, g.size.width * frac), height: scrubbing ? 7 : 5)
                     Circle().fill(.white)
                         .frame(width: scrubbing ? 18 : 11, height: scrubbing ? 18 : 11)
                         .offset(x: g.size.width * frac - (scrubbing ? 9 : 5.5))

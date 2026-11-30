@@ -199,6 +199,7 @@ struct TVSettingsView: View {
     @AppStorage(PlaybackPrefs.keys.engine) private var engine = PlaybackEngine.auto.rawValue
     @AppStorage("huefin.presentMode") private var presentMode = "decoded"
     @AppStorage("huefin.dvDecoded.v2") private var dvDecoded = true
+    @AppStorage(Accent.key) private var accent = "sky"
 
     var body: some View {
         @Bindable var app = app
@@ -208,6 +209,13 @@ struct TVSettingsView: View {
                     Label("Huefin Rewind — your year of watching", systemImage: "sparkles.tv")
                 }
             }
+            Section {
+                Picker("Accent colour", selection: $accent) {
+                    ForEach(Accent.choices) { c in
+                        Label { Text(c.name) } icon: { Image(systemName: "circle.fill").foregroundStyle(c.color) }.tag(c.id)
+                    }
+                }
+            } footer: { Text("Used for progress bars and the playhead.") }
             Section("Who's watching") {
                 ForEach(app.accounts, id: \.key) { a in
                     Button {

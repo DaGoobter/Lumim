@@ -132,7 +132,19 @@ extension EnvironmentValues {
 extension View {
     /// Colors this part of the app: buttons, tab icon, heading dots and the soft tint at the top.
     func sectionHue(_ color: Color) -> some View {
-        environment(\.hue, color).tint(color).accentColor(color)
+        modifier(SectionHueModifier(color: color))
+    }
+}
+
+/// The section's colour for its buttons and headings (or the accent, if section colours are off); system controls
+/// (switches, sliders) take the accent you picked.
+private struct SectionHueModifier: ViewModifier {
+    let color: Color
+    @AppStorage(Accent.key) private var accent = "sky"
+    @AppStorage(Accent.sectionColorsKey) private var sectionColors = true
+    func body(content: Content) -> some View {
+        let a = Accent.color(for: accent)
+        content.environment(\.hue, sectionColors ? color : a).tint(a).accentColor(a)
     }
 }
 
@@ -310,7 +322,7 @@ struct ProgressBar: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.18))
-                Capsule().fill(Theme.spectrum).frame(width: geo.size.width * value)
+                AccentProgressFill().frame(width: geo.size.width * value)
             }
         }
         .frame(height: 4)

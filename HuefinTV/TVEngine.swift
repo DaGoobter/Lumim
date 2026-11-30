@@ -557,7 +557,7 @@ private struct EngineOverlay: View {
             let frac = { (t: Double) in m.duration > 0 ? CGFloat(min(1, max(0, t / m.duration))) : 0 }
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.22))
-                Capsule().fill(Color.white.opacity(ui.scrubTime == nil ? 0.95 : 0.45)).frame(width: max(h, w * frac(m.currentTime)))
+                Capsule().fill(Accent.current.opacity(ui.scrubTime == nil ? 1 : 0.5)).frame(width: max(h, w * frac(m.currentTime)))
                 if let t = ui.scrubTime {
                     Capsule().fill(Color.white).frame(width: 3, height: h + 14).offset(x: w * frac(t) - 1.5)
                 }

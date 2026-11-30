@@ -32,7 +32,7 @@ struct LoginView: View {
                         .frame(width: 112, height: 112)
                         .shadow(color: Theme.violet.opacity(0.45), radius: 30, y: 12)
                     VStack(spacing: 6) {
-                        Text("huefin").font(.system(size: 46, weight: .heavy)).tracking(-1.5)
+                        HuefinWordmark(size: 46)
                         Text(adding ? "Add a user or another server" : "Connect to your Jellyfin server").foregroundStyle(.secondary)
                     }
 
@@ -138,7 +138,7 @@ struct LoginView: View {
                 Text(quickCode)
                     .font(.system(size: 44, weight: .heavy, design: .rounded).monospacedDigit())
                     .tracking(6)
-                    .foregroundStyle(Theme.spectrum)
+                    .foregroundStyle(Accent.current)
                     .textSelection(.enabled)
                 Text("On a device that's already signed in, open Quick Connect and enter this code. In Huefin it's Settings → Quick Connect; in Jellyfin's web app it's your profile → Quick Connect.")
                     .font(.sora(.caption)).foregroundStyle(.secondary).multilineTextAlignment(.center)
