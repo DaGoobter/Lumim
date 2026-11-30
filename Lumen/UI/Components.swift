@@ -55,7 +55,7 @@ enum Theme {
 /// The chosen look: "huefin" (paper, the default) or "night".
 enum Appearance {
     static let key = "huefin.appearance"
-    static var isNight: Bool { UserDefaults.standard.string(forKey: key) == "night" }
+    static var isNight: Bool { true }   // Huefin, glowing: always dark
 }
 
 /// Registers Sora (in Lumen/Fonts) so the app can use it.
