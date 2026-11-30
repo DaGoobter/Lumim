@@ -66,9 +66,9 @@ struct AdminCard<Content: View>: View {
             if let title {
                 HStack(spacing: 8) {
                     if let systemImage {
-                        Image(systemName: systemImage).font(.subheadline.weight(.bold)).foregroundStyle(tint)
+                        Image(systemName: systemImage).font(.sora(.subheadline).weight(.bold)).foregroundStyle(tint)
                     }
-                    Text(title).font(.headline)
+                    Text(title).font(.sora(.headline))
                 }
             }
             content
@@ -97,7 +97,7 @@ struct Pill: View {
             if let systemImage { Image(systemName: systemImage) }
             Text(text)
         }
-        .font(.caption2.weight(.bold))
+        .font(.sora(.caption2).weight(.bold))
         .padding(.horizontal, 8).padding(.vertical, 4)
         .foregroundStyle(color)
         .background(Capsule().fill(color.opacity(0.18)))
@@ -183,7 +183,7 @@ struct AdminDashboardView: View {
                 else if model.loaded && model.statsUnavailable {
                     AdminCard(title: "Watch stats", systemImage: "chart.bar.fill", tint: AdminPalette.pink) {
                         Text("Install the Playback Reporting plugin on your server to see hours watched, who's watching and how much is transcoded.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.sora(.footnote)).foregroundStyle(.secondary)
                     }
                 }
                 if !model.runningTasks.isEmpty { runningTasks }
@@ -216,7 +216,7 @@ struct AdminDashboardView: View {
         } message: { Text("You'll need to start Jellyfin on your PC again to bring it back.") }
         .overlay(alignment: .bottom) {
             if let toast {
-                Text(toast).font(.subheadline.weight(.semibold))
+                Text(toast).font(.sora(.subheadline).weight(.semibold))
                     .padding(.horizontal, 18).padding(.vertical, 12)
                     .background(Capsule().fill(.ultraThinMaterial))
                     .padding(.bottom, 24)
@@ -248,7 +248,7 @@ struct AdminDashboardView: View {
                     .frame(width: 9, height: 9)
                     .shadow(color: AdminPalette.green.opacity(0.8), radius: 6)
                 Text(model.info == nil ? "Connecting…" : "Online")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    .font(.sora(.footnote).weight(.semibold)).foregroundStyle(.secondary)
             }
             Text(model.info?.serverName ?? "Your server")
                 .font(.system(size: 38, weight: .heavy, design: .rounded))
@@ -271,25 +271,25 @@ struct AdminDashboardView: View {
     private var nowPlaying: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Now Playing").font(.title2.weight(.bold))
+                Text("Now Playing").font(.sora(.title2).weight(.bold))
                 if !model.playing.isEmpty {
                     Text("\(model.playing.count)")
-                        .font(.caption.weight(.heavy)).foregroundStyle(.black)
+                        .font(.sora(.caption).weight(.heavy)).foregroundStyle(.black)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Capsule().fill(AdminPalette.pink))
                 }
                 Spacer()
                 NavigationLink { DevicesAdminView(client: model.client) } label: {
-                    Text("\(model.sessions.count) active").font(.footnote).foregroundStyle(.secondary)
+                    Text("\(model.sessions.count) active").font(.sora(.footnote)).foregroundStyle(.secondary)
                 }
             }
             if model.playing.isEmpty {
                 AdminCard {
                     HStack(spacing: 14) {
-                        Image(systemName: "moon.stars.fill").font(.title2).foregroundStyle(AdminPalette.violet)
+                        Image(systemName: "moon.stars.fill").font(.sora(.title2)).foregroundStyle(AdminPalette.violet)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("All quiet").font(.headline)
-                            Text("Nobody is watching or listening right now.").font(.footnote).foregroundStyle(.secondary)
+                            Text("All quiet").font(.sora(.headline))
+                            Text("Nobody is watching or listening right now.").font(.sora(.footnote)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -331,9 +331,9 @@ struct AdminDashboardView: View {
             ForEach(model.runningTasks) { t in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(t.name ?? "Task").font(.subheadline.weight(.semibold))
+                        Text(t.name ?? "Task").font(.sora(.subheadline).weight(.semibold))
                         Spacer()
-                        Text("\(Int(t.currentProgressPercentage ?? 0))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Text("\(Int(t.currentProgressPercentage ?? 0))%").font(.sora(.caption).monospacedDigit()).foregroundStyle(.secondary)
                     }
                     ProgressView(value: (t.currentProgressPercentage ?? 0) / 100).tint(AdminPalette.cyan)
                 }
@@ -344,7 +344,7 @@ struct AdminDashboardView: View {
     private var manage: some View {
         let c = model.client
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Manage").font(.title2.weight(.bold))
+            Text("Manage").font(.sora(.title2).weight(.bold))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10)], spacing: 10) {
                 ManageLink("Libraries", "Scan, refresh metadata", "books.vertical.fill", AdminPalette.violet) { LibrariesAdminView(client: c) }
                 ManageLink("Users", "Access, downloads, remote", "person.2.fill", AdminPalette.pink) { UsersAdminView(client: c) }
@@ -390,7 +390,7 @@ struct PowerButtonStyle: ButtonStyle {
     let color: Color
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font(.sora(.subheadline).weight(.semibold))
             .labelStyle(.titleAndIcon)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
@@ -427,11 +427,11 @@ struct ManageLink<Destination: View>: View {
                         .fill(LinearGradient(colors: [color, color.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing)))
                     .shadow(color: color.opacity(0.4), radius: 8, y: 3)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    Text(title).font(.sora(.body).weight(.semibold)).foregroundStyle(.primary)
+                    Text(subtitle).font(.sora(.caption)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.sora(.footnote).weight(.bold)).foregroundStyle(.tertiary)
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white.opacity(0.06)))
@@ -448,12 +448,12 @@ struct StatTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: systemImage).font(.headline).foregroundStyle(color)
+            Image(systemName: systemImage).font(.sora(.headline)).foregroundStyle(color)
             Text(value.map { $0.formatted() } ?? "–")
                 .font(.system(size: 26, weight: .heavy, design: .rounded))
                 .contentTransition(.numericText())
                 .lineLimit(1).minimumScaleFactor(0.6)
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -489,19 +489,19 @@ struct SessionCard: View {
                     if session.isPaused { Pill(text: "Paused", color: .white, systemImage: "pause.fill") }
                     Spacer()
                     Image(systemName: session.isLocal ? "house.fill" : "globe")
-                        .font(.caption2.weight(.bold)).foregroundStyle(.white.opacity(0.8))
+                        .font(.sora(.caption2).weight(.bold)).foregroundStyle(.white.opacity(0.8))
                 }
                 Spacer()
-                Text(item?.displayTitle ?? "").font(.headline).lineLimit(1)
+                Text(item?.displayTitle ?? "").font(.sora(.headline)).lineLimit(1)
                 if let ep = item?.episodeLabel ?? item?.artistLine {
-                    Text(ep).font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                    Text(ep).font(.sora(.caption)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
                 }
                 HStack(spacing: 6) {
                     Text(session.userName ?? "Someone").fontWeight(.semibold)
                     Text("·")
                     Text(session.deviceName ?? session.client ?? "")
                 }
-                .font(.caption2).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                .font(.sora(.caption2)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                 if let p = session.progress {
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
@@ -531,7 +531,7 @@ struct WatchStatsCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(String(format: "%.0f", stats.totalHours))
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
-                Text("hours").font(.subheadline).foregroundStyle(.secondary)
+                Text("hours").font(.sora(.subheadline)).foregroundStyle(.secondary)
             }
             Chart(stats.days) { d in
                 BarMark(x: .value("Day", d.date, unit: .day), y: .value("Hours", d.hours))
@@ -556,14 +556,14 @@ struct WatchStatsCard: View {
                     }
                     .frame(width: 96, height: 96)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("How it's played · 30 days").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text("How it's played · 30 days").font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary)
                         let total = max(1, stats.methods.reduce(0) { $0 + $1.count })
                         ForEach(stats.methods) { m in
                             HStack(spacing: 8) {
                                 Circle().fill(AdminPalette.methodColor(m.label)).frame(width: 8, height: 8)
-                                Text(m.label).font(.footnote)
+                                Text(m.label).font(.sora(.footnote))
                                 Spacer()
-                                Text("\(m.count * 100 / total)%").font(.footnote.monospacedDigit().weight(.semibold))
+                                Text("\(m.count * 100 / total)%").font(.sora(.footnote).monospacedDigit().weight(.semibold))
                             }
                         }
                     }
@@ -572,7 +572,7 @@ struct WatchStatsCard: View {
 
             if !stats.users.isEmpty {
                 Divider().overlay(.white.opacity(0.08))
-                Text("Top viewers · 30 days").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Top viewers · 30 days").font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary)
                 let top = max(0.01, stats.users.first?.hours ?? 1)
                 ForEach(stats.users) { u in
                     RankRow(name: u.name, detail: String(format: "%.1f h", u.hours), fraction: u.hours / top, color: AdminPalette.violet)
@@ -580,7 +580,7 @@ struct WatchStatsCard: View {
             }
             if !stats.titles.isEmpty {
                 Divider().overlay(.white.opacity(0.08))
-                Text("Most watched · 30 days").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Most watched · 30 days").font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary)
                 let top = max(0.01, stats.titles.first?.hours ?? 1)
                 ForEach(stats.titles) { t in
                     RankRow(name: t.name, detail: "\(t.plays) plays", fraction: t.hours / top, color: AdminPalette.orange)
@@ -599,9 +599,9 @@ struct RankRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(name).font(.subheadline).lineLimit(1)
+                Text(name).font(.sora(.subheadline)).lineLimit(1)
                 Spacer()
-                Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text(detail).font(.sora(.caption).monospacedDigit()).foregroundStyle(.secondary)
             }
             GeometryReader { g in
                 Capsule().fill(color.gradient).frame(width: max(6, g.size.width * fraction))
@@ -624,10 +624,10 @@ struct StorageCard: View {
                 let color: Color = d.fraction > 0.9 ? AdminPalette.red : d.fraction > 0.75 ? AdminPalette.orange : AdminPalette.blue
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(d.driveLabel).font(.subheadline.weight(.bold))
-                        Text(entry.uses.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(d.driveLabel).font(.sora(.subheadline).weight(.bold))
+                        Text(entry.uses.joined(separator: ", ")).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
-                        Text("\((d.freeSpace ?? 0).bytes) free").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Text("\((d.freeSpace ?? 0).bytes) free").font(.sora(.caption).monospacedDigit()).foregroundStyle(.secondary)
                     }
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
@@ -638,7 +638,7 @@ struct StorageCard: View {
                     }
                     .frame(height: 10)
                     Text("\((d.usedSpace ?? 0).bytes) of \(d.total.bytes) used")
-                        .font(.caption2).foregroundStyle(.tertiary)
+                        .font(.sora(.caption2)).foregroundStyle(.tertiary)
                 }
             }
         }

@@ -18,12 +18,12 @@ struct TVMusicView: View {
                         HStack(spacing: 30) {
                             TVImage(url: app.client?.albumArtURL(for: cur, width: 300)).frame(width: 110, height: 110).clipShape(RoundedRectangle(cornerRadius: 12))
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(audio.station.map { "Playing from \($0.name)" } ?? "Now playing").font(.caption).foregroundStyle(Theme.violet)
-                                Text(cur.name ?? "").font(.headline)
+                                Text(audio.station.map { "Playing from \($0.name)" } ?? "Now playing").font(.sora(.caption)).foregroundStyle(Theme.violet)
+                                Text(cur.name ?? "").font(.sora(.headline))
                                 Text(cur.artistLine ?? "").foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill").font(.title)
+                            Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill").font(.sora(.title))
                         }.padding(26)
                     }.buttonStyle(.card).padding(.horizontal, 80)
                 }
@@ -38,13 +38,13 @@ struct TVMusicView: View {
                     }.padding(.horizontal, 80).padding(.vertical, 30)
                 }.scrollClipDisabled()
                 if !albums.isEmpty {
-                    Text("Recently added albums").font(.headline).padding(.horizontal, 80)
+                    Text("Recently added albums").font(.sora(.headline)).padding(.horizontal, 80)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 200), spacing: 40)], spacing: 44) {
                         ForEach(albums) { a in
                             VStack(alignment: .leading, spacing: 8) {
                                 NavigationLink(value: a) { TVImage(url: app.client?.albumArtURL(for: a, width: 400)).frame(width: 200, height: 200) }.buttonStyle(.card)
-                                Text(a.name ?? "").font(.caption.bold()).lineLimit(1)
-                                Text(a.artistLine ?? "").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                Text(a.name ?? "").font(.sora(.caption).bold()).lineLimit(1)
+                                Text(a.artistLine ?? "").font(.sora(.caption2)).foregroundStyle(.secondary).lineLimit(1)
                             }.frame(width: 200)
                         }
                     }.padding(.horizontal, 80)
@@ -68,10 +68,10 @@ struct TVMusicView: View {
             Task { await audio.play(station: make(), client: c); nowPlaying = true }
         } label: {
             VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: icon).font(.title2)
+                Image(systemName: icon).font(.sora(.title2))
                 Spacer()
-                Text(title).font(.headline.weight(.heavy))
-                Text(sub).font(.caption).opacity(0.8)
+                Text(title).font(.sora(.headline).weight(.heavy))
+                Text(sub).font(.sora(.caption)).opacity(0.8)
             }
             .foregroundStyle(Theme.ink).padding(22).frame(width: 320, height: 180, alignment: .leading)
             .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -88,7 +88,7 @@ struct TVAlbumView: View {
         HStack(alignment: .top, spacing: 80) {
             VStack(alignment: .leading, spacing: 20) {
                 TVImage(url: app.client?.albumArtURL(for: album, width: 900)).frame(width: 420, height: 420).clipShape(RoundedRectangle(cornerRadius: 20))
-                Text(album.name ?? "").font(.title3.bold())
+                Text(album.name ?? "").font(.sora(.title3).bold())
                 Text(album.artistLine ?? "").foregroundStyle(Theme.violet)
                 HStack(spacing: 24) {
                     Button { audio.play(tracks, client: app.client) } label: { Label("Play", systemImage: "play.fill") }.hueAction(primary: true, hue: Theme.violet)
@@ -123,7 +123,7 @@ struct TVArtistView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 40) {
                 HStack(spacing: 40) {
-                    Text(artist.name ?? "").font(.title2.bold())
+                    Text(artist.name ?? "").font(.sora(.title2).bold())
                     Button { if let c = app.client { Task { await audio.play(station: Stations.radio(name: "\(artist.name ?? "Artist") Radio", seedId: artist.id), client: c) } } } label: {
                         Label("Artist Radio", systemImage: "dot.radiowaves.left.and.right")
                     }.hueAction(primary: true, hue: Theme.violet)
@@ -132,7 +132,7 @@ struct TVArtistView: View {
                     ForEach(albums) { a in
                         VStack(alignment: .leading) {
                             NavigationLink(value: a) { TVImage(url: app.client?.albumArtURL(for: a, width: 400)).frame(width: 200, height: 200) }.buttonStyle(.card)
-                            Text(a.name ?? "").font(.caption.bold()).lineLimit(1)
+                            Text(a.name ?? "").font(.sora(.caption).bold()).lineLimit(1)
                         }.frame(width: 200)
                     }
                 }
@@ -155,7 +155,7 @@ struct TVNowPlaying: View {
                     VStack(alignment: .leading, spacing: 24) {
                         if let s = audio.station { Text("Playing from \(s.name)").foregroundStyle(Theme.violet) }
                         Text(cur.name ?? "").font(.system(size: 46, weight: .heavy)).lineLimit(2)
-                        Text(cur.artistLine ?? "").font(.title3).foregroundStyle(.secondary)
+                        Text(cur.artistLine ?? "").font(.sora(.title3)).foregroundStyle(.secondary)
                         if let line = audio.djLine {
                             HStack(alignment: .top, spacing: 14) { Image(systemName: "mic.fill").foregroundStyle(Theme.violet); Text(line) }
                                 .padding(24).background(Theme.card, in: RoundedRectangle(cornerRadius: 20))
@@ -170,7 +170,7 @@ struct TVNowPlaying: View {
                     }.frame(maxWidth: 900, alignment: .leading)
                 }
             } else {
-                Text("Nothing playing").font(.title2).foregroundStyle(.secondary)
+                Text("Nothing playing").font(.sora(.title2)).foregroundStyle(.secondary)
             }
         }
         .background(Theme.background.ignoresSafeArea())
@@ -249,7 +249,7 @@ struct TVSettingsView: View {
                     }
                     Button("Look for groups") { Task { if let c = app.client { groups = await sync.listGroups(client: c) } } }
                     Text("Someone starts a group from Huefin on their phone or PC (or Jellyfin's web app); join it here and play, pause and seeking are shared.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.sora(.caption)).foregroundStyle(.secondary)
                 }
             }
             Section("Subtitles") {
@@ -265,7 +265,7 @@ struct TVSettingsView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Connection · test again")
-                        Text(app.speedStatus).font(.caption).foregroundStyle(.secondary)
+                        Text(app.speedStatus).font(.sora(.caption)).foregroundStyle(.secondary)
                     }
                 }
                 Picker(app.autoQuality ? "Never more than" : "Streaming quality", selection: $app.maxBitrate) {
@@ -343,9 +343,9 @@ struct TVProfilePicker: View {
                     }.buttonStyle(.card)
                     .overlay(alignment: .bottom) {
                         VStack(spacing: 4) {
-                            Text(a.userName).font(.title3.bold())
+                            Text(a.userName).font(.sora(.title3).bold())
                             if let limit = ProfileLock.limitLabel(a.key) {
-                                Text("Kids · up to \(limit)").font(.caption.bold()).foregroundStyle(Theme.green)
+                                Text("Kids · up to \(limit)").font(.sora(.caption).bold()).foregroundStyle(Theme.green)
                             }
                         }.offset(y: 75)
                     }

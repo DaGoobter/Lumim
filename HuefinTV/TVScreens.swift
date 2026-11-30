@@ -25,10 +25,10 @@ struct TVLoginView: View {
                 Text("huefin").font(.system(size: 96, weight: .black, design: .rounded))
                 Capsule().fill(Theme.spectrum).frame(width: 200, height: 10)
                 Text(adding ? "Add someone to this Apple TV" : "Connect to your Jellyfin server")
-                    .font(.title3).foregroundStyle(.secondary)
+                    .font(.sora(.title3)).foregroundStyle(.secondary)
                 if let code {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("On your phone: Huefin → Settings → Quick Connect, and enter").font(.title3).foregroundStyle(.secondary)
+                        Text("On your phone: Huefin → Settings → Quick Connect, and enter").font(.sora(.title3)).foregroundStyle(.secondary)
                         Text(code).font(.system(size: 100, weight: .heavy, design: .monospaced)).foregroundStyle(Theme.green)
                         HStack(spacing: 16) { ProgressView(); Text("Waiting for approval…").foregroundStyle(.secondary) }
                     }.padding(.top, 20)
@@ -55,7 +55,7 @@ struct TVLoginView: View {
                             Image(systemName: server == f.address ? "checkmark.circle.fill" : "server.rack")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(f.name).bold()
-                                Text(f.address).font(.caption).foregroundStyle(.secondary)
+                                Text(f.address).font(.sora(.caption)).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -83,7 +83,7 @@ struct TVLoginView: View {
                         .buttonStyle(TVHueButtonStyle())
                 }
                 if adding { Button { done?() } label: { Text("Cancel") }.buttonStyle(TVHueButtonStyle()) }
-                if let error { Text(error).foregroundStyle(Theme.red).font(.title3) }
+                if let error { Text(error).foregroundStyle(Theme.red).font(.sora(.title3)) }
             }
             .frame(width: 780)
         }
@@ -104,8 +104,8 @@ struct TVLoginView: View {
     private func field<F: View>(_ label: String, _ hint: String?, @ViewBuilder _ content: () -> F) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(label).font(.headline).foregroundStyle(.secondary)
-                if let hint { Text(hint).font(.callout).foregroundStyle(.tertiary) }
+                Text(label).font(.sora(.headline)).foregroundStyle(.secondary)
+                if let hint { Text(hint).font(.sora(.callout)).foregroundStyle(.tertiary) }
             }
             content()
         }
@@ -191,7 +191,7 @@ struct TVHomeView: View {
                 else { Text(f.displayTitle).font(.system(size: 50, weight: .black)) }
                 Text([f.episodeLabel, f.productionYear.map(String.init), f.officialRating, f.runtimeText].compactMap { $0 }.joined(separator: "  ·  "))
                     .foregroundStyle(.secondary)
-                Text(f.overview ?? "").font(.callout).lineLimit(3).frame(maxWidth: 820, alignment: .leading)
+                Text(f.overview ?? "").font(.sora(.callout)).lineLimit(3).frame(maxWidth: 820, alignment: .leading)
                 HStack(spacing: 30) {
                     Button { play(f) } label: { Label((f.progress ?? 0) > 0 ? "Resume" : "Play", systemImage: "play.fill") }.hueAction(primary: true)
                     NavigationLink(value: f) { Label("Details", systemImage: "info.circle") }.hueAction()
@@ -242,7 +242,7 @@ struct TVLibrariesView: View {
                                 ZStack(alignment: .bottomLeading) {
                                     TVImage(url: app.client?.imageURL(lib.id, maxWidth: 900, tag: lib.imageTag("Primary")))
                                     LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
-                                    Text(lib.name ?? "").font(.headline).padding(20)
+                                    Text(lib.name ?? "").font(.sora(.headline)).padding(20)
                                 }.frame(height: 200)
                             }.buttonStyle(.card)
                         }
@@ -268,7 +268,7 @@ struct TVItemRoute: View {
         case "Playlist": if item.mediaType == "Audio" { TVAlbumView(album: item) } else { TVGrid(parent: item) }
         case "MusicAlbum": TVAlbumView(album: item)
         case "MusicArtist": TVArtistView(artist: item)
-        case "Book": VStack(spacing: 20) { Image(systemName: "book").font(.system(size: 80)); Text("Read books in Huefin on your phone, tablet or PC.").font(.title3) }
+        case "Book": VStack(spacing: 20) { Image(systemName: "book").font(.system(size: 80)); Text("Read books in Huefin on your phone, tablet or PC.").font(.sora(.title3)) }
         default: TVDetailView(start: item)
         }
     }
@@ -297,7 +297,7 @@ struct TVGrid: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 HStack(spacing: 20) {
-                    Text(parent.name ?? "").font(.title2.bold())
+                    Text(parent.name ?? "").font(.sora(.title2).bold())
                     Spacer()
                     Picker("Sort", selection: $sort) {
                         Text("Name").tag("SortName"); Text("Recently added").tag("DateCreated,SortName")
@@ -354,10 +354,10 @@ struct TVDetailView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         if let logo = app.client?.logoURL(for: i), i.type != "Episode" { TVImage(url: logo, contentMode: .fit).frame(maxWidth: 480, maxHeight: 140, alignment: .leading) }
                         else { Text(i.displayTitle).font(.system(size: 50, weight: .black)) }
-                        if let e = i.episodeLabel { Text(e).font(.headline) }
+                        if let e = i.episodeLabel { Text(e).font(.sora(.headline)) }
                         Text(([i.productionYear.map(String.init), i.officialRating, i.runtimeText, i.communityRating.map { String(format: "★ %.1f", $0) }].compactMap { $0 } + (i.mediaSources?.first?.badges ?? [])).joined(separator: "  ·  "))
                             .foregroundStyle(.secondary)
-                        Text(i.overview ?? "").font(.callout).lineLimit(4).frame(maxWidth: 900, alignment: .leading)
+                        Text(i.overview ?? "").font(.sora(.callout)).lineLimit(4).frame(maxWidth: 900, alignment: .leading)
                         HStack(spacing: 30) {
                             if i.isPlayable || i.isSeries {
                                 Button { Task { await play() } } label: { Label((i.progress ?? 0) > 0 ? "Resume" : "Play", systemImage: "play.fill") }.hueAction(primary: true)
@@ -479,10 +479,10 @@ struct TVSearchView: View {
                                     ZStack(alignment: .bottom) {
                                         TVImage(url: r.posterURL)
                                         Text(requested.contains(r.id) ? "Requested ✓" : (r.statusText ?? "Request"))
-                                            .font(.caption.bold()).padding(8).frame(maxWidth: .infinity).background(Theme.violet.opacity(0.9))
+                                            .font(.sora(.caption).bold()).padding(8).frame(maxWidth: .infinity).background(Theme.violet.opacity(0.9))
                                     }.frame(width: 200, height: 300)
                                 }.buttonStyle(.card)
-                                Text(r.title).font(.caption).lineLimit(1).frame(width: 200, alignment: .leading)
+                                Text(r.title).font(.sora(.caption)).lineLimit(1).frame(width: 200, alignment: .leading)
                             }
                         }
                     }
@@ -527,13 +527,13 @@ struct TVLiveView: View {
                         HStack(spacing: 22) {
                             ZStack {
                                 RoundedRectangle(cornerRadius: 14).fill(Theme.wash)
-                                Text(String((ch.name ?? "TV").prefix(3)).uppercased()).font(.headline).foregroundStyle(.secondary)
+                                Text(String((ch.name ?? "TV").prefix(3)).uppercased()).font(.sora(.headline)).foregroundStyle(.secondary)
                                 if ch.imageTag("Primary") != nil { TVImage(url: app.client?.imageURL(ch.id, maxWidth: 300, tag: ch.imageTag("Primary")), contentMode: .fit).padding(10) }
                             }.frame(width: 150, height: 90)
                             VStack(alignment: .leading, spacing: 6) {
-                                Text([ch.channelNumber, ch.name].compactMap { $0 }.joined(separator: "  ")).font(.caption).foregroundStyle(Theme.orange)
-                                Text(now?.title ?? ch.name ?? "Live").font(.callout.weight(.semibold)).lineLimit(1)
-                                if let next, let s = next.start { Text("Next \(s.formatted(date: .omitted, time: .shortened)) · \(next.title)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                                Text([ch.channelNumber, ch.name].compactMap { $0 }.joined(separator: "  ")).font(.sora(.caption)).foregroundStyle(Theme.orange)
+                                Text(now?.title ?? ch.name ?? "Live").font(.sora(.callout).weight(.semibold)).lineLimit(1)
+                                if let next, let s = next.start { Text("Next \(s.formatted(date: .omitted, time: .shortened)) · \(next.title)").font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1) }
                             }
                             Spacer()
                         }.padding(16)

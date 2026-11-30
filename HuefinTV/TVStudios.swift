@@ -53,8 +53,8 @@ struct TVStudioTile: View {
             RadialGradient(colors: [tvSpectrum[b].opacity(0.9), .clear], center: UnitPoint(x: 0.85, y: 0.95), startRadius: 0, endRadius: 240)
             LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 4) {
-                Text(brand.name).font(.title3.weight(.heavy)).lineLimit(2).minimumScaleFactor(0.7)
-                Text(brand.countText).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.82))
+                Text(brand.name).font(.sora(.title3).weight(.heavy)).lineLimit(2).minimumScaleFactor(0.7)
+                Text(brand.countText).font(.sora(.caption).weight(.semibold)).foregroundStyle(.white.opacity(0.82))
             }
             .foregroundStyle(.white).padding(22)
         }
@@ -87,9 +87,9 @@ struct TVStudioBrandView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(brand.kind == .studio ? "STUDIO" : "NETWORK").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    Text(brand.kind == .studio ? "STUDIO" : "NETWORK").font(.sora(.caption).weight(.bold)).foregroundStyle(.secondary)
                     Text(brand.name).font(.system(size: 64, weight: .heavy))
-                    Text(brand.countText).font(.headline).foregroundStyle(.secondary)
+                    Text(brand.countText).font(.sora(.headline)).foregroundStyle(.secondary)
                 }
                 if brand.members.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {

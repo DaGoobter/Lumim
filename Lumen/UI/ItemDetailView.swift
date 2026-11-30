@@ -60,12 +60,12 @@ struct ItemDetailView: View {
                                 badges(it)
                                 actions(it)
                             }
-                            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+                            if let error { Text(error).font(.sora(.footnote)).foregroundStyle(.red) }
                             if let overview = it.overview {
-                                Text(overview).font(.callout).foregroundStyle(.primary.opacity(0.85))
+                                Text(overview).font(.sora(.callout)).foregroundStyle(.primary.opacity(0.85))
                             }
                             if let genres = it.genres, !genres.isEmpty {
-                                Text(genres.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                                Text(genres.joined(separator: " · ")).font(.sora(.caption)).foregroundStyle(.secondary)
                             }
                             if it.isSeries { seasonSection }
                             if let src = it.mediaSources?.first, it.isPlayable { TechSpecs(source: src) }
@@ -144,7 +144,7 @@ struct ItemDetailView: View {
     private func titleBlock(_ it: BaseItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             LogoOrTitle(url: app.client?.logoURL(for: it), title: it.displayTitle)
-            if let ep = it.episodeLabel { Text(ep).font(.headline).foregroundStyle(.secondary) }
+            if let ep = it.episodeLabel { Text(ep).font(.sora(.headline)).foregroundStyle(.secondary) }
         }
         .padding(.top, 4)
     }
@@ -156,7 +156,7 @@ struct ItemDetailView: View {
             it.runtimeText,
             it.communityRating.map { String(format: "★ %.1f", $0) },
         ].compactMap { $0 }
-        return Text(parts.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(.secondary)
+        return Text(parts.joined(separator: "  ·  ")).font(.sora(.subheadline)).foregroundStyle(.secondary)
     }
 
     @ViewBuilder
@@ -171,7 +171,7 @@ struct ItemDetailView: View {
 
             if it.isPlayable {
                 Button { playOn = it } label: {
-                    Image(systemName: "tv.and.mediabox").font(.title3).frame(width: 22, height: 22)
+                    Image(systemName: "tv.and.mediabox").font(.sora(.title3)).frame(width: 22, height: 22)
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .accessibilityLabel("Play on another device")
@@ -187,7 +187,7 @@ struct ItemDetailView: View {
                     }
                 } label: {
                     Image(systemName: on ? "heart.fill" : "heart")
-                        .font(.title3).frame(width: 22, height: 22)
+                        .font(.sora(.title3)).frame(width: 22, height: 22)
                         .foregroundStyle(on ? Theme.red : .primary)
                         .contentTransition(.symbolEffect(.replace))
                 }
@@ -202,8 +202,8 @@ struct ItemDetailView: View {
                 Image(systemName: pl.symbol)
                     .foregroundStyle(pl.kind == .converted ? AnyShapeStyle(Theme.orange) : AnyShapeStyle(Theme.spectrum))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(pl.title).font(.subheadline.weight(.semibold))
-                    Text(pl.detail).font(.caption).foregroundStyle(.secondary)
+                    Text(pl.title).font(.sora(.subheadline).weight(.semibold))
+                    Text(pl.detail).font(.sora(.caption)).foregroundStyle(.secondary)
                 }
             }
             .padding(10)
@@ -220,7 +220,7 @@ struct ItemDetailView: View {
             } label: {
                 Label("Version: \(versionLabel(sources.first { $0.id == (version ?? sources[0].id) } ?? sources[0]))",
                       systemImage: "square.stack.3d.up")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.sora(.subheadline).weight(.semibold))
             }
             .buttonStyle(SecondaryButtonStyle())
         }
@@ -244,7 +244,7 @@ struct ItemDetailView: View {
                             selectedSeason = season.id
                             Task { await loadEpisodes() }
                         }
-                        .font(.subheadline.weight(.semibold))
+                        .font(.sora(.subheadline).weight(.semibold))
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(selected ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Theme.card), in: Capsule())
                         .overlay(Capsule().strokeBorder(Theme.outline.opacity(0.9), lineWidth: 1.25))
@@ -259,7 +259,7 @@ struct ItemDetailView: View {
                 } label: {
                     Label(pending.isEmpty ? "Season downloaded" : "Download season (\(pending.count))",
                           systemImage: pending.isEmpty ? "checkmark.circle.fill" : "arrow.down.circle")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.sora(.subheadline).weight(.semibold))
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(pending.isEmpty)
@@ -278,11 +278,11 @@ struct ItemDetailView: View {
                 } label: {
                     Label(rule.map { "Smart: keeping next \($0.count)" } ?? "Smart downloads",
                           systemImage: rule == nil ? "sparkles" : "sparkles.rectangle.stack.fill")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.sora(.subheadline).weight(.semibold))
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 Text("Smart downloads keep the next unwatched episodes on this device and remove ones you've finished.")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.sora(.caption2)).foregroundStyle(.secondary)
             }
             LazyVStack(alignment: .leading, spacing: 14) {
                 ForEach(episodes) { ep in EpisodeRow(episode: ep) { playRequest = PlaybackRequest(item: ep, startTicks: ep.resumeTicks) } }
@@ -385,7 +385,7 @@ struct EpisodeRow: View {
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .frame(width: 150)
                     .overlay { RemoteImage(url: app.client?.imageURL(episode.id, maxWidth: 400, tag: episode.imageTag("primary"))) }
-                    .overlay { Image(systemName: "play.circle.fill").font(.title).foregroundStyle(.white.opacity(0.9)) }
+                    .overlay { Image(systemName: "play.circle.fill").font(.sora(.title)).foregroundStyle(.white.opacity(0.9)) }
                     .overlay(alignment: .bottom) { if let p = episode.progress { ProgressBar(value: p).padding(6) } }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
@@ -394,13 +394,13 @@ struct EpisodeRow: View {
             NavigationLink(value: episode) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(episode.indexNumber.map { "\($0). " } ?? "")\(episode.name ?? "")")
-                        .font(.subheadline.weight(.semibold)).lineLimit(2)
+                        .font(.sora(.subheadline).weight(.semibold)).lineLimit(2)
                     HStack(spacing: 6) {
                         if let rt = episode.runtimeText { Text(rt) }
                         if episode.userData?.played == true { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
                     }
-                    .font(.caption).foregroundStyle(.secondary)
-                    if let o = episode.overview { Text(o).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    .font(.sora(.caption)).foregroundStyle(.secondary)
+                    if let o = episode.overview { Text(o).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(2) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -450,7 +450,7 @@ struct DownloadButton: View {
                 Image(systemName: "arrow.down.circle")
             }
             }
-            .font(.title3)
+            .font(.sora(.title3))
             .frame(width: 22, height: 22)
         }
         .buttonStyle(SecondaryButtonStyle())
@@ -463,7 +463,7 @@ struct TechSpecs: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Media").font(.headline)
+            Text("Media").font(.sora(.headline))
             if let v = source.videoStream {
                 spec("Video", v.displayTitle ?? v.codec ?? "")
                 if let range = v.videoRangeType { spec("Range", range + (v.dvProfile.map { " (DV Profile \($0))" } ?? "")) }
@@ -486,6 +486,6 @@ struct TechSpecs: View {
             Text(label).foregroundStyle(.secondary).frame(width: 84, alignment: .leading)
             Text(value)
         }
-        .font(.caption)
+        .font(.sora(.caption))
     }
 }

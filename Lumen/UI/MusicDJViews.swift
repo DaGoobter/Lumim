@@ -73,8 +73,8 @@ struct QueueRow: View {
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.item.name ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(entry.item.artistLine ?? "").font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                Text(entry.item.name ?? "").font(.sora(.subheadline).weight(.semibold)).lineLimit(1)
+                Text(entry.item.artistLine ?? "").font(.sora(.caption)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
             }
             Spacer()
         }
@@ -100,7 +100,7 @@ struct ForYouView: View {
             }
 
             VStack(alignment: .leading, spacing: 12) {
-                Text("Stations").font(.title2.weight(.bold))
+                Text("Stations").font(.sora(.title2).weight(.bold))
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     StationTile(title: "Heavy Rotation", subtitle: "Your most played", symbol: "flame.fill",
                                 colors: [Theme.orange, Theme.red], busy: starting == "Heavy Rotation") {
@@ -127,7 +127,7 @@ struct ForYouView: View {
 
             if !topArtists.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Artist Radio").font(.title2.weight(.bold))
+                    Text("Artist Radio").font(.sora(.title2).weight(.bold))
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 16) {
                             ForEach(topArtists, id: \.id) { artist in
@@ -139,11 +139,11 @@ struct ForYouView: View {
                                             .clipShape(Circle())
                                             .overlay(alignment: .bottomTrailing) {
                                                 Image(systemName: "dot.radiowaves.left.and.right")
-                                                    .font(.caption.bold()).padding(6)
+                                                    .font(.sora(.caption).bold()).padding(6)
                                                     .background(Theme.gradient, in: Circle())
                                                     .foregroundStyle(.white)
                                             }
-                                        Text(artist.name ?? "").font(.caption.weight(.semibold)).lineLimit(1).frame(width: 96)
+                                        Text(artist.name ?? "").font(.sora(.caption).weight(.semibold)).lineLimit(1).frame(width: 96)
                                     }
                                 }
                                 .buttonStyle(CardPressStyle())
@@ -155,13 +155,13 @@ struct ForYouView: View {
 
             if !genres.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Genre Radio").font(.title2.weight(.bold))
+                    Text("Genre Radio").font(.sora(.title2).weight(.bold))
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(genres) { genre in
                                 Button { start(Stations.radio(name: "\(genre.name ?? "Genre") Radio", seedId: genre.id)) } label: {
                                     Text(genre.name ?? "")
-                                        .font(.subheadline.weight(.bold))
+                                        .font(.sora(.subheadline).weight(.bold))
                                         .padding(.horizontal, 16).padding(.vertical, 12)
                                         .background(genreGradient(genre.name ?? ""), in: RoundedRectangle(cornerRadius: 14))
                                         .foregroundStyle(.white)
@@ -221,10 +221,10 @@ struct DJCard: View {
                 Circle().fill(.white.opacity(0.18)).frame(width: 220).blur(radius: 40)
                     .offset(x: animate ? 160 : 60, y: animate ? -40 : -90)
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("HUEFIN DJ", systemImage: "waveform.and.mic").font(.caption.weight(.heavy))
-                    Text("Your music, mixed for you").font(.title2.weight(.heavy))
+                    Label("HUEFIN DJ", systemImage: "waveform.and.mic").font(.sora(.caption).weight(.heavy))
+                    Text("Your music, mixed for you").font(.sora(.title2).weight(.heavy))
                     Text("Heavy rotation, favorites, throwbacks and new finds, with a voice between sets.")
-                        .font(.footnote.weight(.medium)).opacity(0.9).lineLimit(2)
+                        .font(.sora(.footnote).weight(.medium)).opacity(0.9).lineLimit(2)
                 }
                 .padding(18)
                 .padding(.trailing, 70)
@@ -237,7 +237,7 @@ struct DJCard: View {
                         ProgressView().tint(.black)
                     } else {
                         Image(systemName: playing ? "waveform" : "play.fill")
-                            .font(.title2.weight(.bold)).foregroundStyle(.black)
+                            .font(.sora(.title2).weight(.bold)).foregroundStyle(.black)
                             .symbolEffect(.variableColor.iterative, isActive: playing)
                     }
                 }
@@ -267,13 +267,13 @@ struct StationTile: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Image(systemName: symbol).font(.title3.weight(.bold))
+                    Image(systemName: symbol).font(.sora(.title3).weight(.bold))
                     Spacer()
-                    if busy { ProgressView().tint(.white) } else { Image(systemName: "play.circle.fill").font(.title3) }
+                    if busy { ProgressView().tint(.white) } else { Image(systemName: "play.circle.fill").font(.sora(.title3)) }
                 }
                 Spacer(minLength: 10)
-                Text(title).font(.headline.weight(.heavy)).lineLimit(1)
-                Text(subtitle).font(.caption.weight(.medium)).opacity(0.85).lineLimit(1)
+                Text(title).font(.sora(.headline).weight(.heavy)).lineLimit(1)
+                Text(subtitle).font(.sora(.caption).weight(.medium)).opacity(0.85).lineLimit(1)
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading)

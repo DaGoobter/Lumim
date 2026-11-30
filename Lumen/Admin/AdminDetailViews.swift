@@ -23,9 +23,9 @@ struct SessionDetailView: View {
                         .overlay { RemoteImage(url: client.backdropURL(for: item, width: 1000)) }
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(item.displayTitle).font(.title2.weight(.bold))
+                        Text(item.displayTitle).font(.sora(.title2).weight(.bold))
                         if let sub = item.episodeLabel ?? item.artistLine {
-                            Text(sub).font(.subheadline).foregroundStyle(.secondary)
+                            Text(sub).font(.sora(.subheadline)).foregroundStyle(.secondary)
                         }
                     }
                     if let p = session.progress {
@@ -43,7 +43,7 @@ struct SessionDetailView: View {
                     Button { showMessage = true } label: { Label("Message", systemImage: "text.bubble.fill") }
                         .buttonStyle(PowerButtonStyle(color: AdminPalette.cyan))
                 }
-                if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
+                if let status { Text(status).font(.sora(.footnote)).foregroundStyle(.secondary) }
 
                 AdminCard(title: "Who", systemImage: "person.fill", tint: AdminPalette.pink) {
                     InfoRow("User", session.userName)
@@ -57,7 +57,7 @@ struct SessionDetailView: View {
                         Pill(text: AdminPalette.label(for: session.method), color: AdminPalette.color(for: session.method))
                         Spacer()
                     }
-                    Text(explanation).font(.footnote).foregroundStyle(.secondary)
+                    Text(explanation).font(.sora(.footnote)).foregroundStyle(.secondary)
                     if let src = item?.mediaSources?.first {
                         let v = src.mediaStreams?.first { $0.type == "Video" }
                         InfoRow("Original", [src.container?.uppercased(), v?.codec?.uppercased(),
@@ -71,10 +71,10 @@ struct SessionDetailView: View {
                         if let hw = t.hardwareAccelerationType, !hw.isEmpty { InfoRow("Hardware", hw.uppercased()) }
                         if let reasons = t.transcodeReasons, !reasons.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("Why it's converting").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                Text("Why it's converting").font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary)
                                 ForEach(reasons, id: \.self) { r in
                                     Label(Self.reason(r), systemImage: "exclamationmark.triangle.fill")
-                                        .font(.footnote).foregroundStyle(AdminPalette.orange)
+                                        .font(.sora(.footnote)).foregroundStyle(AdminPalette.orange)
                                 }
                             }
                         }
@@ -147,9 +147,9 @@ struct InfoRow: View {
     var body: some View {
         if let value, !value.isEmpty {
             HStack(alignment: .firstTextBaseline) {
-                Text(label).font(.subheadline).foregroundStyle(.secondary)
+                Text(label).font(.sora(.subheadline)).foregroundStyle(.secondary)
                 Spacer(minLength: 16)
-                Text(value).font(.subheadline.weight(.medium)).multilineTextAlignment(.trailing)
+                Text(value).font(.sora(.subheadline).weight(.medium)).multilineTextAlignment(.trailing)
             }
         }
     }
@@ -165,7 +165,7 @@ struct LibrariesAdminView: View {
 
     var body: some View {
         List {
-            if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
+            if let status { Text(status).font(.sora(.footnote)).foregroundStyle(.secondary) }
             Section {
                 Button { run("Scanning all libraries") { try await client.adminScanAll() } } label: {
                     Label("Scan all libraries for new files", systemImage: "arrow.triangle.2.circlepath")
@@ -175,16 +175,16 @@ struct LibrariesAdminView: View {
                 Section {
                     HStack(spacing: 14) {
                         Image(systemName: icon(lib.collectionType))
-                            .font(.title3.weight(.bold)).foregroundStyle(.white)
+                            .font(.sora(.title3).weight(.bold)).foregroundStyle(.white)
                             .frame(width: 44, height: 44)
                             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color(lib.collectionType).gradient))
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(lib.name ?? "Library").font(.headline)
-                            ForEach(lib.locations ?? [], id: \.self) { Text($0).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                            Text(lib.name ?? "Library").font(.sora(.headline))
+                            ForEach(lib.locations ?? [], id: \.self) { Text($0).font(.sora(.caption2)).foregroundStyle(.secondary).lineLimit(1) }
                         }
                     }
                     if let p = lib.refreshProgress, lib.refreshStatus == "Active" {
-                        ProgressView(value: p / 100) { Text("Scanning… \(Int(p))%").font(.caption) }.tint(color(lib.collectionType))
+                        ProgressView(value: p / 100) { Text("Scanning… \(Int(p))%").font(.sora(.caption)) }.tint(color(lib.collectionType))
                     }
                     if let id = lib.itemId {
                         Button { run("Scanning \(lib.name ?? "library")") { try await client.adminRefresh(itemId: id, replaceAll: false) } } label: {
@@ -259,12 +259,12 @@ struct UsersAdminView: View {
                     UserAvatar(client: client, user: u, size: 44)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text(u.name ?? "User").font(.headline)
+                            Text(u.name ?? "User").font(.sora(.headline))
                             if u.policy?.isAdministrator == true { Pill(text: "Admin", color: AdminPalette.violet) }
                             if u.policy?.isDisabled == true { Pill(text: "Disabled", color: AdminPalette.red) }
                         }
                         Text(u.lastActive.map { "Active \($0.relative)" } ?? "Never signed in")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.sora(.caption)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -321,8 +321,8 @@ struct UserAdminDetailView: View {
                 HStack(spacing: 16) {
                     UserAvatar(client: client, user: user, size: 64)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(user.name ?? "User").font(.title2.weight(.bold))
-                        if let d = user.lastActive { Text("Last active \(d.relative)").font(.caption).foregroundStyle(.secondary) }
+                        Text(user.name ?? "User").font(.sora(.title2).weight(.bold))
+                        if let d = user.lastActive { Text("Last active \(d.relative)").font(.sora(.caption)).foregroundStyle(.secondary) }
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -350,7 +350,7 @@ struct UserAdminDetailView: View {
                 Text("The most this person can stream when they're not on your home Wi-Fi. Anything bigger is shrunk to fit. 8 Mbps looks great on a 1080p TV; 4K originals run 25–80 Mbps, so a lower cap stops buffering on slower connections and saves your upload.")
             }
             PrismDefaultsSection(client: client, userId: user.id)
-            if let status { Section { Text(status).font(.footnote).foregroundStyle(.secondary) } }
+            if let status { Section { Text(status).font(.sora(.footnote)).foregroundStyle(.secondary) } }
         }
         .navigationTitle(user.name ?? "User")
         .onAppear {
@@ -419,18 +419,18 @@ private struct TaskRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(task.name ?? "Task").font(.subheadline.weight(.semibold))
+                    Text(task.name ?? "Task").font(.sora(.subheadline).weight(.semibold))
                     if task.isRunning {
-                        Text("Running").font(.caption).foregroundStyle(AdminPalette.cyan)
+                        Text("Running").font(.sora(.caption)).foregroundStyle(AdminPalette.cyan)
                     } else if let r = task.lastExecutionResult {
                         HStack(spacing: 4) {
                             Circle().fill(r.status == "Completed" ? AdminPalette.green : r.status == "Failed" ? AdminPalette.red : AdminPalette.yellow)
                                 .frame(width: 6, height: 6)
                             Text([r.status, r.ended?.relative].compactMap { $0 }.joined(separator: " · "))
                         }
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.sora(.caption)).foregroundStyle(.secondary)
                     } else {
-                        Text("Never run").font(.caption).foregroundStyle(.secondary)
+                        Text("Never run").font(.sora(.caption)).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
@@ -441,7 +441,7 @@ private struct TaskRow: View {
                     }
                 } label: {
                     Image(systemName: task.isRunning ? "stop.circle.fill" : "play.circle.fill")
-                        .font(.title2)
+                        .font(.sora(.title2))
                         .foregroundStyle(task.isRunning ? AdminPalette.red : AdminPalette.violet)
                 }
                 .buttonStyle(.plain)
@@ -450,7 +450,7 @@ private struct TaskRow: View {
                 ProgressView(value: (task.currentProgressPercentage ?? 0) / 100).tint(AdminPalette.cyan)
             }
             if let err = task.lastExecutionResult?.errorMessage, !err.isEmpty, !task.isRunning {
-                Text(err).font(.caption2).foregroundStyle(AdminPalette.red).lineLimit(3)
+                Text(err).font(.sora(.caption2)).foregroundStyle(AdminPalette.red).lineLimit(3)
             }
         }
         .padding(.vertical, 2)
@@ -471,15 +471,15 @@ struct ActivityAdminView: View {
                 HStack(alignment: .top, spacing: 12) {
                     let style = Self.style(for: e)
                     Image(systemName: style.0)
-                        .font(.footnote.weight(.bold)).foregroundStyle(.white)
+                        .font(.sora(.footnote).weight(.bold)).foregroundStyle(.white)
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(style.1.gradient))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(e.name ?? "").font(.subheadline).lineLimit(3)
+                        Text(e.name ?? "").font(.sora(.subheadline)).lineLimit(3)
                         if let s = e.shortOverview, !s.isEmpty {
-                            Text(s).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            Text(s).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(2)
                         }
-                        if let d = e.when { Text(d.relative).font(.caption2).foregroundStyle(.tertiary) }
+                        if let d = e.when { Text(d.relative).font(.sora(.caption2)).foregroundStyle(.tertiary) }
                     }
                 }
                 .onAppear { if e.id == entries.last?.id { Task { await more() } } }
@@ -530,9 +530,9 @@ struct LogsAdminView: View {
                     Image(systemName: f.name.hasPrefix("FFmpeg") ? "film.stack" : "doc.text.fill")
                         .foregroundStyle(f.name.hasPrefix("FFmpeg") ? AdminPalette.orange : AdminPalette.violet)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(Self.title(f.name)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(Self.title(f.name)).font(.sora(.subheadline).weight(.semibold)).lineLimit(1)
                         Text([f.modified?.relative, f.size?.bytes].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.sora(.caption)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -646,20 +646,20 @@ struct DevicesAdminView: View {
             ForEach(devices) { d in
                 HStack(spacing: 12) {
                     Image(systemName: icon(d))
-                        .font(.headline).foregroundStyle(AdminPalette.blue)
+                        .font(.sora(.headline)).foregroundStyle(AdminPalette.blue)
                         .frame(width: 36)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text(d.customName ?? d.name ?? "Device").font(.subheadline.weight(.semibold))
+                            Text(d.customName ?? d.name ?? "Device").font(.sora(.subheadline).weight(.semibold))
                             if sessions.contains(where: { $0.deviceId == d.id && $0.nowPlayingItem != nil }) {
                                 Pill(text: "Playing", color: AdminPalette.pink)
                             }
                             if d.id == JellyfinClient.deviceId { Pill(text: "This device", color: AdminPalette.violet) }
                         }
                         Text([d.appName, d.appVersion].compactMap { $0 }.joined(separator: " "))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.sora(.caption)).foregroundStyle(.secondary)
                         Text([d.lastUserName, d.lastActive?.relative].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption2).foregroundStyle(.tertiary)
+                            .font(.sora(.caption2)).foregroundStyle(.tertiary)
                     }
                 }
                 .swipeActions {
@@ -703,13 +703,13 @@ struct PluginsAdminView: View {
         List(plugins) { p in
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(p.name ?? "Plugin").font(.subheadline.weight(.semibold))
+                    Text(p.name ?? "Plugin").font(.sora(.subheadline).weight(.semibold))
                     Spacer()
                     Pill(text: p.status ?? "", color: p.status == "Active" ? AdminPalette.green
                          : p.status == "Restart" ? AdminPalette.orange : AdminPalette.red)
                 }
-                if let v = p.version { Text("Version \(v)").font(.caption).foregroundStyle(.secondary) }
-                if let d = p.description, !d.isEmpty { Text(d).font(.caption2).foregroundStyle(.tertiary).lineLimit(2) }
+                if let v = p.version { Text("Version \(v)").font(.sora(.caption)).foregroundStyle(.secondary) }
+                if let d = p.description, !d.isEmpty { Text(d).font(.sora(.caption2)).foregroundStyle(.tertiary).lineLimit(2) }
             }
         }
         .navigationTitle("Plugins")
@@ -731,9 +731,9 @@ struct QuickConnectAdminView: View {
                 .font(.system(size: 54, weight: .semibold))
                 .foregroundStyle(LinearGradient(colors: [AdminPalette.teal, AdminPalette.blue], startPoint: .top, endPoint: .bottom))
                 .padding(.top, 30)
-            Text("Approve a sign-in").font(.title2.weight(.bold))
+            Text("Approve a sign-in").font(.sora(.title2).weight(.bold))
             Text("On the TV or other device, choose Quick Connect. Type the code it shows here to sign it in as you.")
-                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal)
+                .font(.sora(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal)
             TextField("123456", text: $code)
                 .keyboardType(.numberPad)
                 .font(.system(size: 40, weight: .heavy, design: .rounded).monospacedDigit())
@@ -752,7 +752,7 @@ struct QuickConnectAdminView: View {
             .padding(.horizontal, 40)
             .disabled(code.count < 6)
             if let status {
-                Text(status.0).font(.footnote).foregroundStyle(status.1 ? AdminPalette.green : AdminPalette.red)
+                Text(status.0).font(.sora(.footnote)).foregroundStyle(status.1 ? AdminPalette.green : AdminPalette.red)
                     .multilineTextAlignment(.center).padding(.horizontal)
             }
             Spacer()

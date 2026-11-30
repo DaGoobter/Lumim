@@ -20,7 +20,7 @@ struct FamilyView: View {
     var body: some View {
         List {
             if let status {
-                Section { Text(status).font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(status).font(.sora(.footnote)).foregroundStyle(.secondary) }
             }
             Section("Watching now") {
                 if loading && sessions.isEmpty {
@@ -35,9 +35,9 @@ struct FamilyView: View {
                     ForEach(idle) { s in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(s.userName ?? "Someone").font(.body.weight(.semibold))
+                                Text(s.userName ?? "Someone").font(.sora(.body).weight(.semibold))
                                 Text([s.deviceName, s.client].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.sora(.caption)).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Button { messageTarget = s } label: { Image(systemName: "bubble.left.fill") }
@@ -46,7 +46,7 @@ struct FamilyView: View {
                     }
                 }
             }
-            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+            if let error { Text(error).font(.sora(.footnote)).foregroundStyle(.red) }
         }
         .navigationTitle("Family")
         .refreshable { await load() }
@@ -66,11 +66,11 @@ struct FamilyView: View {
                     .frame(width: 52, height: 78)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(s.userName ?? "Someone").font(.caption.weight(.bold)).foregroundStyle(Color.accentColor)
-                    Text(s.nowPlayingItem?.displayTitle ?? "").font(.body.weight(.semibold)).lineLimit(1)
-                    if let ep = s.nowPlayingItem?.episodeLabel { Text(ep).font(.caption).foregroundStyle(.secondary) }
+                    Text(s.userName ?? "Someone").font(.sora(.caption).weight(.bold)).foregroundStyle(Color.accentColor)
+                    Text(s.nowPlayingItem?.displayTitle ?? "").font(.sora(.body).weight(.semibold)).lineLimit(1)
+                    if let ep = s.nowPlayingItem?.episodeLabel { Text(ep).font(.sora(.caption)).foregroundStyle(.secondary) }
                     Text([s.deviceName, s.client].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .font(.sora(.caption2)).foregroundStyle(.secondary)
                     if let pos = s.playState?.positionTicks, let total = s.nowPlayingItem?.runTimeTicks, total > 0 {
                         ProgressBar(value: Double(pos) / Double(total)).frame(maxWidth: 200)
                     }
@@ -84,10 +84,10 @@ struct FamilyView: View {
                 Button { messageTarget = s } label: { Label("Message", systemImage: "bubble.left.fill") }
             }
             .buttonStyle(.bordered)
-            .font(.caption.weight(.semibold))
+            .font(.sora(.caption).weight(.semibold))
             .disabled(s.supportsRemoteControl == false)
             if s.supportsRemoteControl == false {
-                Text("This app doesn't accept remote control.").font(.caption2).foregroundStyle(.secondary)
+                Text("This app doesn't accept remote control.").font(.sora(.caption2)).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)

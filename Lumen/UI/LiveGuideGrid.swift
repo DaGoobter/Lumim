@@ -75,7 +75,7 @@ struct LiveGuideGrid: View {
             ForEach(0..<Int(hours * 2), id: \.self) { i in
                 let t = origin.addingTimeInterval(Double(i) * 1800)
                 Text(t.formatted(date: .omitted, time: .shortened))
-                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .font(.sora(.caption).weight(.semibold).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .frame(width: 30 * pointsPerMinute, alignment: .leading)
                     .padding(.leading, 6)
@@ -91,7 +91,7 @@ struct LiveGuideGrid: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.03))
             if programs.isEmpty {
                 Button { onPlay(ch) } label: {
-                    Text(ch.name ?? "Live").font(.subheadline.weight(.semibold)).padding(.horizontal, 12)
+                    Text(ch.name ?? "Live").font(.sora(.subheadline).weight(.semibold)).padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
@@ -107,10 +107,10 @@ struct LiveGuideGrid: View {
                     if airing { onPlay(ch) } else { selected = (p, ch); showDetail = true }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(p.name ?? "Program").font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(p.name ?? "Program").font(.sora(.subheadline).weight(.semibold)).lineLimit(1)
                         Text([p.start?.formatted(date: .omitted, time: .shortened), p.episodeTitle]
                             .compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.sora(.caption2)).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .padding(.horizontal, 10)
                     .frame(width: w, height: rowHeight, alignment: .leading)
@@ -146,9 +146,9 @@ struct LiveGuideGrid: View {
                     image.resizable().scaledToFit().padding(8)
                 } else {
                     VStack(spacing: 2) {
-                        if let n = ch.channelNumber { Text(n).font(.caption2.weight(.bold)).foregroundStyle(Color.accentColor) }
+                        if let n = ch.channelNumber { Text(n).font(.sora(.caption2).weight(.bold)).foregroundStyle(Color.accentColor) }
                         Text(String((ch.name ?? "TV").prefix(4)).uppercased())
-                            .font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+                            .font(.sora(.caption).weight(.heavy)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -164,14 +164,14 @@ struct ProgramDetailSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(channel.name ?? "Channel").font(.caption.weight(.bold)).foregroundStyle(Color.accentColor)
-            Text(program.name ?? "Program").font(.title2.weight(.bold))
-            if let ep = program.episodeTitle, !ep.isEmpty { Text(ep).font(.headline).foregroundStyle(.secondary) }
+            Text(channel.name ?? "Channel").font(.sora(.caption).weight(.bold)).foregroundStyle(Color.accentColor)
+            Text(program.name ?? "Program").font(.sora(.title2).weight(.bold))
+            if let ep = program.episodeTitle, !ep.isEmpty { Text(ep).font(.sora(.headline)).foregroundStyle(.secondary) }
             if let s = program.start, let e = program.end {
                 Text("\(s.formatted(date: .abbreviated, time: .shortened)) – \(e.formatted(date: .omitted, time: .shortened))")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.sora(.subheadline)).foregroundStyle(.secondary)
             }
-            if let o = program.overview { Text(o).font(.callout) }
+            if let o = program.overview { Text(o).font(.sora(.callout)) }
             Spacer()
             Button(action: onWatch) {
                 Label("Watch \(channel.name ?? "channel") now", systemImage: "play.fill").frame(maxWidth: .infinity)

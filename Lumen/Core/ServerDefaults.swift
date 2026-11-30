@@ -93,7 +93,7 @@ struct PrismDefaultsSection: View {
                     catch { status = "Couldn't save: \(error.localizedDescription)" }
                 }
             }
-            if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
+            if let status { Text(status).font(.sora(.footnote)).foregroundStyle(.secondary) }
         } header: {
             Text("Huefin defaults")
         } footer: {

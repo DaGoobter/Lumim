@@ -75,7 +75,7 @@ struct TrickplayBubble: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.6), lineWidth: 1.5))
                 }
-                Text(timeText).font(.caption.monospacedDigit().weight(.bold))
+                Text(timeText).font(.sora(.caption).monospacedDigit().weight(.bold))
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(.ultraThinMaterial, in: Capsule())
             }

@@ -72,10 +72,10 @@ struct RemoteView: View {
                             HStack {
                                 Image(systemName: icon(s)).frame(width: 28).accessibilityHidden(true)
                                 VStack(alignment: .leading) {
-                                    Text(s.deviceName ?? "Device").font(.headline)
+                                    Text(s.deviceName ?? "Device").font(.sora(.headline))
                                     Text(ok ? ([s.client ?? "Idle", s.nowPlayingItem.map { "Playing \($0.displayTitle)" }].compactMap { $0 }.joined(separator: " · "))
                                             : "Can't be controlled yet: open \(s.client ?? "Huefin") on it (or update it), then wait a moment")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .font(.sora(.caption)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if s.id == target?.id { Image(systemName: "checkmark").foregroundStyle(Theme.red) }
@@ -105,8 +105,8 @@ struct RemoteView: View {
                     RemoteImage(url: app.client?.posterURL(for: item, width: 160))
                         .frame(width: 54, height: 80).clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.displayTitle).font(.headline)
-                        if item.type == "Episode" { Text(item.name ?? "").font(.subheadline).foregroundStyle(.secondary) }
+                        Text(item.displayTitle).font(.sora(.headline))
+                        if item.type == "Episode" { Text(item.name ?? "").font(.sora(.subheadline)).foregroundStyle(.secondary) }
                         if let pos = t.playState?.positionTicks, let total = item.runTimeTicks, total > 0 {
                             ProgressView(value: Double(pos), total: Double(total)).tint(Theme.red)
                         }
@@ -126,7 +126,7 @@ struct RemoteView: View {
                 .frame(maxWidth: .infinity)
             } else {
                 Text("Nothing playing. Open a movie or episode here and choose \u{201C}Play on…\u{201D} to send it over.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.sora(.subheadline)).foregroundStyle(.secondary)
             }
         }
         Section {
@@ -209,7 +209,7 @@ struct PlayOnSheet: View {
                                         if await c.remotePlay(s.id, itemId: item.id, startTicks: item.resumeTicks) { sent = true } else { failed = true }
                                     }
                                 } label: {
-                                    Label(s.deviceName ?? "Device", systemImage: "appletv").font(.headline)
+                                    Label(s.deviceName ?? "Device", systemImage: "appletv").font(.sora(.headline))
                                 }
                             }
                         } else {

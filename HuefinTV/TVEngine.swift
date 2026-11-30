@@ -463,14 +463,14 @@ private struct EngineOverlay: View {
         if let e = m.errorMessage {
             VStack(spacing: 16) {
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 50)).foregroundStyle(Theme.yellow)
-                Text(e).font(.headline)
+                Text(e).font(.sora(.headline))
                 Text("Press Menu to go back.").foregroundStyle(.secondary)
             }.padding(50).background(Theme.card, in: RoundedRectangle(cornerRadius: 26))
         }
         if let seg = m.activeSkip {
             VStack { Spacer(); HStack { Spacer()
                 Label(seg.type == "Recap" ? "Click to Skip Recap" : "Click to Skip Intro", systemImage: "forward.end.fill")
-                    .font(.headline).foregroundStyle(Theme.ink).padding(.horizontal, 26).padding(.vertical, 14)
+                    .font(.sora(.headline)).foregroundStyle(Theme.ink).padding(.horizontal, 26).padding(.vertical, 14)
                     .background(Theme.paper, in: Capsule())
             }}.padding(.trailing, 80).padding(.bottom, ui.showControls ? 170 : 80)
         }
@@ -481,9 +481,9 @@ private struct EngineOverlay: View {
                         .overlay { TVImage(url: client?.imageURL(next.id, type: "Primary", maxWidth: 560)) }
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Up Next in \(countdown)").font(.callout.weight(.bold)).foregroundStyle(Theme.blue)
-                        Text(next.episodeLabel ?? next.displayTitle).font(.headline).lineLimit(2)
-                        Text("Click to play now · Menu to watch the credits").font(.caption).foregroundStyle(.secondary)
+                        Text("Up Next in \(countdown)").font(.sora(.callout).weight(.bold)).foregroundStyle(Theme.blue)
+                        Text(next.episodeLabel ?? next.displayTitle).font(.sora(.headline)).lineLimit(2)
+                        Text("Click to play now · Menu to watch the credits").font(.sora(.caption)).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: 420, alignment: .leading)
                 }
@@ -497,11 +497,11 @@ private struct EngineOverlay: View {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 3) {
                         if let e = m.item.episodeLabel {
-                            Text("\(m.item.seriesName ?? "") · \(e)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text("\(m.item.seriesName ?? "") · \(e)").font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary)
                         }
-                        Text(m.item.type == "Episode" ? (m.item.name ?? "") : m.item.displayTitle).font(.headline).lineLimit(1)
+                        Text(m.item.type == "Episode" ? (m.item.name ?? "") : m.item.displayTitle).font(.sora(.headline)).lineLimit(1)
                         if !m.pictureInfo.isEmpty {
-                            Text(m.pictureInfo).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                            Text(m.pictureInfo).font(.sora(.caption2)).foregroundStyle(.tertiary).lineLimit(1)
                         }
                     }
                     Spacer()
@@ -534,7 +534,7 @@ private struct EngineOverlay: View {
                     }
                     Text("-" + clock(max(0, m.duration - (ui.scrubTime ?? m.currentTime)))).monospacedDigit()
                 }
-                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                .font(.sora(.caption).weight(.medium)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 90).padding(.bottom, 48)
             .background(LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: UnitPoint(x: 0.5, y: 0.55), endPoint: .bottom).ignoresSafeArea())
@@ -581,22 +581,22 @@ private struct EngineOverlay: View {
         let first = max(0, min(ui.row - 3, opts.count - 8))
         let rows = Array(opts.indices).dropFirst(first).prefix(8)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(EngineMenus.title(menu, m)).font(.caption.bold()).foregroundStyle(.secondary)
+            Text(EngineMenus.title(menu, m)).font(.sora(.caption).bold()).foregroundStyle(.secondary)
                 .padding(.horizontal, 18).padding(.bottom, 4)
-            if opts.isEmpty { Text("None available").font(.callout).padding(.horizontal, 18).padding(.vertical, 8) }
+            if opts.isEmpty { Text("None available").font(.sora(.callout)).padding(.horizontal, 18).padding(.vertical, 8) }
             ForEach(Array(rows), id: \.self) { r in
                 let hi = r == ui.row
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark").opacity(opts[r].on ? 1 : 0)
                     Text(opts[r].name).lineLimit(1)
                 }
-                .font(.callout)
+                .font(.sora(.callout))
                 .foregroundStyle(hi ? Color.black : Color.white)
                 .padding(.horizontal, 18).padding(.vertical, 8)
                 .frame(minWidth: 320, maxWidth: 520, alignment: .leading)
                 .background(hi ? Color.white : Color.clear, in: RoundedRectangle(cornerRadius: 12))
             }
-            if opts.count > 8 { Text("\(ui.row + 1) of \(opts.count)").font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.top, 4) }
+            if opts.count > 8 { Text("\(ui.row + 1) of \(opts.count)").font(.sora(.caption2)).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.top, 4) }
         }
         .padding(12)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
@@ -625,7 +625,7 @@ private struct ScrubPreview: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 1))
             }
-            Text(text).font(.callout.monospacedDigit().weight(.semibold))
+            Text(text).font(.sora(.callout).monospacedDigit().weight(.semibold))
                 .padding(.horizontal, 12).padding(.vertical, 4)
                 .background(.ultraThinMaterial, in: Capsule())
                 .environment(\.colorScheme, .dark)

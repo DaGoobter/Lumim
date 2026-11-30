@@ -35,7 +35,7 @@ struct ProfilePickerView: View {
                                     .font(.system(size: 34, weight: .semibold))
                                     .frame(width: 108, height: 108)
                                     .background(Circle().strokeBorder(Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [6])))
-                                Text("Add profile").font(.subheadline.weight(.semibold))
+                                Text("Add profile").font(.sora(.subheadline).weight(.semibold))
                             }
                             .foregroundStyle(.primary.opacity(0.8))
                         }
@@ -49,7 +49,7 @@ struct ProfilePickerView: View {
                             .buttonStyle(SecondaryButtonStyle())
                     }
                     Toggle("Ask every time Huefin opens", isOn: $askOnLaunch)
-                        .font(.footnote).frame(maxWidth: 300)
+                        .font(.sora(.footnote)).frame(maxWidth: 300)
                     Spacer(minLength: 40)
                 }
                 .frame(maxWidth: .infinity)
@@ -115,7 +115,7 @@ struct ProfileTile: View {
                                            lineWidth: current ? 3 : 1.5))
             .overlay(alignment: .topTrailing) {
                 if editing {
-                    Image(systemName: "minus.circle.fill").font(.title).foregroundStyle(.white, .red)
+                    Image(systemName: "minus.circle.fill").font(.sora(.title)).foregroundStyle(.white, .red)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -125,12 +125,12 @@ struct ProfileTile: View {
                 }
             }
             .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
-            Text(account.userName).font(.headline).lineLimit(1)
+            Text(account.userName).font(.sora(.headline)).lineLimit(1)
             if let limit = ProfileLock.limitLabel(account.key) {
-                Text("Kids · up to \(limit)").font(.caption2.weight(.bold)).foregroundStyle(Theme.green)
+                Text("Kids · up to \(limit)").font(.sora(.caption2).weight(.bold)).foregroundStyle(Theme.green)
             }
             Text(account.serverName ?? URL(string: account.serverURL)?.host ?? "")
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
         }
         .foregroundStyle(.primary)
     }

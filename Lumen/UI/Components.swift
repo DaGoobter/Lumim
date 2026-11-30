@@ -136,20 +136,14 @@ extension View {
     }
 }
 
-/// The main buttons' press: an ink sticker on paper, a hard shadow in the section's hue at night.
+/// The main buttons' light: they glow in the section's hue, a little less while pressed.
 struct HueLift: ViewModifier {
     @Environment(\.hue) private var hue
-    @Environment(\.colorScheme) private var scheme
     var pressed: Bool
     func body(content: Content) -> some View {
-        if scheme == .dark {
-            content
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(hue.opacity(0.55))
-                    .offset(x: pressed ? 0 : 3, y: pressed ? 0 : 3))
-                .offset(x: pressed ? 2 : 0, y: pressed ? 2 : 0)
-        } else {
-            content.sticker(16, pressed: pressed)
-        }
+        content
+            .shadow(color: hue.opacity(pressed ? 0.35 : 0.6), radius: pressed ? 8 : 16)
+            .scaleEffect(pressed ? 0.97 : 1)
     }
 }
 
@@ -269,8 +263,8 @@ struct PosterCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(alignment: .topTrailing) { WatchedBadge(item: item) }
                 .outlined(16)
-            Text(item.displayTitle).font(.caption.weight(.semibold)).lineLimit(1)
-            Text(item.productionYear.map(String.init) ?? " ").font(.caption2).foregroundStyle(.secondary)
+            Text(item.displayTitle).font(.sora(.caption).weight(.semibold)).lineLimit(1)
+            Text(item.productionYear.map(String.init) ?? " ").font(.sora(.caption2)).foregroundStyle(.secondary)
         }
         .frame(width: fixedWidth ? width : nil)
     }
@@ -299,11 +293,11 @@ struct LandscapeCard: View {
                 .outlined(16)
                 .padding(.bottom, 8)
             if let top = item.episodeLabel ?? item.productionYear.map(String.init) {
-                Text(top).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                Text(top).font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
             }
-            Text(item.displayTitle).font(.subheadline.weight(.bold)).lineLimit(1)
+            Text(item.displayTitle).font(.sora(.subheadline).weight(.bold)).lineLimit(1)
             if let left = item.timeLeftText {
-                Text(left).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                Text(left).font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .frame(width: width)
@@ -331,7 +325,7 @@ struct WatchedBadge: View {
                 .font(.system(size: 18)).foregroundStyle(.white, Color.accentColor)
                 .padding(6)
         } else if let n = item.userData?.unplayedItemCount, n > 0 {
-            Text("\(n)").font(.caption2.bold()).padding(.horizontal, 7).padding(.vertical, 3)
+            Text("\(n)").font(.sora(.caption2).bold()).padding(.horizontal, 7).padding(.vertical, 3)
                 .background(Color.accentColor, in: Capsule()).padding(6)
         }
     }
@@ -342,7 +336,7 @@ struct Badge: View {
     var body: some View {
         let special = text == "Dolby Vision" || text == "Atmos"
         Text(text)
-            .font(.caption2.weight(.bold))
+            .font(.sora(.caption2).weight(.bold))
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(special ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Color.white.opacity(0.14)),
                         in: RoundedRectangle(cornerRadius: 6))
@@ -391,7 +385,7 @@ struct ErrorBanner: View {
     var retry: (() -> Void)?
     var body: some View {
         VStack(spacing: 10) {
-            Label(message, systemImage: "wifi.exclamationmark").font(.footnote)
+            Label(message, systemImage: "wifi.exclamationmark").font(.sora(.footnote))
             if let retry { Button("Try again", action: retry).buttonStyle(SecondaryButtonStyle()) }
         }
         .frame(maxWidth: .infinity)
@@ -403,7 +397,7 @@ struct ErrorBanner: View {
 
 // MARK: - Buttons
 
-/// Filled with the section's hue, dark text, a small hue shadow.
+/// A pill filled with the section's hue, dark text, glowing.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         HuePrimary(configuration: configuration)
@@ -415,7 +409,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             configuration.label
                 .font(Theme.display(17, .heavy, relativeTo: .headline))
                 .padding(.horizontal, 22).padding(.vertical, 13)
-                .background(hue, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(hue, in: Capsule())
                 .foregroundStyle(Theme.ink)
                 .modifier(HueLift(pressed: configuration.isPressed))
                 .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
@@ -423,13 +417,13 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
-/// The main "Play": warm paper button with the section's hue as its shadow.
+/// The main "Play": a Cloud-white pill glowing in the section's hue.
 struct PlayButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.display(17, .heavy, relativeTo: .headline))
             .padding(.horizontal, 26).padding(.vertical, 13)
-            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Theme.paper, in: Capsule())
             .foregroundStyle(Theme.ink)
             .modifier(HueLift(pressed: configuration.isPressed))
             .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
@@ -451,9 +445,10 @@ struct SecondaryButtonStyle: ButtonStyle {
         configuration.label
             .font(Theme.display(17, .heavy, relativeTo: .headline))
             .padding(.horizontal, 18).padding(.vertical, 12)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Color.white.opacity(configuration.isPressed ? 0.16 : 0.08), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
             .foregroundStyle(.primary)
-            .sticker(16, pressed: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }

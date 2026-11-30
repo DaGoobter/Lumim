@@ -124,7 +124,7 @@ struct ChannelRow: View {
                         image.resizable().scaledToFit().padding(8)
                     } else {
                         Text(String((channel.name ?? "TV").prefix(3)).uppercased())
-                            .font(.headline.weight(.heavy)).foregroundStyle(.secondary)
+                            .font(.sora(.headline).weight(.heavy)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -133,22 +133,22 @@ struct ChannelRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if let n = channel.channelNumber, !n.isEmpty {
-                        Text(n).font(.caption.weight(.bold)).foregroundStyle(Color.accentColor)
+                        Text(n).font(.sora(.caption).weight(.bold)).foregroundStyle(Color.accentColor)
                     }
-                    Text(channel.name ?? "Channel").font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(channel.name ?? "Channel").font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Text(now?.title.isEmpty == false ? now!.title : (channel.name ?? "Live"))
-                    .font(.subheadline.weight(.bold)).lineLimit(1)
+                    .font(.sora(.subheadline).weight(.bold)).lineLimit(1)
                 if let p = now?.progress(at: date) {
                     ProgressBar(value: p).frame(maxWidth: 220)
                 }
                 if let next, let start = next.start {
                     Text("Next \(start.formatted(date: .omitted, time: .shortened)) · \(next.title)")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
-            Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(.primary)
+            Image(systemName: "play.circle.fill").font(.sora(.title2)).foregroundStyle(.primary)
         }
         .padding(12)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))

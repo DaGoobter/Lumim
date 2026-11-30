@@ -133,7 +133,7 @@ struct PlayerScrubPill<Track: View, Bubble: View>: View {
             }
             Text("-" + clock(max(0, duration - shown))).frame(minWidth: 46, alignment: .trailing)
         }
-        .font(.subheadline.weight(.semibold).monospacedDigit())
+        .font(.sora(.subheadline).weight(.semibold).monospacedDigit())
         .padding(.horizontal, 18)
         .playerPill()
         .accessibilityElement(children: .ignore)
@@ -197,18 +197,18 @@ struct SubtitleSyncPanel: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Label(title, systemImage: symbol).font(.headline)
+                Label(title, systemImage: symbol).font(.sora(.headline))
                 Spacer()
-                Button("Done", action: close).font(.headline)
+                Button("Done", action: close).font(.sora(.headline))
             }
-            Text(Self.label(delay)).font(.title3.monospacedDigit().weight(.semibold))
+            Text(Self.label(delay)).font(.sora(.title3).monospacedDigit().weight(.semibold))
             HStack(spacing: 10) {
                 step("−" + Self.fmt(steps[0]), -steps[0]); step("−" + Self.fmt(steps[1]), -steps[1])
                 Button { set(0) } label: { Image(systemName: "arrow.counterclockwise") }
                     .buttonStyle(.bordered).tint(.white).disabled(delay == 0)
                 step("+" + Self.fmt(steps[1]), steps[1]); step("+" + Self.fmt(steps[0]), steps[0])
             }
-            Text(hint).font(.caption).foregroundStyle(.secondary)
+            Text(hint).font(.sora(.caption)).foregroundStyle(.secondary)
         }
         .padding(18)
         .frame(maxWidth: 420)
@@ -219,7 +219,7 @@ struct SubtitleSyncPanel: View {
 
     private func step(_ title: String, _ by: Double) -> some View {
         Button(title) { set(delay + by) }
-            .font(.body.monospacedDigit().weight(.semibold))
+            .font(.sora(.body).monospacedDigit().weight(.semibold))
             .buttonStyle(.bordered).tint(.white)
     }
 }

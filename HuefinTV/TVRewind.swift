@@ -17,7 +17,7 @@ struct TVRewindView: View {
                     Spacer()
                     ForEach(years, id: \.self) { y in
                         Button { year = y } label: {
-                            Text(String(y)).font(.headline).padding(.horizontal, 10)
+                            Text(String(y)).font(.sora(.headline)).padding(.horizontal, 10)
                                 .foregroundStyle(y == year ? Theme.ink : .primary)
                         }
                         .tint(y == year ? Theme.yellow : nil)
@@ -29,7 +29,7 @@ struct TVRewindView: View {
                     cards(r)
                 } else {
                     Text("Nothing yet for \(String(year)). Finish a movie or an episode and it'll show up here.")
-                        .font(.title3).foregroundStyle(.secondary).padding(.top, 80)
+                        .font(.sora(.title3)).foregroundStyle(.secondary).padding(.top, 80)
                 }
             }
             .padding(.horizontal, 80).padding(.vertical, 50)
@@ -45,26 +45,26 @@ struct TVRewindView: View {
     @ViewBuilder private func cards(_ r: Rewind) -> some View {
         HStack(alignment: .top, spacing: 36) {
             TVRewindCard(hue: Theme.red) {
-                Text("Your \(String(r.year))").font(.title3.bold())
+                Text("Your \(String(r.year))").font(.sora(.title3).bold())
                 Text(r.persona).font(Theme.display(76)).minimumScaleFactor(0.5).lineLimit(1)
-                Text("\(r.titles) titles · \(hoursText(r.hours))").font(.title2.weight(.semibold))
+                Text("\(r.titles) titles · \(hoursText(r.hours))").font(.sora(.title2).weight(.semibold))
             }
             .frame(maxWidth: .infinity)
             TVRewindCard(hue: Theme.yellow) {
                 Text("\(r.movies)").font(Theme.display(90))
-                Text(r.movies == 1 ? "movie" : "movies").font(.title3.bold())
+                Text(r.movies == 1 ? "movie" : "movies").font(.sora(.title3).bold())
             }
             .frame(width: 300)
             TVRewindCard(hue: Theme.green) {
                 Text("\(r.episodes)").font(Theme.display(90))
-                Text(r.episodes == 1 ? "episode" : "episodes").font(.title3.bold())
+                Text(r.episodes == 1 ? "episode" : "episodes").font(.sora(.title3).bold())
             }
             .frame(width: 300)
         }
         HStack(alignment: .top, spacing: 36) {
             if !r.shows.isEmpty {
                 TVRewindCard(hue: Theme.blue) {
-                    Text("Your top shows").font(.title3.bold())
+                    Text("Your top shows").font(.sora(.title3).bold())
                     ForEach(Array(r.shows.prefix(5).enumerated()), id: \.offset) { i, show in
                         HStack(spacing: 20) {
                             Text("\(i + 1)").font(Theme.display(40)).frame(width: 50)
@@ -73,8 +73,8 @@ struct TVRewindView: View {
                                     .frame(width: 60, height: 90).clipShape(RoundedRectangle(cornerRadius: 10))
                             }
                             VStack(alignment: .leading) {
-                                Text(show.name).font(.headline).lineLimit(1)
-                                Text("\(show.count) episode\(show.count == 1 ? "" : "s")").font(.callout)
+                                Text(show.name).font(.sora(.headline)).lineLimit(1)
+                                Text("\(show.count) episode\(show.count == 1 ? "" : "s")").font(.sora(.callout))
                             }
                         }
                     }
@@ -83,11 +83,11 @@ struct TVRewindView: View {
             }
             if !r.genres.isEmpty {
                 TVRewindCard(hue: Theme.orange) {
-                    Text("Your genres").font(.title3.bold())
+                    Text("Your genres").font(.sora(.title3).bold())
                     let top = r.genres.prefix(5), most = Double(top.first?.count ?? 1)
                     ForEach(Array(top)) { g in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(g.name).font(.headline)
+                            Text(g.name).font(.sora(.headline))
                             GeometryReader { geo in
                                 Capsule().fill(Theme.ink.opacity(0.85))
                                     .frame(width: max(16, geo.size.width * Double(g.count) / most))
@@ -101,14 +101,14 @@ struct TVRewindView: View {
         }
         if !r.topMovies.isEmpty {
             TVRewindCard(hue: Theme.violet) {
-                Text("Movies you loved").font(.title3.bold())
+                Text("Movies you loved").font(.sora(.title3).bold())
                 HStack(alignment: .top, spacing: 30) {
                     ForEach(r.topMovies) { pick in
                         VStack(alignment: .leading, spacing: 8) {
                             TVImage(url: app.client?.posterURL(for: pick.item, width: 400))
                                 .frame(width: 200, height: 300).clipShape(RoundedRectangle(cornerRadius: 16))
-                            Text(pick.item.displayTitle).font(.callout.bold()).lineLimit(1)
-                            Text(pick.detail).font(.caption)
+                            Text(pick.item.displayTitle).font(.sora(.callout).bold()).lineLimit(1)
+                            Text(pick.detail).font(.sora(.caption))
                         }
                         .frame(width: 200)
                     }
@@ -117,7 +117,7 @@ struct TVRewindView: View {
         }
         HStack(alignment: .top, spacing: 36) {
             TVRewindCard(hue: Theme.paper) {
-                Text("Month by month").font(.title3.bold())
+                Text("Month by month").font(.sora(.title3).bold())
                 let most = Double(max(1, r.months.max() ?? 1))
                 HStack(alignment: .bottom, spacing: 14) {
                     ForEach(0..<12, id: \.self) { m in
@@ -125,28 +125,28 @@ struct TVRewindView: View {
                             RoundedRectangle(cornerRadius: 6)
                                 .fill(m == r.busiestMonth ? Theme.red : Theme.ink.opacity(0.75))
                                 .frame(height: max(6, 180 * Double(r.months[m]) / most))
-                            Text(Calendar.current.shortMonthSymbols[m]).font(.caption.bold())
+                            Text(Calendar.current.shortMonthSymbols[m]).font(.sora(.caption).bold())
                         }
                         .frame(maxWidth: .infinity)
                     }
                 }
                 .frame(height: 220, alignment: .bottom)
                 if let m = r.busiestMonth {
-                    Text("\(Calendar.current.monthSymbols[m]) was your biggest month.").font(.headline)
+                    Text("\(Calendar.current.monthSymbols[m]) was your biggest month.").font(.sora(.headline))
                 }
             }
             .frame(maxWidth: .infinity)
             VStack(spacing: 36) {
                 if let day = r.longestDay {
                     TVRewindCard(hue: Theme.green) {
-                        Text("Biggest day").font(.title3.bold())
+                        Text("Biggest day").font(.sora(.title3).bold())
                         Text(day.date.formatted(.dateTime.weekday(.wide).month(.wide).day())).font(Theme.display(40))
-                        Text("\(day.count) titles in one sitting-ish.").font(.callout)
+                        Text("\(day.count) titles in one sitting-ish.").font(.sora(.callout))
                     }
                 }
                 if let first = r.firstOfYear {
                     TVRewindCard(hue: Theme.yellow) {
-                        Text("You kicked off the year with").font(.title3.bold())
+                        Text("You kicked off the year with").font(.sora(.title3).bold())
                         Text(first.type == "Episode" ? "\(first.displayTitle) — \(first.name ?? "")" : first.displayTitle)
                             .font(Theme.display(36)).lineLimit(2)
                     }

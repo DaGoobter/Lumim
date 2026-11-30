@@ -254,10 +254,10 @@ struct HeroView: View {
             LogoOrTitle(url: app.client?.logoURL(for: item), title: item.displayTitle, maxHeight: landscape ? 70 : 96)
                 .padding(.bottom, 4)
             if let meta {
-                Text(meta).font(.subheadline.weight(.semibold)).foregroundStyle(onArt.opacity(0.75)).lineLimit(1)
+                Text(meta).font(.sora(.subheadline).weight(.semibold)).foregroundStyle(onArt.opacity(0.75)).lineLimit(1)
             }
             if let overview = item.overview, !overview.isEmpty {
-                Text(overview).font(.subheadline).foregroundStyle(onArt.opacity(0.85))
+                Text(overview).font(.sora(.subheadline)).foregroundStyle(onArt.opacity(0.85))
                     .lineLimit(landscape ? 3 : 2).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 12) {

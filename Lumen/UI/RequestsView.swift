@@ -67,17 +67,17 @@ struct RequestsView: View {
                     RemoteImage(url: r.posterPath.flatMap { URL(string: "https://image.tmdb.org/t/p/w154\($0)") })
                         .frame(width: 46, height: 69).clipShape(RoundedRectangle(cornerRadius: 6))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(r.title ?? "…").font(.body.weight(.semibold)).lineLimit(1)
-                        Text(statusText(r)).font(.caption).foregroundStyle(r.status == 3 ? Theme.red : .secondary)
+                        Text(r.title ?? "…").font(.sora(.body).weight(.semibold)).lineLimit(1)
+                        Text(statusText(r)).font(.sora(.caption)).foregroundStyle(r.status == 3 ? Theme.red : .secondary)
                         if seerr.canManage, !r.requestedBy.isEmpty {
-                            Text("Asked by \(r.requestedBy)").font(.caption2).foregroundStyle(.secondary)
+                            Text("Asked by \(r.requestedBy)").font(.sora(.caption2)).foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
                     if seerr.canManage && r.status == 1 {
-                        Button { act { try await seerr.approve(r.id) } } label: { Image(systemName: "checkmark.circle.fill").font(.title2) }
+                        Button { act { try await seerr.approve(r.id) } } label: { Image(systemName: "checkmark.circle.fill").font(.sora(.title2)) }
                             .buttonStyle(.borderless).tint(Theme.green)
-                        Button { act { try await seerr.decline(r.id) } } label: { Image(systemName: "xmark.circle.fill").font(.title2) }
+                        Button { act { try await seerr.decline(r.id) } } label: { Image(systemName: "xmark.circle.fill").font(.sora(.title2)) }
                             .buttonStyle(.borderless).tint(Theme.red)
                     }
                 }
@@ -124,14 +124,14 @@ struct SeerrPoster: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(alignment: .topTrailing) {
                     if let s = result.statusText {
-                        Text(s == "Available" ? "✓" : "•••").font(.caption2.weight(.heavy))
+                        Text(s == "Available" ? "✓" : "•••").font(.sora(.caption2).weight(.heavy))
                             .padding(5).background(s == "Available" ? Theme.green : Theme.orange, in: Circle())
                             .foregroundStyle(.black).padding(6)
                     }
                 }
-            Text(result.title).font(.caption.weight(.semibold)).lineLimit(1)
+            Text(result.title).font(.sora(.caption).weight(.semibold)).lineLimit(1)
             Text([result.year, result.mediaType == "tv" ? "Show" : "Movie"].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.sora(.caption2)).foregroundStyle(.secondary)
         }
     }
 }
@@ -150,15 +150,15 @@ struct SeerrDetailSheet: View {
                     RemoteImage(url: result.posterURL).frame(width: 120, height: 180)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(result.title).font(.title2.weight(.bold))
+                        Text(result.title).font(.sora(.title2).weight(.bold))
                         Text([result.year, result.mediaType == "tv" ? "TV show" : "Movie"].compactMap { $0 }.joined(separator: " · "))
                             .foregroundStyle(.secondary)
-                        if let s = result.statusText { Label(s, systemImage: "info.circle").font(.subheadline) }
+                        if let s = result.statusText { Label(s, systemImage: "info.circle").font(.sora(.subheadline)) }
                     }
                 }
-                if let o = result.overview { Text(o).font(.callout) }
+                if let o = result.overview { Text(o).font(.sora(.callout)) }
                 if result.status == 5 {
-                    Text("It's already on your server. Search for it in Huefin to watch.").font(.footnote).foregroundStyle(.secondary)
+                    Text("It's already on your server. Search for it in Huefin to watch.").font(.sora(.footnote)).foregroundStyle(.secondary)
                 } else {
                     Button {
                         busy = true
@@ -174,7 +174,7 @@ struct SeerrDetailSheet: View {
                     }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(busy || done || (result.status ?? 0) >= 2)
-                    if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+                    if let error { Text(error).font(.sora(.footnote)).foregroundStyle(.red) }
                 }
             }
             .padding(24)
@@ -215,7 +215,7 @@ struct SeerrSetupView: View {
                 HStack { Text("Connect"); if busy { Spacer(); ProgressView() } }
             }
             .disabled(busy || address.isEmpty || password.isEmpty)
-            if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+            if let error { Text(error).foregroundStyle(.red).font(.sora(.footnote)) }
         }
         .scrollContentBackground(.hidden)
     }

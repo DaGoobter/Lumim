@@ -200,9 +200,9 @@ struct LibraryGridView: View {
         Button(action: clear) {
             HStack(spacing: 6) {
                 Text(text)
-                Image(systemName: "xmark").font(.caption2.weight(.bold))
+                Image(systemName: "xmark").font(.sora(.caption2).weight(.bold))
             }
-            .font(.footnote.weight(.semibold))
+            .font(.sora(.footnote).weight(.semibold))
             .padding(.horizontal, 12).padding(.vertical, 7)
             .background(Theme.gradient, in: Capsule())
             .foregroundStyle(.white)

@@ -137,9 +137,9 @@ struct StorageBar: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("\(formatBytes(used)) used", systemImage: "internaldrive")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.sora(.subheadline).weight(.semibold))
                 Spacer()
-                if let free { Text("\(formatBytes(free)) free").font(.caption).foregroundStyle(.secondary) }
+                if let free { Text("\(formatBytes(free)) free").font(.sora(.caption)).foregroundStyle(.secondary) }
             }
             if let free, used + free > 0 {
                 ProgressBar(value: Double(used) / Double(used + free))
@@ -159,12 +159,12 @@ struct DownloadRow: View {
                 .overlay { RemoteImage(url: record.posterURL) }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 4) {
-                Text(record.item.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
-                if let ep = record.item.episodeLabel { Text(ep).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                Text(record.item.displayTitle).font(.sora(.subheadline).weight(.semibold)).lineLimit(1)
+                if let ep = record.item.episodeLabel { Text(ep).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1) }
                 status
             }
             Spacer()
-            if record.state == .completed { Image(systemName: record.item.isBook ? "book.circle.fill" : "play.circle.fill").font(.title2).foregroundStyle(Color.accentColor) }
+            if record.state == .completed { Image(systemName: record.item.isBook ? "book.circle.fill" : "play.circle.fill").font(.sora(.title2)).foregroundStyle(Color.accentColor) }
         }
         .foregroundStyle(.primary)
     }
@@ -172,24 +172,24 @@ struct DownloadRow: View {
     @ViewBuilder private var status: some View {
         switch record.state {
         case .queued:
-            Text("Waiting… (\(record.kind.label))").font(.caption2).foregroundStyle(.secondary)
+            Text("Waiting… (\(record.kind.label))").font(.sora(.caption2)).foregroundStyle(.secondary)
         case .paused:
             VStack(alignment: .leading, spacing: 4) {
                 ProgressBar(value: record.progress).opacity(0.5)
-                Text("Paused · \(Int(record.progress * 100))% · tap to resume").font(.caption2).foregroundStyle(.secondary)
+                Text("Paused · \(Int(record.progress * 100))% · tap to resume").font(.sora(.caption2)).foregroundStyle(.secondary)
             }
         case .downloading:
             VStack(alignment: .leading, spacing: 4) {
                 ProgressBar(value: record.progress)
-                Text("\(Int(record.progress * 100))% · \(record.kind.label)").font(.caption2).foregroundStyle(.secondary)
+                Text("\(Int(record.progress * 100))% · \(record.kind.label)").font(.sora(.caption2)).foregroundStyle(.secondary)
             }
         case .completed:
             Text([record.kind.label, record.sizeBytes.map(formatBytes),
                   record.needsSync == true ? "progress will sync when online" : nil]
                     .compactMap { $0 }.joined(separator: " · "))
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.sora(.caption2)).foregroundStyle(.secondary)
         case .failed:
-            Text(record.errorText ?? "Failed. Tap to retry.").font(.caption2).foregroundStyle(.red).lineLimit(2)
+            Text(record.errorText ?? "Failed. Tap to retry.").font(.sora(.caption2)).foregroundStyle(.red).lineLimit(2)
         }
     }
 }

@@ -33,7 +33,7 @@ struct WelcomeTour: View {
                             .sticker(32, depth: 3)
                             .accessibilityHidden(true)
                         Text(p.title).font(Theme.display(30)).multilineTextAlignment(.center)
-                        Text(p.text).font(.body).foregroundStyle(Theme.secondaryText)
+                        Text(p.text).font(.sora(.body)).foregroundStyle(Theme.secondaryText)
                             .multilineTextAlignment(.center).frame(maxWidth: 440)
                         Spacer()
                     }
@@ -47,12 +47,12 @@ struct WelcomeTour: View {
             Button {
                 if page < pages.count - 1 { withAnimation { page += 1 } } else { finish() }
             } label: {
-                Text(page < pages.count - 1 ? "Next" : "Start watching").font(.headline)
+                Text(page < pages.count - 1 ? "Next" : "Start watching").font(.sora(.headline))
                     .frame(maxWidth: 420).padding(.vertical, 16)
             }
             .buttonStyle(PlayButtonStyle())
             .padding(.horizontal, 28)
-            Button("Skip") { finish() }.font(.subheadline).foregroundStyle(Theme.secondaryText)
+            Button("Skip") { finish() }.font(.sora(.subheadline)).foregroundStyle(Theme.secondaryText)
                 .opacity(page < pages.count - 1 ? 1 : 0)
         }
         .padding(.bottom, 24)

@@ -35,12 +35,12 @@ struct TVRequestsView: View {
                                     ZStack(alignment: .bottom) {
                                         TVImage(url: r.posterURL)
                                         if let s = requested.contains(r.id) ? "Requested ✓" : r.statusText {
-                                            Text(s).font(.caption.bold()).padding(8).frame(maxWidth: .infinity)
+                                            Text(s).font(.sora(.caption).bold()).padding(8).frame(maxWidth: .infinity)
                                                 .background((r.status == 5 ? Theme.green : Theme.violet).opacity(0.9))
                                         }
                                     }.frame(width: 200, height: 300)
                                 }.buttonStyle(.card)
-                                Text(r.title).font(.caption).lineLimit(1)
+                                Text(r.title).font(.sora(.caption)).lineLimit(1)
                             }.frame(width: 200)
                         }
                     }
@@ -51,9 +51,9 @@ struct TVRequestsView: View {
                             TVImage(url: details[r.id]?.1.flatMap { URL(string: "https://image.tmdb.org/t/p/w185\($0)") })
                                 .frame(width: 80, height: 120).clipShape(RoundedRectangle(cornerRadius: 10))
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(details[r.id]?.0 ?? "…").font(.headline)
+                                Text(details[r.id]?.0 ?? "…").font(.sora(.headline))
                                 Text(statusText(r)).foregroundStyle(r.status == 3 ? Theme.red : .secondary)
-                                if seerr.canManage, !r.requestedBy.isEmpty { Text("Asked by \(r.requestedBy)").font(.caption).foregroundStyle(.secondary) }
+                                if seerr.canManage, !r.requestedBy.isEmpty { Text("Asked by \(r.requestedBy)").font(.sora(.caption)).foregroundStyle(.secondary) }
                             }
                             Spacer()
                             if seerr.canManage && r.status == 1 {
@@ -98,8 +98,8 @@ struct TVSeerrDetail: View {
             VStack(alignment: .leading, spacing: 24) {
                 Text(result.title).font(.system(size: 44, weight: .heavy))
                 Text([result.year, result.mediaType == "tv" ? "TV show" : "Movie"].compactMap { $0 }.joined(separator: "  ·  ")).foregroundStyle(.secondary)
-                if let s = result.statusText { Text(s).foregroundStyle(Theme.violet).font(.headline) }
-                Text(result.overview ?? "").font(.callout).lineLimit(8)
+                if let s = result.statusText { Text(s).foregroundStyle(Theme.violet).font(.sora(.headline)) }
+                Text(result.overview ?? "").font(.sora(.callout)).lineLimit(8)
                 if result.status == 5 {
                     Text("It's already on your server. Find it in Search to watch.").foregroundStyle(.secondary)
                 } else {
@@ -135,9 +135,9 @@ struct TVSeerrConnect: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
-            Text("Connect requests").font(.title2.bold())
+            Text("Connect requests").font(.sora(.title2).bold())
             Text("Requests use Seerr (Jellyseerr). Sign in once with your Jellyfin password; Huefin doesn't keep it.")
-                .font(.title3).foregroundStyle(.secondary)
+                .font(.sora(.title3)).foregroundStyle(.secondary)
             TextField("Seerr address (e.g. https://requests.example.com)", text: $address)
                 .textContentType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
             Text("Signing in as \(app.session?.userName ?? "")").foregroundStyle(.secondary)

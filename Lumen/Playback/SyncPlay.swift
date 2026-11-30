@@ -277,15 +277,15 @@ struct SyncPlaySheet: View {
                 if sync.groupId != nil {
                     Section {
                         Label(sync.groupName ?? "Watch Together", systemImage: "person.2.wave.2.fill")
-                            .font(.headline)
+                            .font(.sora(.headline))
                         ForEach(sync.participants, id: \.self) { Label($0, systemImage: "person.fill") }
-                        if let status = sync.status { Text(status).font(.footnote).foregroundStyle(.secondary) }
+                        if let status = sync.status { Text(status).font(.sora(.footnote)).foregroundStyle(.secondary) }
                         HStack {
                             ForEach(SyncPlayManager.reactionChoices, id: \.self) { e in
                                 Button(e) {
                                     Task { await sync.react(e, client: client, me: app.session?.userName ?? "Someone") }
                                 }
-                                .font(.title2).buttonStyle(.borderless).frame(maxWidth: .infinity)
+                                .font(.sora(.title2)).buttonStyle(.borderless).frame(maxWidth: .infinity)
                                 .accessibilityLabel("React \(e)")
                             }
                         }
@@ -315,14 +315,14 @@ struct SyncPlaySheet: View {
                         ForEach(groups) { g in
                             Button { run { try await sync.join(client: client, group: g, model: model) } } label: {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(g.name).font(.body.weight(.semibold))
-                                    Text(g.participants.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                                    Text(g.name).font(.sora(.body).weight(.semibold))
+                                    Text(g.participants.joined(separator: ", ")).font(.sora(.caption)).foregroundStyle(.secondary)
                                 }
                             }
                         }
                     }
                 }
-                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+                if let error { Text(error).font(.sora(.footnote)).foregroundStyle(.red) }
             }
             .disabled(busy)
             .navigationTitle("Watch Together")
@@ -426,7 +426,7 @@ private struct FloatingReaction: View {
             VStack(spacing: 4) {
                 Text(reaction.emoji).font(.system(size: 64))
                 if !reaction.from.isEmpty {
-                    Text(reaction.from).font(.caption.bold()).foregroundStyle(.white)
+                    Text(reaction.from).font(.sora(.caption).bold()).foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 3).background(.black.opacity(0.5), in: Capsule())
                 }
             }

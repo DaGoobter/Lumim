@@ -138,14 +138,14 @@ struct AlbumCard: View {
                 .overlay {
                     if album.imageTag("primary") == nil && album.albumPrimaryImageTag == nil {
                         Image(systemName: album.type == "Playlist" ? "music.note.list" : "music.note")
-                            .font(.largeTitle).foregroundStyle(.white.opacity(0.5))
+                            .font(.sora(.largeTitle)).foregroundStyle(.white.opacity(0.5))
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .shadow(color: .black.opacity(0.45), radius: 10, y: 5)
-            Text(album.name ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(album.name ?? "").font(.sora(.subheadline).weight(.semibold)).lineLimit(1)
             Text(album.artistLine ?? (album.childCount.map { "\($0) songs" } ?? " "))
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 }
@@ -165,12 +165,12 @@ struct ArtistCard: View {
                 .overlay { RemoteImage(url: app.client?.imageURL(artist.id, maxWidth: 300, tag: artist.imageTag("primary"))) }
                 .overlay {
                     if artist.imageTag("primary") == nil {
-                        Text(String((artist.name ?? "?").prefix(1))).font(.largeTitle.bold()).foregroundStyle(.white.opacity(0.6))
+                        Text(String((artist.name ?? "?").prefix(1))).font(.sora(.largeTitle).bold()).foregroundStyle(.white.opacity(0.6))
                     }
                 }
                 .clipShape(Circle())
                 .shadow(color: .black.opacity(0.45), radius: 10, y: 5)
-            Text(artist.name ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(artist.name ?? "").font(.sora(.subheadline).weight(.semibold)).lineLimit(1)
         }
     }
 }
@@ -192,21 +192,21 @@ struct TrackRow: View {
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 } else {
-                    Text(number.map(String.init) ?? "").font(.subheadline.monospacedDigit())
+                    Text(number.map(String.init) ?? "").font(.sora(.subheadline).monospacedDigit())
                         .foregroundStyle(.secondary).frame(width: 28)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(track.name ?? "Track").font(.body)
+                    Text(track.name ?? "Track").font(.sora(.body))
                         .foregroundStyle(audio.current?.id == track.id ? Color.accentColor : .primary).lineLimit(1)
                     if showArt, let artist = track.artistLine {
-                        Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(artist).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer()
                 if audio.current?.id == track.id && audio.isPlaying {
                     Image(systemName: "waveform").foregroundStyle(Color.accentColor).symbolEffect(.variableColor.iterative)
                 } else if let rt = track.runTimeTicks {
-                    Text(clock(Double(rt) / 10_000_000)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(clock(Double(rt) / 10_000_000)).font(.sora(.caption).monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal)
@@ -246,13 +246,13 @@ struct AlbumView: View {
                     .shadow(color: (color?.background ?? .black).opacity(0.8), radius: 24, y: 12)
                     .padding(.top, 12)
                 VStack(spacing: 4) {
-                    Text(album.name ?? "").font(.title2.weight(.bold)).multilineTextAlignment(.center)
+                    Text(album.name ?? "").font(.sora(.title2).weight(.bold)).multilineTextAlignment(.center)
                     if let artist = album.artistLine {
-                        Text(artist).font(.title3).foregroundStyle(color?.accent ?? Color.accentColor)
+                        Text(artist).font(.sora(.title3)).foregroundStyle(color?.accent ?? Color.accentColor)
                     }
                     Text([album.productionYear.map(String.init), tracks.isEmpty ? nil : "\(tracks.count) songs",
                           totalTime].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.sora(.caption)).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 12) {
                     Button { AudioPlayer.shared.play(tracks, client: app.client) } label: {
@@ -313,7 +313,7 @@ struct ArtistView: View {
                     .clipShape(Circle())
                     .shadow(color: .black.opacity(0.5), radius: 20, y: 10)
                     .padding(.top, 12)
-                Text(artist.name ?? "").font(.largeTitle.weight(.heavy))
+                Text(artist.name ?? "").font(.sora(.largeTitle).weight(.heavy))
                 Button {
                     Task {
                         guard let client = app.client else { return }
@@ -359,7 +359,7 @@ struct CollectionDownloadButton: View {
             Task { await downloads.startAll(items, client: client) }
         } label: {
             Image(systemName: allDone ? "checkmark.circle.fill" : (active > 0 ? "arrow.down.circle.dotted" : "arrow.down.circle"))
-                .font(.title3)
+                .font(.sora(.title3))
                 .frame(width: 22, height: 22)
         }
         .buttonStyle(SecondaryButtonStyle())
@@ -383,9 +383,9 @@ struct MiniPlayer: View {
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.name ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(item.name ?? "").font(.sora(.subheadline).weight(.semibold)).lineLimit(1)
                     if let artist = item.artistLine {
-                        Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(artist).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 4)
@@ -493,8 +493,8 @@ struct NowPlayingView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name ?? "").font(.title3.weight(.bold)).lineLimit(1)
-                    Text(item.artistLine ?? item.album ?? "").font(.title3).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                    Text(item.name ?? "").font(.sora(.title3).weight(.bold)).lineLimit(1)
+                    Text(item.artistLine ?? item.album ?? "").font(.sora(.title3)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
                 }
                 Spacer()
                 MusicItemMenu(item: item, compact: true)
@@ -504,7 +504,7 @@ struct NowPlayingView: View {
                     Image(systemName: station.name == "Huefin DJ" ? "waveform.and.mic" : "dot.radiowaves.left.and.right")
                     Text(audio.djLine ?? station.name).lineLimit(2)
                 }
-                .font(.caption.weight(.semibold))
+                .font(.sora(.caption).weight(.semibold))
                 .foregroundStyle(.white.opacity(0.75))
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
@@ -522,7 +522,7 @@ struct NowPlayingView: View {
                     Spacer()
                     Text("-" + clock(max(0, audio.duration - audio.currentTime)))
                 }
-                .font(.caption2.weight(.semibold).monospacedDigit())
+                .font(.sora(.caption2).weight(.semibold).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.6))
             }
 
@@ -559,9 +559,9 @@ struct NowPlayingView: View {
 
             // Volume
             HStack(spacing: 12) {
-                Image(systemName: "speaker.fill").font(.caption)
+                Image(systemName: "speaker.fill").font(.sora(.caption))
                 ThinSlider(value: Double(volume.level), range: 0...1) { volume.set(Float($0)) }
-                Image(systemName: "speaker.wave.3.fill").font(.caption)
+                Image(systemName: "speaker.wave.3.fill").font(.sora(.caption))
             }
             .foregroundStyle(.white.opacity(0.6))
 
@@ -573,7 +573,7 @@ struct NowPlayingView: View {
                             Button("\(r.formatted())×") { audio.setRate(Float(r)) }
                         }
                     } label: {
-                        Text("\(Double(audio.rate).formatted())×").font(.subheadline.weight(.bold))
+                        Text("\(Double(audio.rate).formatted())×").font(.sora(.subheadline).weight(.bold))
                             .frame(width: 44, height: 32)
                     }
                     .accessibilityLabel("Playback speed")
@@ -603,8 +603,8 @@ struct NowPlayingView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.name ?? "").font(.headline).lineLimit(1)
-                Text(item.artistLine ?? "").font(.subheadline).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                Text(item.name ?? "").font(.sora(.headline)).lineLimit(1)
+                Text(item.artistLine ?? "").font(.sora(.subheadline)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
             }
             Spacer()
         }
@@ -618,11 +618,11 @@ struct NowPlayingView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(Color.accentColor)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Playing from \(station.name)").font(.subheadline.weight(.semibold))
-                            Text("Keeps going with more music automatically").font(.caption).foregroundStyle(.white.opacity(0.6))
+                            Text("Playing from \(station.name)").font(.sora(.subheadline).weight(.semibold))
+                            Text("Keeps going with more music automatically").font(.sora(.caption)).foregroundStyle(.white.opacity(0.6))
                         }
                         Spacer()
-                        Button("Stop") { audio.endStation() }.font(.caption.weight(.bold))
+                        Button("Stop") { audio.endStation() }.font(.sora(.caption).weight(.bold))
                     }
                     .listRowBackground(Color.white.opacity(0.08))
                 }
@@ -636,10 +636,10 @@ struct NowPlayingView: View {
                 .onDelete { audio.removeUpcoming(at: $0) }
             } header: {
                 HStack {
-                    Text("Up Next").font(.headline).foregroundStyle(.white)
+                    Text("Up Next").font(.sora(.headline)).foregroundStyle(.white)
                     Spacer()
                     if !audio.upcoming.isEmpty {
-                        Button("Clear") { audio.clearUpcoming() }.font(.subheadline)
+                        Button("Clear") { audio.clearUpcoming() }.font(.sora(.subheadline))
                     }
                 }
                 .textCase(nil)

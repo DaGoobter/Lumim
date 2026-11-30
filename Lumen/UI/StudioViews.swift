@@ -94,8 +94,8 @@ struct StudioTile: View {
                            startRadius: 0, endRadius: 160)
             LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 2) {
-                Text(brand.name).font(.title3.weight(.heavy)).lineLimit(2).minimumScaleFactor(0.7)
-                Text(brand.countText).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.82))
+                Text(brand.name).font(.sora(.title3).weight(.heavy)).lineLimit(2).minimumScaleFactor(0.7)
+                Text(brand.countText).font(.sora(.caption).weight(.semibold)).foregroundStyle(.white.opacity(0.82))
             }
             .foregroundStyle(.white)
             .padding(14)
@@ -137,9 +137,9 @@ struct StudioBrandView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
                 Text(brand.kind == .studio ? "STUDIO" : "NETWORK")
-                    .font(.footnote.weight(.bold)).tracking(1.2).foregroundStyle(.secondary)
+                    .font(.sora(.footnote).weight(.bold)).tracking(1.2).foregroundStyle(.secondary)
                 Text(brand.name).font(.system(size: 44, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
-                Text(brand.countText).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Text(brand.countText).font(.sora(.subheadline).weight(.semibold)).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal).padding(.top, 8)
@@ -171,7 +171,7 @@ struct StudioBrandView: View {
                     }
                 } label: {
                     Label(sort == .added ? "Recently added" : sort.rawValue, systemImage: "chevron.down")
-                        .labelStyle(TrailingIconLabel()).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .labelStyle(TrailingIconLabel()).font(.sora(.footnote).weight(.semibold)).foregroundStyle(.secondary)
                         .frame(minHeight: 44)
                 }
             }
@@ -211,7 +211,7 @@ struct StudioBrandView: View {
 
     private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.footnote.weight(.bold)).lineLimit(1)
+            Text(title).font(.sora(.footnote).weight(.bold)).lineLimit(1)
                 .padding(.horizontal, 14).frame(height: 36)
                 .background(on ? Color.primary : Color.clear, in: Capsule())
                 .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.hairline))

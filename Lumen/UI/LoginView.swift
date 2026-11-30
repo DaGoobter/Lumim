@@ -55,7 +55,7 @@ struct LoginView: View {
                     .autocorrectionDisabled()
 
                     if let error {
-                        Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
+                        Text(error).font(.sora(.footnote)).foregroundStyle(.red).multilineTextAlignment(.center)
                     }
 
                     Button { Task { await signIn() } } label: {
@@ -72,7 +72,7 @@ struct LoginView: View {
                     quickConnectSection
 
                     Text("Works with local addresses (192.168.x.x:8096) or your remote domain.")
-                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(.sora(.caption)).foregroundStyle(.secondary).multilineTextAlignment(.center)
 
                     if adding {
                         Button("Cancel") { quickTask?.cancel(); dismiss() }.buttonStyle(SecondaryButtonStyle())
@@ -95,18 +95,18 @@ struct LoginView: View {
     @ViewBuilder
     private var foundServers: some View {
         if searching && found.isEmpty {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking for servers on your network…").font(.footnote) }
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking for servers on your network…").font(.sora(.footnote)) }
                 .foregroundStyle(.secondary)
         } else if !found.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Found on your network").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Found on your network").font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(found) { f in
                     Button { server = f.address } label: {
                         HStack {
                             Image(systemName: "server.rack").foregroundStyle(Theme.violet)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(f.name).font(.headline)
-                                Text(f.address + (f.version.isEmpty ? "" : " · Jellyfin \(f.version)")).font(.caption).foregroundStyle(.secondary)
+                                Text(f.name).font(.sora(.headline))
+                                Text(f.address + (f.version.isEmpty ? "" : " · Jellyfin \(f.version)")).font(.sora(.caption)).foregroundStyle(.secondary)
                             }
                             Spacer()
                             if server == f.address { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.violet) }
@@ -134,20 +134,20 @@ struct LoginView: View {
     private var quickConnectSection: some View {
         if let quickCode {
             VStack(spacing: 10) {
-                Text("Quick Connect code").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Quick Connect code").font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary)
                 Text(quickCode)
                     .font(.system(size: 44, weight: .heavy, design: .rounded).monospacedDigit())
                     .tracking(6)
                     .foregroundStyle(Theme.spectrum)
                     .textSelection(.enabled)
                 Text("On a device that's already signed in, open Quick Connect and enter this code. In Huefin it's Settings → Quick Connect; in Jellyfin's web app it's your profile → Quick Connect.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.sora(.caption)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Waiting for approval…").font(.caption)
+                    Text("Waiting for approval…").font(.sora(.caption))
                 }
                 Button("Cancel") { quickTask?.cancel(); self.quickCode = nil; busy = false }
-                    .font(.footnote.weight(.semibold))
+                    .font(.sora(.footnote).weight(.semibold))
             }
             .padding(16)
             .frame(maxWidth: .infinity)

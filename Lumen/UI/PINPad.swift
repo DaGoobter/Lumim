@@ -21,8 +21,8 @@ struct PINPad: View {
         VStack(spacing: gap * 1.4) {
             Image(systemName: "lock.fill").font(.system(size: 30, weight: .semibold)).foregroundStyle(.secondary)
             VStack(spacing: 8) {
-                Text(title).font(.title2.bold()).multilineTextAlignment(.center)
-                if let subtitle { Text(subtitle).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+                Text(title).font(.sora(.title2).bold()).multilineTextAlignment(.center)
+                if let subtitle { Text(subtitle).font(.sora(.callout)).foregroundStyle(.secondary).multilineTextAlignment(.center) }
             }
             HStack(spacing: 18) {
                 ForEach(0..<4, id: \.self) { i in
@@ -81,7 +81,7 @@ struct PINPad: View {
 
     private func textKey(_ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.callout.weight(.semibold)).frame(width: key, height: key)
+            Text(label).font(.sora(.callout).weight(.semibold)).frame(width: key, height: key)
         }
         #if os(tvOS)
         .buttonStyle(.card)

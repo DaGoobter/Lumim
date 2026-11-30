@@ -652,7 +652,7 @@ struct TVApplePlayerScreen: View {
                 if let e = model.errorMessage {
                     VStack(spacing: 16) {
                         Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 60)).foregroundStyle(Theme.yellow)
-                        Text("Couldn't play this").font(.title2.bold())
+                        Text("Couldn't play this").font(.sora(.title2).bold())
                         Text(e).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 900)
                         Button("Close") { dismiss() }.hueAction()
                     }

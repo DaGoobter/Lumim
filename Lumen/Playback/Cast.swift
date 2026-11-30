@@ -103,7 +103,7 @@ struct CastingOverlay: View {
         if let name = cast.deviceName {
             VStack(spacing: 16) {
                 Image(systemName: "tv.and.mediabox").font(.system(size: 44)).foregroundStyle(Theme.spectrum)
-                Text("Playing on \(name)").font(.headline)
+                Text("Playing on \(name)").font(.sora(.headline))
                 HStack(spacing: 14) {
                     Button { cast.togglePlay() } label: {
                         Label(cast.isPlaying ? "Pause" : "Play", systemImage: cast.isPlaying ? "pause.fill" : "play.fill")

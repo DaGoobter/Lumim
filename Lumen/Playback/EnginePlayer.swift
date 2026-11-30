@@ -671,8 +671,8 @@ struct EnginePlayerScreen: View {
                 }
                 if let err = model.errorMessage {
                     VStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(.yellow)
-                        Text(err).font(.headline)
+                        Image(systemName: "exclamationmark.triangle.fill").font(.sora(.largeTitle)).foregroundStyle(.yellow)
+                        Text(err).font(.sora(.headline))
                         Button("Close") { close() }.buttonStyle(SecondaryButtonStyle())
                     }
                     .padding(24).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
@@ -695,7 +695,7 @@ struct EnginePlayerScreen: View {
                     VStack { Spacer(); HStack { Spacer()
                         Button { model.seek(to: seg.end) } label: {
                             Label(seg.type == "Recap" ? "Skip Recap" : "Skip Intro", systemImage: "forward.end.fill")
-                                .font(.headline).padding(.horizontal, 20).padding(.vertical, 13)
+                                .font(.sora(.headline)).padding(.horizontal, 20).padding(.vertical, 13)
                                 .foregroundStyle(.black).background(.white, in: Capsule())
                         }
                     }}
@@ -710,7 +710,7 @@ struct EnginePlayerScreen: View {
                     VStack {
                         HStack(spacing: 10) {
                             ProgressView().tint(.white)
-                            Text("Getting Picture in Picture ready…").font(.footnote.weight(.semibold))
+                            Text("Getting Picture in Picture ready…").font(.sora(.footnote).weight(.semibold))
                         }
                         .padding(.horizontal, 16).padding(.vertical, 11)
                         .background(.ultraThinMaterial, in: Capsule())
@@ -763,9 +763,9 @@ struct EnginePlayerScreen: View {
                 HStack(alignment: .center, spacing: 12) {
                     PlayerCircleButton(symbol: "chevron.down", label: "Close", iconSize: 21) { close() }
                     VStack(spacing: 3) {
-                        Text(m.item.displayTitle).font(.headline.weight(.bold)).lineLimit(2).multilineTextAlignment(.center)
+                        Text(m.item.displayTitle).font(.sora(.headline).weight(.bold)).lineLimit(2).multilineTextAlignment(.center)
                         if let sub = m.item.episodeLabel ?? m.item.productionYear.map(String.init) {
-                            Text(sub).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                            Text(sub).font(.sora(.subheadline).weight(.semibold)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -877,22 +877,22 @@ struct EnginePlayerScreen: View {
                     .overlay { if let client = app.client { RemoteImage(url: client.imageURL(next.id, type: "Primary", maxWidth: 480)) } }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Circle().fill(.black.opacity(0.45)).frame(width: 44, height: 44)
-                Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
+                Image(systemName: "play.fill").font(.sora(.title3)).foregroundStyle(.white)
             }
             .frame(width: 150)
             .onTapGesture { Task { await model.playNextEpisode() } }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Up Next in \(countdown)").font(.caption.weight(.bold)).foregroundStyle(Theme.blue)
+                Text("Up Next in \(countdown)").font(.sora(.caption).weight(.bold)).foregroundStyle(Theme.blue)
                     .contentTransition(.numericText(countsDown: true))
-                Text(next.episodeLabel ?? next.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(next.episodeLabel ?? next.displayTitle).font(.sora(.subheadline).weight(.semibold)).lineLimit(2)
                 HStack(spacing: 8) {
                     Button { Task { await model.playNextEpisode() } } label: {
-                        Text("Play Now").font(.caption.weight(.bold))
+                        Text("Play Now").font(.sora(.caption).weight(.bold))
                             .padding(.horizontal, 12).padding(.vertical, 7)
                             .foregroundStyle(.black).background(.white, in: Capsule())
                     }
                     Button { model.dismissUpNext() } label: {
-                        Text("Watch Credits").font(.caption.weight(.semibold))
+                        Text("Watch Credits").font(.sora(.caption).weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 7)
                             .background(.white.opacity(0.18), in: Capsule())
                     }

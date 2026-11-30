@@ -62,8 +62,8 @@ struct SettingsView: View {
                             .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.blue))
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Remote").font(.headline)
-                            Text("Control your Apple TV and type into its search").font(.caption).foregroundStyle(.secondary)
+                            Text("Remote").font(.sora(.headline))
+                            Text("Control your Apple TV and type into its search").font(.sora(.caption)).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
@@ -76,8 +76,8 @@ struct SettingsView: View {
                             .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.yellow))
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Huefin Rewind").font(.headline)
-                            Text("Your year of watching, at a glance").font(.caption).foregroundStyle(.secondary)
+                            Text("Huefin Rewind").font(.sora(.headline))
+                            Text("Your year of watching, at a glance").font(.sora(.caption)).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
@@ -94,8 +94,8 @@ struct SettingsView: View {
                                     .fill(LinearGradient(colors: [AdminPalette.violet, AdminPalette.pink],
                                                          startPoint: .topLeading, endPoint: .bottomTrailing)))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Server Dashboard").font(.headline)
-                                Text("Now playing, stats, libraries, users, logs").font(.caption).foregroundStyle(.secondary)
+                                Text("Server Dashboard").font(.sora(.headline))
+                                Text("Now playing, stats, libraries, users, logs").font(.sora(.caption)).foregroundStyle(.secondary)
                             }
                         }
                         .padding(.vertical, 4)
@@ -111,8 +111,8 @@ struct SettingsView: View {
                                 .frame(width: 46, height: 46)
                                 .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.gradient))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Family").font(.headline)
-                                Text("See what everyone's watching, pause it, send a message").font(.caption).foregroundStyle(.secondary)
+                                Text("Family").font(.sora(.headline))
+                                Text("See what everyone's watching, pause it, send a message").font(.sora(.caption)).foregroundStyle(.secondary)
                             }
                         }
                         .padding(.vertical, 4)
@@ -128,16 +128,16 @@ struct SettingsView: View {
                     } label: {
                         HStack(spacing: 12) {
                             Text(String(account.userName.prefix(1)).uppercased())
-                                .font(.headline.weight(.heavy)).foregroundStyle(.white)
+                                .font(.sora(.headline).weight(.heavy)).foregroundStyle(.white)
                                 .frame(width: 36, height: 36)
                                 .background(Circle().fill(Theme.gradient))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(account.userName).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                                Text(account.userName).font(.sora(.body).weight(.semibold)).foregroundStyle(.primary)
                                 Text(account.serverName ?? URL(string: account.serverURL)?.host ?? "Jellyfin")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.sora(.caption)).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if ProfileLock.hasPIN(account.key) { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary) }
+                            if ProfileLock.hasPIN(account.key) { Image(systemName: "lock.fill").font(.sora(.caption)).foregroundStyle(.secondary) }
                             if account.key == app.session?.key {
                                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
                             }
@@ -161,7 +161,7 @@ struct SettingsView: View {
                     .id(pinTick)
                     if let limit = ProfileLock.limitLabel(me.key) {
                         Label("Kids' limit: up to \(limit) (set on your Jellyfin server)", systemImage: "figure.and.child.holdinghands")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.sora(.footnote)).foregroundStyle(.secondary)
                     }
                 }
                 Button { showAddAccount = true } label: {
@@ -197,8 +197,8 @@ struct SettingsView: View {
                     }
                     if app.route == .remote, app.preferLocal {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Home address check").font(.caption).foregroundStyle(.secondary)
-                            Text(app.localStatus).font(.footnote)
+                            Text("Home address check").font(.sora(.caption)).foregroundStyle(.secondary)
+                            Text(app.localStatus).font(.sora(.footnote))
                         }
                     }
                     Button("Check connection now") { Task { await app.recheckConnection() } }
@@ -207,12 +207,12 @@ struct SettingsView: View {
                 Section {
                     Toggle("Use home network when available", isOn: $app.preferLocal)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Remote address").font(.caption).foregroundStyle(.secondary)
+                        Text("Remote address").font(.sora(.caption)).foregroundStyle(.secondary)
                         TextField("https://example.duckdns.org", text: $remoteField)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Home network address").font(.caption).foregroundStyle(.secondary)
+                        Text("Home network address").font(.sora(.caption)).foregroundStyle(.secondary)
                         TextField(app.session?.localURL.map { "Auto: \($0)" } ?? "Auto-detect (e.g. 192.168.1.20:8096)",
                                   text: $localField)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -247,9 +247,9 @@ struct SettingsView: View {
                 HStack {
                     Label("Connection", systemImage: "speedometer")
                     Spacer()
-                    Button("Test again") { app.checkSpeed(force: true) }.font(.footnote)
+                    Button("Test again") { app.checkSpeed(force: true) }.font(.sora(.footnote))
                 }
-                Text(app.speedStatus).font(.footnote).foregroundStyle(.secondary)
+                Text(app.speedStatus).font(.sora(.footnote)).foregroundStyle(.secondary)
                 Picker(app.autoQuality ? "Never more than" : "Max streaming quality", selection: $app.maxBitrate) {
                     ForEach(bitrates, id: \.self) { Text($0.label).tag($0.value) }
                 }
@@ -296,12 +296,12 @@ struct SettingsView: View {
                 switch djEngine {
                 case .kokoro:
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Kokoro address").font(.caption).foregroundStyle(.secondary)
+                        Text("Kokoro address").font(.sora(.caption)).foregroundStyle(.secondary)
                         TextField("192.168.1.20:8880", text: $kokoroURL)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Away-from-home address (optional)").font(.caption).foregroundStyle(.secondary)
+                        Text("Away-from-home address (optional)").font(.sora(.caption)).foregroundStyle(.secondary)
                         TextField("https://yourdomain/kokoro", text: $kokoroRemoteURL)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
@@ -335,7 +335,7 @@ struct SettingsView: View {
                 case .elevenLabs:
                     SecureField("ElevenLabs API key", text: $elevenKey)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Voice ID (from your ElevenLabs voice library)").font(.caption).foregroundStyle(.secondary)
+                        Text("Voice ID (from your ElevenLabs voice library)").font(.sora(.caption)).foregroundStyle(.secondary)
                         TextField("21m00Tcm4TlvDq8Ikz7M", text: $elevenVoice)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
@@ -356,7 +356,7 @@ struct SettingsView: View {
                     HStack { Text("Test voice"); if testingVoice { Spacer(); ProgressView() } }
                 }
                 .disabled(testingVoice)
-                if let voiceTestResult { Text(voiceTestResult).font(.footnote).foregroundStyle(.red) }
+                if let voiceTestResult { Text(voiceTestResult).font(.sora(.footnote)).foregroundStyle(.red) }
             } header: {
                 Text("DJ Voice")
             } footer: {
@@ -411,7 +411,7 @@ struct SettingsView: View {
                                : WatchShelf.profile == nil ? "Not set up (no install profile found)"
                                : "Not set up (keychain: \(WatchShelf.keychainGroups.first ?? "none allowed"))")
                 if WatchShelf.folder == nil {
-                    Text(WatchShelf.installDetails).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(WatchShelf.installDetails).font(.sora(.caption).monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 capability("Dolby Vision", DeviceCapabilities.dolbyVision)
                 capability("HDR10", DeviceCapabilities.hdr10)

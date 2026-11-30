@@ -39,9 +39,9 @@ struct SearchView: View {
                     if !recent.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text("Recent").font(.title3.weight(.bold))
+                                Text("Recent").font(.sora(.title3).weight(.bold))
                                 Spacer()
-                                Button("Clear") { recent = []; saveRecent() }.font(.subheadline)
+                                Button("Clear") { recent = []; saveRecent() }.font(.sora(.subheadline))
                             }
                             ForEach(recent, id: \.self) { term in
                                 Button { query = term } label: {
@@ -187,9 +187,9 @@ struct SeerrInlineConnect: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Not finding it? Request it", systemImage: "plus.rectangle.on.rectangle")
-                .font(.headline)
+                .font(.sora(.headline))
             Text("Enter your Huefin password once to turn on requests for movies and shows that aren't on the server yet.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.sora(.caption)).foregroundStyle(.secondary)
             HStack {
                 SecureField("Password", text: $password)
                     .textContentType(.password)
@@ -202,7 +202,7 @@ struct SeerrInlineConnect: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(busy || password.isEmpty)
             }
-            if failed { Text("That password didn't work.").font(.caption).foregroundStyle(.red) }
+            if failed { Text("That password didn't work.").font(.sora(.caption)).foregroundStyle(.red) }
         }
         .padding(16)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -248,8 +248,8 @@ struct SquareCard: View {
                 .clipShape(item.type == "MusicArtist" ? AnyShape(Circle())
                                                       : AnyShape(RoundedRectangle(cornerRadius: 14, style: .continuous)))
                 .shadow(color: .black.opacity(0.5), radius: 10, y: 5)
-            Text(item.name ?? "").font(.caption.weight(.semibold)).lineLimit(1)
-            Text(item.artistLine ?? item.channelNumber ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Text(item.name ?? "").font(.sora(.caption).weight(.semibold)).lineLimit(1)
+            Text(item.artistLine ?? item.channelNumber ?? " ").font(.sora(.caption2)).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(width: width)
     }

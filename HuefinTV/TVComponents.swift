@@ -47,10 +47,10 @@ struct TVPosterCard: View {
                     TVImage(url: app.client?.posterURL(for: item, width: Int(width * 2)))
                     if let p = item.progress { TVProgress(value: p).padding(12) }
                     if item.userData?.played == true {
-                        Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.white, Theme.green)
+                        Image(systemName: "checkmark.circle.fill").font(.sora(.title3)).foregroundStyle(.white, Theme.green)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(10)
                     } else if let n = item.userData?.unplayedItemCount, n > 0, item.isSeries {
-                        Text("\(n)").font(.caption.bold()).foregroundStyle(Theme.ink).padding(.horizontal, 10).padding(.vertical, 4)
+                        Text("\(n)").font(.sora(.caption).bold()).foregroundStyle(Theme.ink).padding(.horizontal, 10).padding(.vertical, 4)
                             .background(Theme.red, in: Capsule())
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(10)
                     }
@@ -58,8 +58,8 @@ struct TVPosterCard: View {
                 .frame(width: width, height: width * 1.5)
             }
             .buttonStyle(.card)
-            Text(item.displayTitle).font(.caption.weight(.semibold)).lineLimit(1)
-            Text(item.productionYear.map(String.init) ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Text(item.displayTitle).font(.sora(.caption).weight(.semibold)).lineLimit(1)
+            Text(item.productionYear.map(String.init) ?? " ").font(.sora(.caption2)).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(width: width)
     }
@@ -77,8 +77,8 @@ struct TVLandscapeCard: View {
             Group {
                 if let action { Button(action: action) { art } } else { NavigationLink(value: item) { art } }
             }.buttonStyle(.card)
-            Text(item.displayTitle).font(.callout.weight(.semibold)).lineLimit(1)
-            Text(subtitle ?? item.episodeLabel ?? item.productionYear.map(String.init) ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(item.displayTitle).font(.sora(.callout).weight(.semibold)).lineLimit(1)
+            Text(subtitle ?? item.episodeLabel ?? item.productionYear.map(String.init) ?? " ").font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
         }.frame(width: width)
     }
     private var art: some View {
@@ -127,21 +127,18 @@ struct TVHueButtonStyle: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         @Environment(\.colorScheme) private var scheme
         var body: some View {
-            let paper = scheme == .light
             configuration.label
                 .font(expand ? Theme.display(29, .heavy, relativeTo: .headline) : Theme.display(25, .bold, relativeTo: .callout))
-                .foregroundStyle(filled || focused || paper ? Theme.ink : Color.white)
+                .foregroundStyle(filled || focused ? Theme.ink : Color.white)
                 .padding(.horizontal, expand ? 36 : 26).padding(.vertical, expand ? 18 : 13)
                 .frame(maxWidth: expand ? .infinity : nil)
                 .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(focused ? (filled ? hue : (paper ? hue : Theme.paper))
-                              : (filled ? hue.opacity(0.85) : (paper ? Color.white : Color.white.opacity(0.12))))
+                    Capsule().fill(focused ? (filled ? hue : Theme.paper)
+                                   : (filled ? hue.opacity(0.85) : Color.white.opacity(0.1)))
                 )
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(paper ? Theme.ink.opacity(0.9) : .clear, lineWidth: 2))
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(paper ? Theme.ink.opacity(0.9) : .clear)
-                    .offset(x: focused ? 4 : 3, y: focused ? 4 : 3))
-                .shadow(color: focused && !paper ? hue.opacity(0.6) : .clear, radius: 24, y: 8)
+                .overlay(Capsule().strokeBorder(focused ? .clear : Color.white.opacity(filled ? 0 : 0.18), lineWidth: 1.5))
+                // Huefin, glowing: the focused button lights up in its hue.
+                .shadow(color: focused ? hue.opacity(0.65) : (filled ? hue.opacity(0.3) : .clear), radius: focused ? 28 : 14)
                 .scaleEffect(configuration.isPressed ? 0.97 : (focused ? 1.05 : 1))
                 .opacity(enabled ? 1 : 0.45)
                 .animation(.easeOut(duration: 0.18), value: focused)

@@ -124,15 +124,15 @@ struct AppleVideoPlayerScreen: View {
                         VStack(spacing: 14) {
                             ProgressView().tint(.white).scaleEffect(1.5)
                             if let status = model.liveStatus {
-                                Text(status).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.85))
+                                Text(status).font(.sora(.footnote).weight(.semibold)).foregroundStyle(.white.opacity(0.85))
                             } else if model.isLive {
-                                Text("Tuning in…").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.7))
+                                Text("Tuning in…").font(.sora(.footnote).weight(.semibold)).foregroundStyle(.white.opacity(0.7))
                             }
                         }
                     } else if let status = model.liveStatus, model.errorMessage == nil {
                         VStack(spacing: 12) {
                             ProgressView().tint(.white)
-                            Text(status).font(.footnote.weight(.semibold))
+                            Text(status).font(.sora(.footnote).weight(.semibold))
                         }
                         .padding(.horizontal, 18).padding(.vertical, 14)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -141,9 +141,9 @@ struct AppleVideoPlayerScreen: View {
 
                     if let error = model.errorMessage {
                         VStack(spacing: 14) {
-                            Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(.yellow)
-                            Text("Couldn't play this").font(.headline)
-                            Text(error).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            Image(systemName: "exclamationmark.triangle.fill").font(.sora(.largeTitle)).foregroundStyle(.yellow)
+                            Text("Couldn't play this").font(.sora(.headline))
+                            Text(error).font(.sora(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             Button("Stream info") { showInfo = true }.buttonStyle(SecondaryButtonStyle())
                         }
                         .padding(24)
@@ -169,7 +169,7 @@ struct AppleVideoPlayerScreen: View {
 
                 if let zoomHUD {
                     Text(zoomHUD)
-                        .font(.headline.monospacedDigit())
+                        .font(.sora(.headline).monospacedDigit())
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(.ultraThinMaterial, in: Capsule())
                         .transition(.opacity)
@@ -253,11 +253,11 @@ struct AppleVideoPlayerScreen: View {
                 HStack(alignment: .center, spacing: 12) {
                     PlayerCircleButton(symbol: "chevron.down", label: "Close", iconSize: 21) { close() }
                     VStack(spacing: 3) {
-                        Text(model.item.displayTitle).font(.headline.weight(.bold)).lineLimit(2)
+                        Text(model.item.displayTitle).font(.sora(.headline).weight(.bold)).lineLimit(2)
                             .multilineTextAlignment(.center)
                         if let sub = model.isLive ? model.liveProgramTitle
                             : (model.item.episodeLabel ?? model.item.productionYear.map(String.init)) {
-                            Text(sub).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                            Text(sub).font(.sora(.subheadline).weight(.semibold)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -290,11 +290,11 @@ struct AppleVideoPlayerScreen: View {
                     if model.isLive {
                         HStack(spacing: 10) {
                             Text("LIVE")
-                                .font(.caption.weight(.heavy))
+                                .font(.sora(.caption).weight(.heavy))
                                 .padding(.horizontal, 8).padding(.vertical, 4)
                                 .background(Color.red, in: RoundedRectangle(cornerRadius: 5))
                             if let program = model.liveProgramTitle {
-                                Text(program).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                Text(program).font(.sora(.subheadline).weight(.semibold)).lineLimit(1)
                             }
                             Spacer(minLength: 0)
                         }
@@ -565,15 +565,15 @@ struct SubtitleSearchView: View {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 }
                 if let message {
-                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                    Text(message).font(.sora(.footnote)).foregroundStyle(.secondary)
                 }
                 Section {
                     ForEach(results) { r in
                         Button { Task { await download(r) } } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(r.name ?? "Subtitle").font(.subheadline).lineLimit(2)
-                                    Text(details(r)).font(.caption).foregroundStyle(.secondary)
+                                    Text(r.name ?? "Subtitle").font(.sora(.subheadline)).lineLimit(2)
+                                    Text(details(r)).font(.sora(.caption)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if downloadingId == r.id { ProgressView() }
@@ -866,7 +866,7 @@ struct SkipAndUpNext: View {
                     if model.autoSkipIn != nil {
                         Button { model.cancelAutoSkip() } label: {
                             Text("Watch it")
-                                .font(.subheadline.weight(.semibold))
+                                .font(.sora(.subheadline).weight(.semibold))
                                 .padding(.horizontal, 16).padding(.vertical, 13)
                                 .foregroundStyle(.white)
                                 .background(.ultraThinMaterial, in: Capsule())
@@ -878,7 +878,7 @@ struct SkipAndUpNext: View {
                                 .contentTransition(.numericText(countsDown: true))
                             Image(systemName: "forward.end.fill")
                         }
-                        .font(.headline)
+                        .font(.sora(.headline))
                         .padding(.horizontal, 20).padding(.vertical, 13)
                         .foregroundStyle(.black)
                         .background(.white, in: Capsule())
@@ -903,23 +903,23 @@ struct SkipAndUpNext: View {
                     .overlay { if let client { RemoteImage(url: client.imageURL(next.id, type: "Primary", maxWidth: 480)) } }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Circle().fill(.black.opacity(0.45)).frame(width: 44, height: 44)
-                Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
+                Image(systemName: "play.fill").font(.sora(.title3)).foregroundStyle(.white)
             }
             .frame(width: 150)
             .onTapGesture { Task { await model.playNextEpisode() } }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Up Next in \(countdown)").font(.caption.weight(.bold)).foregroundStyle(Theme.blue)
+                Text("Up Next in \(countdown)").font(.sora(.caption).weight(.bold)).foregroundStyle(Theme.blue)
                     .contentTransition(.numericText(countsDown: true))
-                Text(next.episodeLabel ?? next.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(next.episodeLabel ?? next.displayTitle).font(.sora(.subheadline).weight(.semibold)).lineLimit(2)
                 HStack(spacing: 8) {
                     Button { Task { await model.playNextEpisode() } } label: {
-                        Text("Play Now").font(.caption.weight(.bold))
+                        Text("Play Now").font(.sora(.caption).weight(.bold))
                             .padding(.horizontal, 12).padding(.vertical, 7)
                             .foregroundStyle(.black).background(.white, in: Capsule())
                     }
                     Button { model.dismissUpNext() } label: {
-                        Text("Watch Credits").font(.caption.weight(.semibold))
+                        Text("Watch Credits").font(.sora(.caption).weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 7)
                             .background(.white.opacity(0.18), in: Capsule())
                     }
@@ -966,9 +966,9 @@ struct ScrubPreview: View {
                 }
                 VStack(spacing: 1) {
                     if let name = model.chapter(at: time)?.name, !name.isEmpty {
-                        Text(name).font(.caption.weight(.semibold)).lineLimit(1)
+                        Text(name).font(.sora(.caption).weight(.semibold)).lineLimit(1)
                     }
-                    Text(timeText).font(.caption.monospacedDigit().weight(.bold))
+                    Text(timeText).font(.sora(.caption).monospacedDigit().weight(.bold))
                 }
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(.ultraThinMaterial, in: Capsule())

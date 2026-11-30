@@ -38,23 +38,23 @@ struct RewindView: View {
 
     @ViewBuilder private func cards(_ r: Rewind) -> some View {
         RewindCard(hue: Theme.red) {
-            Text("Your \(String(r.year))").font(.headline)
+            Text("Your \(String(r.year))").font(.sora(.headline))
             Text(r.persona).font(Theme.display(38)).minimumScaleFactor(0.6)
-            Text("\(r.titles) titles · \(hoursText(r.hours))").font(.title3.weight(.semibold))
+            Text("\(r.titles) titles · \(hoursText(r.hours))").font(.sora(.title3).weight(.semibold))
         }
         HStack(spacing: 14) {
             RewindCard(hue: Theme.yellow) {
                 Text("\(r.movies)").font(Theme.display(44))
-                Text(r.movies == 1 ? "movie" : "movies").font(.headline)
+                Text(r.movies == 1 ? "movie" : "movies").font(.sora(.headline))
             }
             RewindCard(hue: Theme.green) {
                 Text("\(r.episodes)").font(Theme.display(44))
-                Text(r.episodes == 1 ? "episode" : "episodes").font(.headline)
+                Text(r.episodes == 1 ? "episode" : "episodes").font(.sora(.headline))
             }
         }
         if !r.shows.isEmpty {
             RewindCard(hue: Theme.blue) {
-                Text("Your top shows").font(.headline)
+                Text("Your top shows").font(.sora(.headline))
                 ForEach(Array(r.shows.prefix(5).enumerated()), id: \.offset) { i, show in
                     HStack(spacing: 12) {
                         Text("\(i + 1)").font(Theme.display(24)).frame(width: 28)
@@ -64,8 +64,8 @@ struct RewindView: View {
                                 .accessibilityHidden(true)
                         }
                         VStack(alignment: .leading) {
-                            Text(show.name).font(.headline).lineLimit(1)
-                            Text("\(show.count) episode\(show.count == 1 ? "" : "s")").font(.subheadline)
+                            Text(show.name).font(.sora(.headline)).lineLimit(1)
+                            Text("\(show.count) episode\(show.count == 1 ? "" : "s")").font(.sora(.subheadline))
                         }
                         Spacer()
                     }
@@ -75,15 +75,15 @@ struct RewindView: View {
         }
         if !r.topMovies.isEmpty {
             RewindCard(hue: Theme.violet) {
-                Text("Movies you loved").font(.headline)
+                Text("Movies you loved").font(.sora(.headline))
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
                         ForEach(r.topMovies) { pick in
                             VStack(alignment: .leading, spacing: 4) {
                                 RemoteImage(url: app.client?.posterURL(for: pick.item, width: 240))
                                     .frame(width: 100, height: 150).clipShape(RoundedRectangle(cornerRadius: 12))
-                                Text(pick.item.displayTitle).font(.caption.weight(.bold)).lineLimit(1)
-                                Text(pick.detail).font(.caption2)
+                                Text(pick.item.displayTitle).font(.sora(.caption).weight(.bold)).lineLimit(1)
+                                Text(pick.detail).font(.sora(.caption2))
                             }
                             .frame(width: 100)
                             .accessibilityElement(children: .combine)
@@ -94,11 +94,11 @@ struct RewindView: View {
         }
         if !r.genres.isEmpty {
             RewindCard(hue: Theme.orange) {
-                Text("Your genres").font(.headline)
+                Text("Your genres").font(.sora(.headline))
                 let top = r.genres.prefix(5), most = Double(top.first?.count ?? 1)
                 ForEach(Array(top)) { g in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(g.name).font(.subheadline.weight(.semibold))
+                        Text(g.name).font(.sora(.subheadline).weight(.semibold))
                         GeometryReader { geo in
                             Capsule().fill(Theme.ink.opacity(0.85))
                                 .frame(width: max(12, geo.size.width * Double(g.count) / most))
@@ -111,7 +111,7 @@ struct RewindView: View {
             }
         }
         RewindCard(hue: Theme.paper) {
-            Text("Month by month").font(.headline)
+            Text("Month by month").font(.sora(.headline))
             let most = Double(max(1, r.months.max() ?? 1))
             HStack(alignment: .bottom, spacing: 6) {
                 ForEach(0..<12, id: \.self) { m in
@@ -119,7 +119,7 @@ struct RewindView: View {
                         RoundedRectangle(cornerRadius: 4)
                             .fill(m == r.busiestMonth ? Theme.red : Theme.ink.opacity(0.75))
                             .frame(height: max(4, 90 * Double(r.months[m]) / most))
-                        Text(Calendar.current.veryShortMonthSymbols[m]).font(.caption2.weight(.bold))
+                        Text(Calendar.current.veryShortMonthSymbols[m]).font(.sora(.caption2).weight(.bold))
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
@@ -128,19 +128,19 @@ struct RewindView: View {
             }
             .frame(height: 112, alignment: .bottom)
             if let m = r.busiestMonth {
-                Text("\(Calendar.current.monthSymbols[m]) was your biggest month.").font(.subheadline)
+                Text("\(Calendar.current.monthSymbols[m]) was your biggest month.").font(.sora(.subheadline))
             }
         }
         if let day = r.longestDay {
             RewindCard(hue: Theme.green) {
-                Text("Biggest day").font(.headline)
+                Text("Biggest day").font(.sora(.headline))
                 Text(day.date.formatted(.dateTime.weekday(.wide).month(.wide).day())).font(Theme.display(26))
-                Text("\(day.count) titles in one sitting-ish.").font(.subheadline)
+                Text("\(day.count) titles in one sitting-ish.").font(.sora(.subheadline))
             }
         }
         if let first = r.firstOfYear {
             RewindCard(hue: Theme.yellow) {
-                Text("You kicked off the year with").font(.headline)
+                Text("You kicked off the year with").font(.sora(.headline))
                 Text(first.type == "Episode" ? "\(first.displayTitle) — \(first.name ?? "")" : first.displayTitle)
                     .font(Theme.display(24)).lineLimit(3)
             }

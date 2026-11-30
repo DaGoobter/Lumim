@@ -24,7 +24,7 @@ struct BooksLibraryView: View {
                         .buttonStyle(CardPressStyle())
                         .overlay(alignment: .topLeading) {
                             if book.isAudiobook {
-                                Image(systemName: "headphones").font(.caption.bold())
+                                Image(systemName: "headphones").font(.sora(.caption).bold())
                                     .padding(6).background(Theme.gradient, in: Circle()).padding(6)
                             }
                         }
@@ -82,12 +82,12 @@ struct BookDetailView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .shadow(color: (color?.background ?? .black).opacity(0.8), radius: 24, y: 12)
                     .padding(.top, 12)
-                Text(book.name ?? "").font(.title2.weight(.bold)).multilineTextAlignment(.center).padding(.horizontal)
+                Text(book.name ?? "").font(.sora(.title2).weight(.bold)).multilineTextAlignment(.center).padding(.horizontal)
                 if let artist = book.artistLine {
-                    Text(artist).font(.headline).foregroundStyle(color?.accent ?? Color.accentColor)
+                    Text(artist).font(.sora(.headline)).foregroundStyle(color?.accent ?? Color.accentColor)
                 }
                 Text([book.productionYear.map(String.init), book.runtimeText].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.sora(.caption)).foregroundStyle(.secondary)
 
                 HStack(spacing: 12) {
                     if book.isAudiobook {
@@ -116,9 +116,9 @@ struct BookDetailView: View {
                     }
                 }
                 if let p = book.progress { ProgressBar(value: p).frame(maxWidth: 220) }
-                if let error { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
+                if let error { Text(error).font(.sora(.footnote)).foregroundStyle(.red).padding(.horizontal) }
                 if let overview = book.overview {
-                    Text(overview).font(.callout).foregroundStyle(.primary.opacity(0.85)).padding(.horizontal)
+                    Text(overview).font(.sora(.callout)).foregroundStyle(.primary.opacity(0.85)).padding(.horizontal)
                 }
             }
             .frame(maxWidth: 700)
@@ -358,18 +358,18 @@ struct EPUBReader: View {
                 .disabled(index == 0)
                 .accessibilityLabel("Previous chapter")
             Spacer()
-            Button { setFont(fontScale - 0.1) } label: { Text("A").font(.footnote.bold()) }
+            Button { setFont(fontScale - 0.1) } label: { Text("A").font(.sora(.footnote).bold()) }
                 .accessibilityLabel("Smaller text")
-            Text("\(index + 1) / \(chapters.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Text("\(index + 1) / \(chapters.count)").font(.sora(.caption).monospacedDigit()).foregroundStyle(.secondary)
                 .frame(minWidth: 70)
-            Button { setFont(fontScale + 0.1) } label: { Text("A").font(.title3.bold()) }
+            Button { setFont(fontScale + 0.1) } label: { Text("A").font(.sora(.title3).bold()) }
                 .accessibilityLabel("Larger text")
             Spacer()
             Button { go(to: index + 1) } label: { Image(systemName: "chevron.right") }
                 .disabled(index >= chapters.count - 1)
                 .accessibilityLabel("Next chapter")
         }
-        .font(.title3)
+        .font(.sora(.title3))
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)
@@ -555,7 +555,7 @@ struct ComicReader: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .overlay(alignment: .bottom) {
-                    Text("\(page + 1) / \(pages.count)").font(.caption.monospacedDigit())
+                    Text("\(page + 1) / \(pages.count)").font(.sora(.caption).monospacedDigit())
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 12)
                 }
@@ -602,7 +602,7 @@ struct ZoomableImage: View {
                         withAnimation(.spring) { scale = scale > 1 ? 1 : 2; base = scale }
                     }
             } else {
-                Image(systemName: "photo").font(.largeTitle).foregroundStyle(.secondary)
+                Image(systemName: "photo").font(.sora(.largeTitle)).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

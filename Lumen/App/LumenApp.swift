@@ -56,6 +56,7 @@ struct LumenApp: App {
                 .environment(downloads)
                 .environment(AudioPlayer.shared)
                 .preferredColorScheme(.dark)   // Huefin, glowing: always dark
+            .font(.sora(.body))
                 .tint(Color.accentColor)
         }
     }
@@ -204,7 +205,7 @@ struct AccountButton: View {
     var body: some View {
         NavigationLink { SettingsView() } label: {
             Text(String(app.session?.userName.prefix(1) ?? "?").uppercased())
-                .font(.headline.weight(.heavy)).foregroundStyle(.white)
+                .font(.sora(.headline).weight(.heavy)).foregroundStyle(.white)
                 .frame(width: 34, height: 34)
                 .background(Circle().fill(Theme.gradient))
                 .outlined(17, line: 1.25)

@@ -18,6 +18,7 @@ struct HuefinTVApp: App {
                 .environment(app)
                 .environment(AudioPlayer.shared)
                 .preferredColorScheme(.dark)   // Huefin, glowing: always dark
+            .font(.sora(.body))
                 // Continue Watching on the Top Shelf opens huefin://play/<id>.
                 .onOpenURL { url in Task { await AppRouter.shared.open(url, client: app.client) } }
         }
@@ -87,8 +88,8 @@ struct TVRoot: View {
         .overlay(alignment: .top) {
             if let n = socket.notice {
                 HStack(spacing: 20) {
-                    Image(systemName: "bell.fill").font(.title2).foregroundStyle(Theme.red)
-                    VStack(alignment: .leading) { Text(n.header).font(.headline); Text(n.text) }
+                    Image(systemName: "bell.fill").font(.sora(.title2)).foregroundStyle(Theme.red)
+                    VStack(alignment: .leading) { Text(n.header).font(.sora(.headline)); Text(n.text) }
                 }
                 .padding(30).background(Theme.card, in: RoundedRectangle(cornerRadius: 26)).padding(.top, 40)
                 .task(id: n.id) { try? await Task.sleep(for: .seconds(10)); if socket.notice?.id == n.id { socket.notice = nil } }

@@ -192,13 +192,13 @@ struct NoticeBanner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "bubble.left.and.text.bubble.right.fill")
-                .font(.title3).foregroundStyle(Theme.spectrum)
+                .font(.sora(.title3)).foregroundStyle(Theme.spectrum)
             VStack(alignment: .leading, spacing: 2) {
-                Text(notice.header).font(.subheadline.weight(.bold))
-                Text(notice.text).font(.subheadline)
+                Text(notice.header).font(.sora(.subheadline).weight(.bold))
+                Text(notice.text).font(.sora(.subheadline))
             }
             Spacer(minLength: 0)
-            Button(action: onClose) { Image(systemName: "xmark").font(.caption.weight(.bold)) }
+            Button(action: onClose) { Image(systemName: "xmark").font(.sora(.caption).weight(.bold)) }
                 .foregroundStyle(.secondary)
         }
         .padding(14)
