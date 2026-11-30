@@ -33,6 +33,19 @@ final class MPVVideoView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if let s = window?.screen { metalLayer.contentsScale = s.nativeScale }
+        updateDrawable()
+    }
+
+    // A Metal layer keeps its drawing size when the view changes shape, so after turning the phone mpv kept drawing
+    // a portrait-sized picture into the landscape screen (mostly off the edge). Follow the view's size.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateDrawable()
+    }
+    private func updateDrawable() {
+        let scale = metalLayer.contentsScale
+        let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        if size.width > 1, size.height > 1, size != metalLayer.drawableSize { metalLayer.drawableSize = size }
     }
 }
 

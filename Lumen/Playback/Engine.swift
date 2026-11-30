@@ -46,6 +46,9 @@ struct Playability: Equatable {
 }
 
 enum EngineDecider {
+    /// The server's reasons that mean "the original is too big for this connection".
+    static let bitrateReasons: Set<String> = ["ContainerBitrateExceedsLimit", "VideoBitrateNotSupported", "AudioBitrateNotSupported"]
+
     /// Reasons the Huefin Engine can fix by playing the file itself. Bitrate limits need the server.
     static let engineFixable: Set<String> = [
         "ContainerNotSupported", "VideoCodecNotSupported", "AudioCodecNotSupported",
@@ -133,7 +136,8 @@ enum EngineDecider {
                                detail: "Apple's player can't handle the \(names), so Huefin plays it with its own engine instead of making the server convert it.",
                                reasons: why, nativeOK: native)
         }
-        return Playability(kind: .converted, detail: names.isEmpty ? "The server converts it for this device." : "Because of the \(names).")
+        return Playability(kind: .converted, detail: names.isEmpty ? "The server converts it for this device." : "Because of the \(names).",
+                           reasons: why)
     }
 
     /// Whether to open the Huefin Engine for this request.
@@ -145,6 +149,12 @@ enum EngineDecider {
             return mode == .prism || !["mp4", "m4v", "mov", "movpkg", ""].contains(ext)
         }
         guard let client else { return false }
+        // Too big for the connection (away from home, on mobile data, or the server's limit for people outside the
+        // home network): the server's lighter stream, whatever the player setting. Sending the untouched file there
+        // either never started or stuttered.
+        let check = await playability(for: request.item, client: client, maxBitrate: maxBitrate,
+                                      mediaSourceId: request.mediaSourceId)
+        if !Self.bitrateReasons.isDisjoint(with: check.reasons) { return false }
         if mode == .prism { return true }
         #if os(iOS)
         // iPhone/iPad: Apple's player on Automatic, so swiping home floats the video in Picture in Picture; the
