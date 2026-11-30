@@ -142,8 +142,10 @@ final class NativeCore: NSObject, EngineCore {
         if lastRefreshSeen > 0, vsyncPeriod > 0, case .playing = phase, link.timestamp - lastRefreshSeen > vsyncPeriod * 1.5 {
             statsLock.lock(); refreshMisses += 1; statsLock.unlock()
         }
+        if link.timestamp - lastRefreshSeen > vsyncPeriod * 1.5 { lastShown = nil }   // missed a refresh: can't compare
         lastRefreshSeen = link.timestamp
         lastVsync = link.timestamp
+        checkScreen()
         let p = link.targetTimestamp - link.timestamp
         if p > 0.004 && p < 0.1 { vsyncPeriod = p }
     }
@@ -199,6 +201,25 @@ final class NativeCore: NSObject, EngineCore {
     /// Screen refreshes that came late (the display link skipped one or more).
     private var refreshMisses = 0, lastRefreshSeen: CFTimeInterval = 0
     private var centrings = 0
+    /// Refreshes where the picture on screen didn't change while playing at the TV's own rate: held frames,
+    /// read straight from the display layer (what you see as a hitch).
+    private var screenRepeats = 0, screenChecks = 0
+    private var lastShown: CVPixelBuffer?
+    /// "sync" (A: the layer follows the sound's clock), "centred" (B, default), "decoded" (C: decode ahead).
+    static var presentMode: String { UserDefaults.standard.string(forKey: "huefin.presentMode") ?? "centred" }
+    private func checkScreen() {
+        guard #available(iOS 17.4, tvOS 17.4, *), case .playing = phase, !userPaused, sync.rate == 1 else { lastShown = nil; return }
+        let fd = gridDuration > 0 ? gridDuration : (frameRate > 0 ? 1 / Double(frameRate) : 0)
+        guard fd > 0, vsyncPeriod > 0, abs(fd / vsyncPeriod - 1) < 0.01 else { lastShown = nil; return }   // one frame per refresh
+        guard let pb = layer.sampleBufferRenderer.copyDisplayedPixelBuffer() else { return }
+        defer { lastShown = pb }
+        guard let prev = lastShown else { return }
+        statsLock.lock(); screenChecks += 1; statsLock.unlock()
+        if pb === prev {
+            statsLock.lock(); screenRepeats += 1; let n = screenRepeats; statsLock.unlock()
+            if n <= 30 { onNote?(String(format: "held frame on screen at %.2f s", sync.currentTime().seconds)) }
+        }
+    }
     /// A frame handed to the screen after its moment had already passed can't be shown: it's dropped.
     private func countFrame(_ sb: CMSampleBuffer) {
         let pts = CMSampleBufferGetPresentationTimeStamp(sb).seconds
@@ -231,6 +252,7 @@ final class NativeCore: NSObject, EngineCore {
         statsLock.lock()
         let clock = String(format: " · clock hiccups %d (%.0f ms lost), jumps %d · sound ran dry %d, video ran dry %d · refresh %.3f ms, missed %d · picture re-centred %d",
                            clockHiccups, clockLostMs, clockJumps, audioDry, videoDry, vsyncPeriod * 1000, refreshMisses, centrings)
+            + String(format: " · held frames on screen %d of %d refreshes · mode %@", screenRepeats, screenChecks, Self.presentMode)
         statsLock.unlock()
         return String(format: "frames handed %d, late %d (dropped) · stalls %d · video %.3f fps", s.handed, s.late, s.stalls, frameRate) + clock
             + (refreshPhase.map { String(format: " · refresh phase %.2f (0.50 ideal)", $0) } ?? "")
@@ -340,8 +362,11 @@ final class NativeCore: NSObject, EngineCore {
         #if os(tvOS)
         // Apple TV: the picture runs on its own clock that follows the sound's clock exactly, plus a small video-only
         // offset that keeps frames half-way between the TV's refreshes (see keepFramesCentred).
+        // (Test mode A: the layer follows the sound's clock directly, as before.)
         var tb: CMTimebase?
+        if Self.presentMode != "sync" {
         CMTimebaseCreateWithSourceTimebase(allocator: kCFAllocatorDefault, sourceTimebase: sync.timebase, timebaseOut: &tb)
+        }
         if let tb {
             CMTimebaseSetRate(tb, rate: 1)
             layer.controlTimebase = tb
@@ -554,7 +579,11 @@ final class NativeCore: NSObject, EngineCore {
                                     : String(format: "open %.2fs · first frame ready %.2fs", w.openSeconds, w.readySeconds)
         DispatchQueue.main.async { [weak self] in self?.startTimings = timings }
         // Huefin Sharp: SD and 720p get enlarged on the GPU for big screens.
-        let up: VideoUpscaler? = VideoUpscaler.plan(format: format, screen: screenPixels).flatMap { VideoUpscaler(format: format, plan: $0) }
+        var up: VideoUpscaler? = VideoUpscaler.plan(format: format, screen: screenPixels).flatMap { VideoUpscaler(format: format, plan: $0) }
+        #if os(tvOS)
+        // Test mode C: decode ahead (not for Dolby Vision, whose picture data must reach the screen undecoded).
+        if up == nil, Self.presentMode == "decoded", dvProfile == 0 { up = VideoUpscaler.decodeAhead(format: format) }
+        #endif
         up?.onGiveUp = { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }

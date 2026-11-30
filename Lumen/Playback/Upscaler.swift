@@ -72,7 +72,20 @@ final class VideoUpscaler {
     private(set) var scaling = true
     var label: String {
         let s = "\(Int(plan.source.width))×\(Int(plan.source.height))", o = "\(Int(plan.output.width))×\(Int(plan.output.height))"
+        if decodeOnly { return "decoded ahead by Huefin" }
         return scaling ? "Huefin Sharp \(s) → \(o)" : "Huefin Sharp off (device busy), \(s)"
+    }
+    /// Test mode C: decode ahead with Apple's hardware and hand the screen finished pictures (no enlarging).
+    private(set) var decodeOnly = false
+    static func decodeAhead(format: CMVideoFormatDescription) -> VideoUpscaler? {
+        let d = CMVideoFormatDescriptionGetDimensions(format)
+        let codec = CMFormatDescriptionGetMediaSubType(format)
+        guard codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC, d.width > 0 else { return nil }
+        let size = CGSize(width: Int(d.width), height: Int(d.height))
+        guard let v = VideoUpscaler(format: format, plan: Plan(source: size, output: size, tenBit: codec == kCMVideoCodecType_HEVC)) else { return nil }
+        v.scaling = false
+        v.decodeOnly = true
+        return v
     }
 
     private let device: MTLDevice
