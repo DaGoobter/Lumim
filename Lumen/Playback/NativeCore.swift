@@ -77,7 +77,14 @@ final class NativeCore: NSObject, EngineCore {
     /// Huefin Sharp for this video (SD / 720p on a big screen); only touched on the video feed queue.
     private var upscaler: VideoUpscaler?
     /// The latest enlarged picture handed to the screen (video feed queue only).
-    private var lastShownPTS = -Double.infinity
+    private var lastShownPTS = -Double.infinity {
+        didSet { statsLock.lock(); shownEdge = lastShownPTS; statsLock.unlock() }
+    }
+    /// The same, readable from the clock (under statsLock), and whether Huefin decodes the pictures itself.
+    private var shownEdge = -Double.infinity
+    private var decodesPictures = false
+    /// Between a seek being asked for and the reader actually flushing: what's on the queues is from before.
+    private var seekInFlight = false
 
     #if os(tvOS)
     /// The picture's clock: the sound's clock plus `videoOffset` (Apple TV).
@@ -600,11 +607,13 @@ final class NativeCore: NSObject, EngineCore {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.videoFeed.sync { self.upscaler = nil }
+                self.statsLock.lock(); self.decodesPictures = false; self.statsLock.unlock()
                 self.upscaleLabel = nil
                 self.seek(to: self.time)   // back to the normal path from the nearest keyframe
             }
         }
         videoFeed.sync { self.upscaler = up }
+        statsLock.lock(); decodesPictures = up != nil; statsLock.unlock()
         let label = up?.label
         DispatchQueue.main.async { [weak self] in self?.upscaleLabel = label }
         let durUs = ctx.pointee.duration
@@ -719,6 +728,7 @@ final class NativeCore: NSObject, EngineCore {
                 if target != s { snappedTo = target }
                 lock.unlock()
                 videoFeed.sync { layer.flush(); upscaler?.reset(); lastShownPTS = -.infinity }
+                statsLock.lock(); seekInFlight = false; statsLock.unlock()
                 audioFeed.sync { audioRenderer.flush() }
                 seekTarget = target
                 lock.lock(); frameBase = nil; lock.unlock()
@@ -836,6 +846,20 @@ final class NativeCore: NSObject, EngineCore {
         lock.lock(); defer { lock.unlock() }
         let edge = audioStreamIndex >= 0 ? lastQueuedAudio : lastQueuedVideo
         return edge - (now.isFinite ? now : 0)
+    }
+    /// How far the picture is ready ahead of the clock. When Huefin decodes the pictures itself, that's the finished
+    /// pictures already handed to the screen (they trail the compressed data by the decoder's reordering); otherwise
+    /// the compressed video queued. The sound usually arrives a little ahead of the picture in a file, so going by
+    /// the sound alone started the clock before the pictures were there: they came late and were shown in a quick
+    /// burst to catch up (the picture "playing fast" for a moment after starting or jumping).
+    private func pictureAhead() -> Double {
+        let now = sync.currentTime().seconds
+        guard now.isFinite else { return 0 }
+        statsLock.lock(); let decoded = decodesPictures, shown = shownEdge, stale = seekInFlight; statsLock.unlock()
+        if stale { return -1 }
+        if decoded { return shown.isFinite ? shown - now : -1 }
+        lock.lock(); defer { lock.unlock() }
+        return lastQueuedVideo - now
     }
     private func queuedVideoBytes() -> Int { lock.lock(); defer { lock.unlock() }; return videoBytes }
 
@@ -1489,7 +1513,9 @@ final class NativeCore: NSObject, EngineCore {
             // Never wait more than 1.5 s extra for it.
             let soundReady = audioStreamIndex < 0 || audioRenderer.hasSufficientMediaDataForReliablePlaybackStart
                 || waited > 1.5 + (fastLink ? 0.5 : 1.5)
-            if (fastLink || ahead >= 1.5 || atEnd) && soundReady {
+            let pictureReady = atEnd || waited > 5 || pictureAhead() >= 0.3
+            if (fastLink || ahead >= 1.5 || atEnd) && soundReady && pictureReady {
+                if waited > 0.6 { onNote?(String(format: "started after %.2f s (sound %.2f s ahead, picture %.2f s ahead)", waited, ahead, pictureAhead())) }
                 phase = .playing
                 if userPaused { sync.setRate(0, time: CMTime(seconds: at, preferredTimescale: 90_000)) }
                 else { startClock(at: at) }
@@ -1504,9 +1530,12 @@ final class NativeCore: NSObject, EngineCore {
             #if os(tvOS)
             keepFramesCentred()
             #endif
-            if !atEnd && ahead < 0.25 && !userPaused {
+            // Only when Huefin decodes the pictures itself (that's where a late picture becomes a burst).
+            statsLock.lock(); let decoded = decodesPictures; statsLock.unlock()
+            let pic = decoded ? pictureAhead() : 1
+            if !atEnd && (ahead < 0.25 || pic < 0.04) && !userPaused {
                 statsLock.lock(); stallCount += 1; statsLock.unlock()
-                onNote?(String(format: "stalled at %.1f s (%.2f s buffered)", time, ahead))
+                onNote?(String(format: "stalled at %.1f s (%.2f s buffered, picture %.2f s ahead)", time, ahead, pic))
                 phase = .buffering
                 startWall = CACurrentMediaTime()
                 sync.rate = 0
@@ -1519,7 +1548,8 @@ final class NativeCore: NSObject, EngineCore {
             // Resume after a stall once there's a safe cushion: 1 s when data is pouring in again, 2.5 s otherwise.
             let waited = max(0.05, CACurrentMediaTime() - startWall)
             let soundReady = audioStreamIndex < 0 || audioRenderer.hasSufficientMediaDataForReliablePlaybackStart || waited > 3
-            if (ahead >= 2.5 || atEnd || (ahead >= 1 && ahead / waited >= 2.5)) && soundReady {
+            let pictureReady = atEnd || waited > 5 || pictureAhead() >= 0.3
+            if (ahead >= 2.5 || atEnd || (ahead >= 1 && ahead / waited >= 2.5)) && soundReady && pictureReady {
                 phase = .playing
                 if !userPaused { startClock(at: sync.currentTime().seconds) }
             }
@@ -1549,6 +1579,7 @@ final class NativeCore: NSObject, EngineCore {
         // Long jumps (scrubbing) snap to the nearest keyframe for speed; short skips land exactly.
         let snap = abs(s - time) > 30
         lock.lock(); pendingSeek = (s, snap); snappedTo = nil; eof = false; lock.unlock()
+        statsLock.lock(); seekInFlight = true; statsLock.unlock()
         startWall = CACurrentMediaTime()
         sync.setRate(0, time: CMTime(seconds: s, preferredTimescale: 90_000))
         phase = .starting(s)
