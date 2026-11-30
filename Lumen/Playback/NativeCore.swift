@@ -1467,7 +1467,12 @@ final class NativeCore: NSObject, EngineCore {
             // than it plays (home network, good connection); otherwise build up 1.5 seconds first.
             let waited = max(0.05, CACurrentMediaTime() - startWall)
             let fastLink = ahead >= 0.5 && ahead / waited >= 2.5
-            if fastLink || ahead >= 1.5 || atEnd {
+            // Wait until Apple's sound renderer has enough to start cleanly; otherwise the clock sits still for a
+            // quarter of a second after starting and the picture freezes (seen at every start, seek and resume).
+            // Never wait more than 1.5 s extra for it.
+            let soundReady = audioStreamIndex < 0 || audioRenderer.hasSufficientMediaDataForReliablePlaybackStart
+                || waited > 1.5 + (fastLink ? 0.5 : 1.5)
+            if (fastLink || ahead >= 1.5 || atEnd) && soundReady {
                 phase = .playing
                 if userPaused { sync.setRate(0, time: CMTime(seconds: at, preferredTimescale: 90_000)) }
                 else { startClock(at: at) }
@@ -1496,7 +1501,8 @@ final class NativeCore: NSObject, EngineCore {
         case .buffering:
             // Resume after a stall once there's a safe cushion: 1 s when data is pouring in again, 2.5 s otherwise.
             let waited = max(0.05, CACurrentMediaTime() - startWall)
-            if ahead >= 2.5 || atEnd || (ahead >= 1 && ahead / waited >= 2.5) {
+            let soundReady = audioStreamIndex < 0 || audioRenderer.hasSufficientMediaDataForReliablePlaybackStart || waited > 3
+            if (ahead >= 2.5 || atEnd || (ahead >= 1 && ahead / waited >= 2.5)) && soundReady {
                 phase = .playing
                 if !userPaused { startClock(at: sync.currentTime().seconds) }
             }
