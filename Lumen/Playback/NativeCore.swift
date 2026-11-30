@@ -1895,8 +1895,7 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
     // the background: the little window went black after swiping home. While floating, Apple's decoder (which is
     // allowed to keep going for Picture in Picture) shows the video instead; Sharp comes back afterwards.
     nonisolated(unsafe) static var pipOwnerKey: UInt8 = 0
-    /// Ten seconds after going to the background while a video plays: note the picture side and send a report once,
-    /// whether or not Picture in Picture told us it started.
+    /// Notes on going to the background and coming back (what the picture side is doing), for reports.
     func watchBackground() {
         bgTokens.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
@@ -1904,7 +1903,6 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
             DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
                 guard let self, UIApplication.shared.applicationState == .background, self.currentURL != nil else { return }
                 self.onNote?("10 s in the background · PiP active \(self.pipActive) · " + self.pipState())
-                if !self.pipReportSent { self.pipReportSent = true; self.onReportWanted?() }
             }
         })
         bgTokens.append(NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -1918,13 +1916,11 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
     func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) {
         DispatchQueue.main.async {
             self.onNote?("Picture in Picture floating · \(self.pipState())")
-            // What the picture side looks like a little later (by then you've usually gone home), sent as a report
-            // automatically the first time, so a black little window can be looked into without you doing anything.
+            // What the picture side looks like a little later (by then you've usually gone home), for reports.
             for delay in [3.0, 10.0] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                     guard let self, self.pipActive else { return }
                     self.onNote?(String(format: "Picture in Picture after %.0f s · ", delay) + self.pipState())
-                    if delay == 10, !self.pipReportSent { self.pipReportSent = true; self.onReportWanted?() }
                 }
             }
         }

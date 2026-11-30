@@ -64,7 +64,9 @@ enum DeviceCapabilities {
         if hevc { hlsVideo.append("hevc") }
 
         let directAudio = "aac,ac3,eac3,alac,flac,mp3"
-        let hlsAudio = "eac3,ac3,aac,mp3"
+        // No mp3 here: Apple's player can't open MP3 sound inside the fMP4 segments the server makes ("Cannot Open"),
+        // so the server converts it instead of copying it.
+        let hlsAudio = "eac3,ac3,aac"
         let ranges = supportedRangeTypes.joined(separator: "|")
 
         typealias J = [String: Any]
