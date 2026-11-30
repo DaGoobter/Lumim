@@ -197,7 +197,7 @@ struct TVSettingsView: View {
     @AppStorage(EnginePrefs.nativeKey) private var nativeEngine = true
     @AppStorage(UpscalePrefs.key) private var upscale = true
     @AppStorage(PlaybackPrefs.keys.engine) private var engine = PlaybackEngine.auto.rawValue
-    @AppStorage("huefin.presentMode") private var presentMode = "centred"
+    @AppStorage("huefin.presentMode") private var presentMode = "decoded"
 
     var body: some View {
         @Bindable var app = app
@@ -290,7 +290,7 @@ struct TVSettingsView: View {
                     Picker("Engine picture timing (test)", selection: $presentMode) {
                         Text("A · follows the sound's clock").tag("sync")
                         Text("B · own clock, kept centred").tag("centred")
-                        Text("C · decoded ahead by Huefin").tag("decoded")
+                        Text("C · decoded ahead by Huefin (recommended)").tag("decoded")
                     }
                 }
                 Toggle("Native Dolby Vision engine (beta)", isOn: $nativeEngine)

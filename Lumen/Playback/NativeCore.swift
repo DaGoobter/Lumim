@@ -206,7 +206,7 @@ final class NativeCore: NSObject, EngineCore {
     private var screenRepeats = 0, screenChecks = 0
     private var lastShown: CVPixelBuffer?
     /// "sync" (A: the layer follows the sound's clock), "centred" (B, default), "decoded" (C: decode ahead).
-    static var presentMode: String { UserDefaults.standard.string(forKey: "huefin.presentMode") ?? "centred" }
+    static var presentMode: String { UserDefaults.standard.string(forKey: "huefin.presentMode") ?? "decoded" }
     private func checkScreen() {
         guard #available(iOS 17.4, tvOS 17.4, *), case .playing = phase, !userPaused, sync.rate == 1 else { lastShown = nil; return }
         let fd = gridDuration > 0 ? gridDuration : (frameRate > 0 ? 1 / Double(frameRate) : 0)
@@ -1342,7 +1342,8 @@ final class NativeCore: NSObject, EngineCore {
                 if let up = self.upscaler {
                     // Measured from the finished pictures already handed to the screen (they trail the compressed
                     // queue by the decoder's reordering, about a quarter second): keep a real cushion of them.
-                    let limit = up.plan.output.height > 1500 ? 0.7 : 1.0
+                    // Decoded 4K frames are ~25 MB each: a shorter run of them (about 11 frames) keeps memory in check.
+                    let limit = up.plan.output.height > 1500 ? (up.decodeOnly ? 0.45 : 0.7) : 1.0
                     let ahead = self.lastShownPTS - self.sync.currentTime().seconds
                     if ahead.isFinite && ahead > limit {
                         self.layer.stopRequestingMediaData()
