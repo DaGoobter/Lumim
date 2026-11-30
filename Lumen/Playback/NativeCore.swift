@@ -89,6 +89,7 @@ final class NativeCore: NSObject, EngineCore {
     /// iPhone/iPad: the video is floating in Picture in Picture (main thread).
     var pipActive = false
     var pipReportSent = false
+    var bgTokens: [NSObjectProtocol] = []
     /// Asks the player to send a playback report now (main thread).
     var onReportWanted: (() -> Void)?
     /// Between a seek being asked for and the reader actually flushing: what's on the queues is from before.
@@ -579,6 +580,9 @@ final class NativeCore: NSObject, EngineCore {
         rateLink?.invalidate(); rateLink = nil
         #endif
         NotificationCenter.default.removeObserver(self)
+        #if os(iOS)
+        bgTokens.forEach { NotificationCenter.default.removeObserver($0) }; bgTokens = []
+        #endif
         teardown()
         sync.setRate(0, time: .zero)
         phase = .idle
@@ -1879,6 +1883,23 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
     // the background: the little window went black after swiping home. While floating, Apple's decoder (which is
     // allowed to keep going for Picture in Picture) shows the video instead; Sharp comes back afterwards.
     nonisolated(unsafe) static var pipOwnerKey: UInt8 = 0
+    /// Ten seconds after going to the background while a video plays: note the picture side and send a report once,
+    /// whether or not Picture in Picture told us it started.
+    func watchBackground() {
+        bgTokens.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.onNote?("app went to the background · PiP active \(self.pipActive) · " + self.pipState())
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+                guard let self, UIApplication.shared.applicationState == .background, self.currentURL != nil else { return }
+                self.onNote?("10 s in the background · PiP active \(self.pipActive) · " + self.pipState())
+                if !self.pipReportSent { self.pipReportSent = true; self.onReportWanted?() }
+            }
+        })
+        bgTokens.append(NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.onNote?("back in the app · " + self.pipState())
+        })
+    }
     func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
         DispatchQueue.main.async { self.pipActive = true; self.onNote?("Picture in Picture starting"); self.parkSharp() }
     }

@@ -87,6 +87,7 @@ final class EnginePlayerModel {
         (player as? NativeCore)?.onNote = { [weak self] note in self?.diary.note(note) }
         #if os(iOS)
         (player as? NativeCore)?.onReportWanted = { [weak self] in self?.diary.sendNow(client: self?.client, extra: "automatic report: Picture in Picture check") }
+        (player as? NativeCore)?.watchBackground()
         #endif
         #endif
         player.onEnd = { [weak self] reason in
@@ -771,6 +772,11 @@ struct EnginePlayerScreen: View {
                         .accessibilityLabel("AirPlay")
                     Menu {
                         if !m.pictureInfo.isEmpty { Section("Picture") { Text(m.pictureInfo) } }
+                        Section {
+                            Button { m.sendReport() } label: {
+                                Label(m.reportSent ? "Report sent" : "Send a playback report", systemImage: m.reportSent ? "checkmark" : "paperplane")
+                            }
+                        } footer: { Text("Something looks wrong? Sends what happened to your server for fixing.") }
                         Section("Volume boost") {
                             ForEach([Int32(100), 125, 150, 200], id: \.self) { v in
                                 Button { m.setVolume(v) } label: { check(v == 100 ? "Normal" : "\(v)%", v == m.volume) }
