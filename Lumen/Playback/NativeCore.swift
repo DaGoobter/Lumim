@@ -601,6 +601,8 @@ final class NativeCore: NSObject, EngineCore {
         // Opened ahead of time (Instant Play) when possible; otherwise open it now.
         let warmed = Self.takeWarm(url: url, start: start)
         guard let w = warmed ?? Self.openFile(url: url, start: start), w.decodesOK else {
+            Self.warmLock.lock(); let why = Self.lastOpenFailure ?? "unknown"; Self.warmLock.unlock()
+            trace("native core couldn't start: \(why)")
             fail("", fallback: true, at: start); return
         }
         defer { w.close() }
@@ -966,8 +968,14 @@ final class NativeCore: NSObject, EngineCore {
         fmt?.pointee.max_analyze_duration = 1_500_000
         let openResult = avformat_open_input(&fmt, path, nil, &opts)
         av_dict_free(&opts)
-        guard openResult >= 0, let ctx = fmt else { return nil }
-        guard avformat_find_stream_info(ctx, nil) >= 0 else { var c: UnsafeMutablePointer<AVFormatContext>? = ctx; avformat_close_input(&c); return nil }
+        guard openResult >= 0, let ctx = fmt else {
+            noteOpenFailure(String(format: "couldn't open the stream after %.1f s: ", CACurrentMediaTime() - t0) + Self.errorText(openResult)); return nil
+        }
+        let infoResult = avformat_find_stream_info(ctx, nil)
+        guard infoResult >= 0 else {
+            noteOpenFailure("couldn't read the file's tracks: " + Self.errorText(infoResult))
+            var c: UnsafeMutablePointer<AVFormatContext>? = ctx; avformat_close_input(&c); return nil
+        }
         let tOpen = CACurrentMediaTime()
         let videoIndex = av_find_best_stream(ctx, AVMEDIA_TYPE_VIDEO, -1, -1, nil, 0)
         // Resuming: go straight to the spot once and test-decode the keyframe there, instead of peeking at the
@@ -977,13 +985,24 @@ final class NativeCore: NSObject, EngineCore {
         let stash = PacketStash()
         guard videoIndex >= 0, let vStream = ctx.pointee.streams[Int(videoIndex)],
               let prepared = prepareVideo(ctx, vStream, videoIndex, stash: stash) else {
+            noteOpenFailure(videoIndex < 0 ? "no video track" : "couldn't find the first picture")
             stash.clear(); var c: UnsafeMutablePointer<AVFormatContext>? = ctx; avformat_close_input(&c); return nil
         }
         // Pre-flight: Apple's decoder must turn the first keyframe into a picture before we commit to it. Anything
         // it can't show (odd tags, missing setup data, unusual profiles) goes to mpv instead of a black screen.
         let ok = videoFormat(vStream, config: prepared.config).map { decodesFirstFrame($0.format, keyframe: prepared.keyframe) } ?? false
+        if !ok { noteOpenFailure("Apple's decoder couldn't show the first picture") }
         return WarmOpen(url: url, start: start, ctx: ctx, videoIndex: videoIndex, config: prepared.config, stash: stash,
                         decodesOK: ok, openSeconds: tOpen - t0, readySeconds: CACurrentMediaTime() - t0)
+    }
+
+    /// Why the last open didn't work (for the problem report when playback moves to mpv).
+    nonisolated(unsafe) static var lastOpenFailure: String?
+    private static func noteOpenFailure(_ why: String) { warmLock.lock(); lastOpenFailure = why; warmLock.unlock() }
+    static func errorText(_ code: Int32) -> String {
+        var buf = [CChar](repeating: 0, count: 256)
+        av_strerror(code, &buf, 256)
+        return String(cString: buf) + " (\(code))"
     }
 
     private static let warmLock = NSLock()

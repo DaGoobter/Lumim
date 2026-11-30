@@ -7,7 +7,7 @@ plugins {
     id("org.jetbrains.compose") version "1.7.3"
 }
 
-val appVersion = "0.3." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+val appVersion = "0.4." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
 
 dependencies {
     implementation(compose.desktop.currentOs)
