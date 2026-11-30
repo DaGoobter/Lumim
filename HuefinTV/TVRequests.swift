@@ -153,6 +153,7 @@ struct TVSeerrConnect: View {
             .buttonStyle(TVHueButtonStyle(filled: true, hue: Theme.violet))
             .disabled(busy || address.isEmpty || password.isEmpty)
             if let error { Text(error).foregroundStyle(Theme.red) }
+            if let note = Seerr.shared.shareStatus { Text(note).font(.sora(.caption)).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: 1100).padding(80)
         .task {

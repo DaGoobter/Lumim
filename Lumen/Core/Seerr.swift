@@ -43,6 +43,8 @@ final class Seerr {
     private(set) var signedIn = false
     private(set) var canManage = false
     private(set) var userName: String?
+    /// How sharing the requests sign-in with your other devices went (shown under the sign-in form).
+    private(set) var shareStatus: String?
 
     @ObservationIgnored private var accountKey: String?
     /// Each Huefin profile keeps its own Seerr sign-in (cookies aren't shared between profiles).
@@ -107,11 +109,16 @@ final class Seerr {
     /// The requests address and sign-in, kept with your own Jellyfin account (only you and the server's admins can
     /// read it), so connecting once on any device connects all of them.
     private func loadShared() async -> (address: URL, cookie: String?)? {
-        guard let jf = jellyfin, let uid = jf.userId,
-              let data = try? await jf.send("DisplayPreferences/\(Self.prefsId)", query: ["userId": uid, "client": "huefin"], method: "GET"),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let jf = jellyfin, let uid = jf.userId else { shareStatus = "Not signed in to Jellyfin here yet."; return nil }
+        let data: Data
+        do { data = try await jf.send("DisplayPreferences/\(Self.prefsId)", query: ["userId": uid, "client": "huefin"], method: "GET") }
+        catch { shareStatus = "Couldn't check your other devices (\(error.localizedDescription))."; return nil }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let prefs = obj["CustomPrefs"] as? [String: Any],
-              let raw = prefs["seerrAddress"] as? String, !raw.isEmpty, let url = URL(string: raw) else { return nil }
+              let raw = prefs["seerrAddress"] as? String, !raw.isEmpty, let url = URL(string: raw) else {
+            shareStatus = "None of your other devices has connected to requests yet."
+            return nil
+        }
         let c = (prefs["seerrSession"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return (url, c)
     }
@@ -130,7 +137,12 @@ final class Seerr {
         for (k, v) in ["SortBy": "SortName", "SortOrder": "Ascending", "ScrollDirection": "Horizontal"] as [String: Any] where obj[k] == nil { obj[k] = v }
         for (k, v) in ["RememberIndexing": false, "RememberSorting": false, "ShowBackdrop": true, "ShowSidebar": false] as [String: Any] where obj[k] == nil { obj[k] = v }
         for k in ["PrimaryImageHeight", "PrimaryImageWidth"] where obj[k] == nil { obj[k] = 0 }
-        _ = try? await jf.send("DisplayPreferences/\(Self.prefsId)", query: ["userId": uid, "client": "huefin"], method: "POST", body: obj)
+        do {
+            _ = try await jf.send("DisplayPreferences/\(Self.prefsId)", query: ["userId": uid, "client": "huefin"], method: "POST", body: obj)
+            shareStatus = signedIn ? "Shared with your other devices." : nil
+        } catch {
+            shareStatus = "Couldn't share with your other devices (\(error.localizedDescription))."
+        }
     }
 
     /// Seerr usually lives at requests.<your Jellyfin domain>. Confirm it's a Seerr that uses Jellyfin.
