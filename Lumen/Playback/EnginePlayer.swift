@@ -528,20 +528,32 @@ struct EngineVideoSurface: UIViewRepresentable {
     let video: UIView
     /// Bumps when the engine swaps cores, so the new picture replaces the old.
     let generation: Int
-    func makeUIView(context: Context) -> UIView {
-        let outer = UIView()
+    /// Sizes the picture to itself on every layout. Relying on autoresizing left the picture at its portrait size
+    /// (tucked into a corner) after turning the phone sideways.
+    final class Host: UIView {
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            for v in subviews where v.frame != bounds { v.frame = bounds }
+            CATransaction.commit()
+        }
+    }
+    func makeUIView(context: Context) -> Host {
+        let outer = Host()
         outer.backgroundColor = .black
         outer.isUserInteractionEnabled = false
         attach(video, to: outer)
         return outer
     }
-    func updateUIView(_ uiView: UIView, context: Context) {
+    func updateUIView(_ uiView: Host, context: Context) {
         if video.superview !== uiView { uiView.subviews.forEach { $0.removeFromSuperview() }; attach(video, to: uiView) }
+        uiView.setNeedsLayout()
     }
     private func attach(_ v: UIView, to outer: UIView) {
         v.frame = outer.bounds
         v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         outer.addSubview(v)
+        outer.setNeedsLayout()
     }
 }
 
