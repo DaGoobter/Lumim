@@ -82,9 +82,12 @@ final class VideoUpscaler {
     static func decodeAhead(format: CMVideoFormatDescription) -> VideoUpscaler? {
         let d = CMVideoFormatDescriptionGetDimensions(format)
         let codec = CMFormatDescriptionGetMediaSubType(format)
-        guard codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC, d.width > 0 else { return nil }
+        // Dolby Vision video is labelled as its own format ('dvh1' / 'dvhe'), HEVC underneath.
+        let dv = codec == kCMVideoCodecType_DolbyVisionHEVC || codec == 0x64766865 /* 'dvhe' */
+        guard codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC || dv, d.width > 0 else { return nil }
         let size = CGSize(width: Int(d.width), height: Int(d.height))
-        guard let v = VideoUpscaler(format: format, plan: Plan(source: size, output: size, tenBit: codec == kCMVideoCodecType_HEVC)) else { return nil }
+        guard let v = VideoUpscaler(format: format, plan: Plan(source: size, output: size,
+                                                               tenBit: codec == kCMVideoCodecType_HEVC || dv)) else { return nil }
         v.scaling = false
         v.decodeOnly = true
         return v
