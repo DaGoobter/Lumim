@@ -80,7 +80,7 @@ private fun OverlayWindow(owner: java.awt.Window, content: @Composable () -> Uni
         d.isResizable = false
         d.title = "Huefin"
         d.setContent {
-            HuefinTheme(dark = true) { CompositionLocalProvider(LocalWidthClass provides WidthClass.Expanded) {
+            HuefinTheme(dark = true, seeThrough = true) { CompositionLocalProvider(LocalWidthClass provides WidthClass.Expanded) {
                 // The player's keyboard shortcuts work while this window has focus, same as in the main window.
                 val focus = remember { androidx.compose.ui.focus.FocusRequester() }
                 Box(Modifier.fillMaxSize().focusRequester(focus).focusable()

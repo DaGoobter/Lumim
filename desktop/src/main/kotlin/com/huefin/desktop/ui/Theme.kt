@@ -90,9 +90,12 @@ fun SectionHue(color: Color, content: @Composable () -> Unit) {
     }
 }
 
-/** [dark] keeps a screen dark whatever the look (the video player). */
+/**
+ * [dark] keeps a screen dark whatever the look (the video player). [seeThrough]: no background at all (the player's
+ * controls float over the video in their own window; a background there hid the picture completely).
+ */
 @Composable
-fun HuefinTheme(dark: Boolean = false, content: @Composable () -> Unit) {
+fun HuefinTheme(dark: Boolean = false, seeThrough: Boolean = false, content: @Composable () -> Unit) {
     val scheme = if (Hue.light && !dark) lightColorScheme(
         primary = Hue.coral, onPrimary = Hue.ink, secondary = Hue.coral,
         background = Hue.night, surface = Hue.night, surfaceVariant = Hue.card, surfaceContainer = Hue.card,
@@ -105,7 +108,7 @@ fun HuefinTheme(dark: Boolean = false, content: @Composable () -> Unit) {
         outline = Hue.hairline,
     )
     MaterialTheme(colorScheme = scheme, typography = windowsTypography()) {
-        Surface(color = if (dark) HueNight.night else Hue.night, contentColor = if (dark) HueNight.text else Hue.text) { content() }
+        Surface(color = if (seeThrough) Color.Transparent else if (dark) HueNight.night else Hue.night, contentColor = if (dark) HueNight.text else Hue.text) { content() }
     }
 }
 
