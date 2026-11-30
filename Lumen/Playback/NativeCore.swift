@@ -86,6 +86,8 @@ final class NativeCore: NSObject, EngineCore {
     /// iPhone/iPad: builds Huefin Sharp again after Picture in Picture (main thread).
     var rebuildSharp: (() -> VideoUpscaler?)?
     var sharpParked = false
+    /// iPhone/iPad: the video is floating in Picture in Picture (main thread).
+    var pipActive = false
     /// Between a seek being asked for and the reader actually flushing: what's on the queues is from before.
     private var seekInFlight = false
 
@@ -423,6 +425,17 @@ final class NativeCore: NSObject, EngineCore {
         switch phase { case .idle, .ended: return; default: break }
         let now = CACurrentMediaTime()
         if let last = videoRestarts.last, now - last < 3 { return }
+        #if os(iOS)
+        // Going to the background (or floating in Picture in Picture) interrupts Apple's decoder; that's not the
+        // file's fault. Counting it handed playback to mpv, which can't float: the little window went black.
+        if pipActive || UIApplication.shared.applicationState != .active {
+            videoRestarts.append(now)
+            videoRestarts = videoRestarts.filter { now - $0 < 3 }
+            onNote?("picture restarted (\(pipActive ? "floating" : "in the background")): \(why)")
+            seek(to: time)
+            return
+        }
+        #endif
         videoRestarts = videoRestarts.filter { now - $0 < 60 } + [now]
         onNote?("video restarted: \(why)")
         if videoRestarts.count >= 3 {
@@ -1498,7 +1511,13 @@ final class NativeCore: NSObject, EngineCore {
         // Apple's decoder refused the video (e.g. a Dolby Vision file this device can't decode): mpv takes over.
         if layer.status == .failed {
             let code = (layer.error as NSError?)?.code ?? 0
-            if code == -11847 { return }   // interrupted by the app going to the background; handled on return
+            if code == -11847 {   // interrupted by the app going to the background; handled on return…
+                #if os(iOS)
+                // …unless the video is floating: then it has to come back now, or the little window stays black.
+                if pipActive { restartVideo("interrupted while floating") }
+                #endif
+                return
+            }
             let t = time
             clock?.invalidate(); clock = nil
             onEnd?(.fallback(t))
@@ -1847,20 +1866,27 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
         let c = AVPictureInPictureController(contentSource: source)
         c.canStartPictureInPictureAutomaticallyFromInline = true
         c.delegate = self
+        // The controller calls back into this core; keep the core alive for as long as the controller exists (a
+        // controller kept around after a switch of core called into a freed one and crashed the app).
+        objc_setAssociatedObject(c, &NativeCore.pipOwnerKey, self, .OBJC_ASSOCIATION_RETAIN)
         return c
     }
 
     // Huefin Sharp enlarges pictures on the GPU with its own decoder, and iOS stops both the moment the app goes to
     // the background: the little window went black after swiping home. While floating, Apple's decoder (which is
     // allowed to keep going for Picture in Picture) shows the video instead; Sharp comes back afterwards.
+    nonisolated(unsafe) static var pipOwnerKey: UInt8 = 0
     func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
-        DispatchQueue.main.async { self.parkSharp() }
+        DispatchQueue.main.async { self.pipActive = true; self.onNote?("Picture in Picture starting"); self.parkSharp() }
+    }
+    func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) {
+        DispatchQueue.main.async { self.onNote?("Picture in Picture floating") }
     }
     func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
-        DispatchQueue.main.async { self.unparkSharp() }
+        DispatchQueue.main.async { self.pipActive = false; self.onNote?("Picture in Picture ended"); self.unparkSharp() }
     }
     func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
-        DispatchQueue.main.async { self.unparkSharp() }
+        DispatchQueue.main.async { self.pipActive = false; self.onNote?("Picture in Picture couldn't start: \(error.localizedDescription)"); self.unparkSharp() }
     }
     private func parkSharp() {
         guard rebuildSharp != nil, !sharpParked else { return }
