@@ -942,11 +942,15 @@ struct EnginePlayerScreen: View {
     /// video behind it, muted. Once it's playing at the same moment, the sound switches over and the picture
     /// shrinks into the corner, with no black screen or reload in between.
     private func setUpNativePiP(_ m: EnginePlayerModel) {
-        PiPGraveyard.retire(nativePiP, keeping: [m.player as AnyObject])
-        nativePiP = nil
         #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
-        if let native = m.player as? NativeCore { nativePiP = native.makePiPController() }
+        let next = (m.player as? NativeCore)?.makePiPController()
+        #else
+        let next: AVPictureInPictureController? = nil
         #endif
+        // Same core, same controller: nothing to swap (retiring it while it floats is what broke leaving the app).
+        if next === nativePiP { return }
+        PiPGraveyard.retire(nativePiP, keeping: [m.player as AnyObject])
+        nativePiP = next
     }
 
     private func popOut(_ m: EnginePlayerModel) {

@@ -89,7 +89,7 @@ final class NativeCore: NSObject, EngineCore {
     /// iPhone/iPad: the video is floating in Picture in Picture (main thread).
     var pipActive = false
     var pipReportSent = false
-    weak var pipController: AVPictureInPictureController?
+    var pipController: AVPictureInPictureController?
     var bgTokens: [NSObjectProtocol] = []
     /// Asks the player to send a playback report now (main thread).
     var onReportWanted: (() -> Void)?
@@ -583,6 +583,7 @@ final class NativeCore: NSObject, EngineCore {
         NotificationCenter.default.removeObserver(self)
         #if os(iOS)
         bgTokens.forEach { NotificationCenter.default.removeObserver($0) }; bgTokens = []
+        pipController = nil   // (the controller keeps this core alive while iOS may still talk to it)
         #endif
         teardown()
         sync.setRate(0, time: .zero)
@@ -1876,6 +1877,9 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
     /// Picture in Picture straight from the engine's own layer (no hand-off to another player).
     func makePiPController() -> AVPictureInPictureController? {
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return nil }
+        // One controller per picture: a second one on the same layer fought the first when leaving the app (iOS
+        // floated the old one, black, and closed the real one).
+        if let pipController { return pipController }
         let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: layer, playbackDelegate: self)
         let c = AVPictureInPictureController(contentSource: source)
         c.canStartPictureInPictureAutomaticallyFromInline = true
