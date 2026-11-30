@@ -532,13 +532,18 @@ struct EngineVideoSurface: UIViewRepresentable {
     let video: UIView
     /// Bumps when the engine swaps cores, so the new picture replaces the old.
     let generation: Int
-    /// Sizes the picture to itself on every layout. Relying on autoresizing left the picture at its portrait size
-    /// (tucked into a corner) after turning the phone sideways.
+    /// Pins the picture to its own edges with constraints, and sets the frame on every layout as well. Relying on
+    /// autoresizing alone left the picture at its portrait size (tucked into a corner) after turning the phone.
     final class Host: UIView {
         override func layoutSubviews() {
             super.layoutSubviews()
             CATransaction.begin(); CATransaction.setDisableActions(true)
-            for v in subviews where v.frame != bounds { v.frame = bounds }
+            for v in subviews {
+                // Picture in Picture can leave a transform on the layer when it hands the video back.
+                if !CATransform3DIsIdentity(v.layer.transform) { v.layer.transform = CATransform3DIdentity }
+                if v.frame != bounds { v.frame = bounds }
+                if v.layer.bounds.size != bounds.size { v.layer.bounds = CGRect(origin: .zero, size: bounds.size); v.layer.position = CGPoint(x: bounds.midX, y: bounds.midY) }
+            }
             CATransaction.commit()
         }
     }
@@ -554,9 +559,13 @@ struct EngineVideoSurface: UIViewRepresentable {
         uiView.setNeedsLayout()
     }
     private func attach(_ v: UIView, to outer: UIView) {
-        v.frame = outer.bounds
-        v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        v.removeFromSuperview()
+        v.translatesAutoresizingMaskIntoConstraints = false
         outer.addSubview(v)
+        NSLayoutConstraint.activate([
+            v.leadingAnchor.constraint(equalTo: outer.leadingAnchor), v.trailingAnchor.constraint(equalTo: outer.trailingAnchor),
+            v.topAnchor.constraint(equalTo: outer.topAnchor), v.bottomAnchor.constraint(equalTo: outer.bottomAnchor),
+        ])
         outer.setNeedsLayout()
     }
 }
