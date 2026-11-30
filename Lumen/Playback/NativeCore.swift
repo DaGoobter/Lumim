@@ -584,6 +584,10 @@ final class NativeCore: NSObject, EngineCore {
         // Test mode C: decode ahead (not for Dolby Vision, whose picture data must reach the screen undecoded).
         let dvDecoded = UserDefaults.standard.bool(forKey: "huefin.dvDecoded")   // experiment: Dolby Vision through C too
         if up == nil, Self.presentMode == "decoded", dvProfile == 0 || dvDecoded { up = VideoUpscaler.decodeAhead(format: format) }
+        if dvProfile > 0 && Self.presentMode == "decoded" {
+            let state = !dvDecoded ? "switch off" : (up?.decodeOnly == true ? "running" : "couldn't start the decoder for this Dolby Vision video")
+            DispatchQueue.main.async { [weak self] in self?.onNote?("Dolby Vision decode-ahead experiment: \(state)") }
+        }
         if let up, up.decodeOnly, dvProfile > 0 {
             let u = up
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
@@ -1273,9 +1277,13 @@ final class NativeCore: NSObject, EngineCore {
     private func videoSample(_ p: UnsafeMutablePointer<AVPacket>, tb: AVRational, format: CMVideoFormatDescription, hideBefore: Double) -> CMSampleBuffer? {
         let size = Int(p.pointee.size)
         guard size > 0, let data = p.pointee.data, let block = Self.block(data, size) else { return nil }
+        // No decode timestamp: frames are handed over in decode order already, which is all Apple's decoder needs.
+        // MKV doesn't store decode times (they're estimated), and an estimate that's slightly off can make the
+        // display layer show two neighbouring frames in the wrong order now and then: jittery motion with every
+        // frame on time and none held.
         var timing = CMSampleTimingInfo(duration: p.pointee.duration > 0 ? Self.cmTime(p.pointee.duration, tb) : .invalid,
                                         presentationTimeStamp: Self.cmTime(p.pointee.pts, tb),
-                                        decodeTimeStamp: Self.cmTime(p.pointee.dts, tb))
+                                        decodeTimeStamp: .invalid)
         // Coarse (millisecond) time bases only: those are the ones that wobble.
         if gridDuration > 0, tb.num == 1, tb.den <= 1000, p.pointee.pts != AV_NOPTS {
             func snap(_ t: Double) -> Double? {
