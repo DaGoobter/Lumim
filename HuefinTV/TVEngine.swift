@@ -166,16 +166,19 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
             ui.showControls = true
             hideTask?.cancel()
         case .changed:
-            // One full swipe across the touch surface covers about a third of the video (at least 5 minutes);
-            // slow movements are finer still, so you can land on an exact moment.
+            // Like Apple's player: the playhead moves by how far your thumb moved since the last update, scaled by how
+            // fast it's moving. A slow glide creeps a few seconds at a time so you can land on an exact moment; a
+            // quick flick covers a big chunk. The scale changes smoothly with speed, so slowing down mid-swipe never
+            // makes the playhead jump back.
             let width = max(view.bounds.width, 1)
-            let span = max(300, d / 3)
-            let dx = g.translation(in: view).x
-            let speed = abs(g.velocity(in: view).x)
-            let fine = speed < 250 ? 0.35 : 1
-            let target = scrubStart + Double(dx / width) * span * fine
-            ui.scrubTime = min(max(0, target), d)
-            if fine < 1 { scrubStart = ui.scrubTime!; g.setTranslation(.zero, in: view) }
+            let span = min(max(240, d / 4), 1800)          // a full, quick swipe at normal speed
+            let dx = Double(g.translation(in: view).x / width)
+            g.setTranslation(.zero, in: view)
+            let speed = Double(abs(g.velocity(in: view).x))
+            let gain = min(2.2, max(0.12, pow(speed / 900, 1.3)))
+            let t = min(max(0, (ui.scrubTime ?? scrubStart) + dx * span * gain), d)
+            ui.scrubTime = t
+            scrubStart = t
         case .ended, .cancelled, .failed:
             scrubStart = ui.scrubTime ?? model.currentTime
             scheduleScrubTimeout()
@@ -469,7 +472,7 @@ private struct EngineOverlay: View {
                 Label(seg.type == "Recap" ? "Click to Skip Recap" : "Click to Skip Intro", systemImage: "forward.end.fill")
                     .font(.headline).foregroundStyle(Theme.ink).padding(.horizontal, 26).padding(.vertical, 14)
                     .background(Theme.paper, in: Capsule())
-            }}.padding(.trailing, 80).padding(.bottom, ui.showControls ? 190 : 80)
+            }}.padding(.trailing, 80).padding(.bottom, ui.showControls ? 170 : 80)
         }
         if let countdown = m.upNextCountdown, let next = m.nextEpisode {
             VStack { Spacer(); HStack { Spacer()
@@ -486,68 +489,55 @@ private struct EngineOverlay: View {
                 }
                 .padding(20)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            }}.padding(.trailing, 80).padding(.bottom, ui.showControls ? 190 : 80)
+            }}.padding(.trailing, 80).padding(.bottom, ui.showControls ? 170 : 80)
         }
         if ui.showControls || !m.isPlaying {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 Spacer()
                 HStack(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(m.item.type == "Episode" ? (m.item.name ?? "") : m.item.displayTitle).font(.title3.bold())
-                        if let e = m.item.episodeLabel { Text("\(m.item.seriesName ?? "") · \(e)").font(.callout).foregroundStyle(.secondary) }
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let e = m.item.episodeLabel {
+                            Text("\(m.item.seriesName ?? "") · \(e)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        Text(m.item.type == "Episode" ? (m.item.name ?? "") : m.item.displayTitle).font(.headline).lineLimit(1)
                         if !m.pictureInfo.isEmpty {
-                            Text(m.pictureInfo).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            Text(m.pictureInfo).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
                         }
                     }
                     Spacer()
-                    HStack(spacing: 14) {
+                    HStack(spacing: 10) {
                         ForEach(EngineMenus.buttons.indices, id: \.self) { i in
                             let on = ui.button == i
                             Image(systemName: EngineMenus.buttons[i].symbol)
-                                .font(.system(size: 26, weight: .semibold))
-                                .foregroundStyle(on ? Color.black : Color.white)
-                                .frame(width: 64, height: 64)
-                                .background(on ? Color.white : Color.white.opacity(0.18), in: Circle())
-                                .scaleEffect(on ? 1.12 : 1)
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(on ? Color.black : Color.white.opacity(0.9))
+                                .frame(width: 46, height: 46)
+                                .background(on ? Color.white : Color.white.opacity(0.14), in: Circle())
+                                .scaleEffect(on ? 1.1 : 1)
                                 .overlay(alignment: .bottomTrailing) {
-                                    if ui.menu == i { menuCard(i, m).fixedSize().offset(y: -84) }
+                                    if ui.menu == i { menuCard(i, m).fixedSize().offset(y: -62) }
                                 }
                         }
                     }
                 }
-                GeometryReader { g in
-                    let w = g.size.width
-                    let frac = { (t: Double) in m.duration > 0 ? CGFloat(min(1, max(0, t / m.duration))) : 0 }
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.25))
-                        Capsule().fill(Color.white.opacity(ui.scrubTime == nil ? 1 : 0.5)).frame(width: w * frac(m.currentTime))
-                        if let t = ui.scrubTime {
-                            Capsule().fill(Color.white).frame(width: 4, height: 30)
-                                .offset(x: w * frac(t) - 2)
-                            Text(clock(t)).font(.headline.monospacedDigit())
-                                .padding(.horizontal, 14).padding(.vertical, 6)
-                                .background(.ultraThinMaterial, in: Capsule())
-                                .fixedSize()
-                                .offset(x: min(max(0, w * frac(t) - 45), w - 90), y: -46)
-                        }
-                    }
-                }.frame(height: 8)
+                .padding(.bottom, 6)
+                progressBar(m)
                 HStack {
-                    Image(systemName: m.isPlaying ? "pause.fill" : "play.fill")
-                    Text(clock(m.currentTime)).monospacedDigit()
+                    Text(clock(ui.scrubTime ?? m.currentTime)).monospacedDigit()
                     Spacer()
                     if ui.scrubTime != nil {
-                        Text("Click to jump here · Back to cancel").font(.caption).foregroundStyle(.secondary)
+                        Text("Click to jump · Back to cancel").foregroundStyle(.tertiary)
                         Spacer()
                     } else if let b = ui.button, ui.menu == nil {
-                        Text(EngineMenus.buttons[b].title).font(.caption).foregroundStyle(.secondary)
+                        Text(EngineMenus.buttons[b].title).foregroundStyle(.secondary)
                         Spacer()
                     }
-                    Text("-" + clock(max(0, m.duration - m.currentTime))).monospacedDigit()
-                }.font(.callout)
+                    Text("-" + clock(max(0, m.duration - (ui.scrubTime ?? m.currentTime)))).monospacedDigit()
+                }
+                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 80).padding(.bottom, 60)
-            .background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom).ignoresSafeArea())
+            .padding(.horizontal, 90).padding(.bottom, 48)
+            .background(LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: UnitPoint(x: 0.5, y: 0.55), endPoint: .bottom).ignoresSafeArea())
             .transition(.opacity)
         }
         }
@@ -555,6 +545,34 @@ private struct EngineOverlay: View {
         .animation(.easeInOut(duration: 0.25), value: ui.showControls)
         .animation(.easeOut(duration: 0.15), value: ui.button)
         .animation(.easeOut(duration: 0.15), value: ui.menu)
+    }
+
+    /// A thin bar like Apple's player: it thickens a little while it's the thing you're controlling, and while you
+    /// swipe a playhead with a preview picture (from the server's trickplay images, when it has them) follows your finger.
+    private func progressBar(_ m: EnginePlayerModel) -> some View {
+        let active = ui.button == nil && ui.menu == nil
+        let h: CGFloat = ui.scrubTime != nil ? 10 : (active ? 7 : 5)
+        return GeometryReader { g in
+            let w = g.size.width
+            let frac = { (t: Double) in m.duration > 0 ? CGFloat(min(1, max(0, t / m.duration))) : 0 }
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.22))
+                Capsule().fill(Color.white.opacity(ui.scrubTime == nil ? 0.95 : 0.45)).frame(width: max(h, w * frac(m.currentTime)))
+                if let t = ui.scrubTime {
+                    Capsule().fill(Color.white).frame(width: 3, height: h + 14).offset(x: w * frac(t) - 1.5)
+                }
+            }
+            .frame(height: h)
+            .overlay(alignment: .bottomLeading) {
+                if let t = ui.scrubTime {
+                    ScrubPreview(thumbs: m.thumbs, time: t, text: clock(t))
+                        .offset(x: min(max(0, w * frac(t) - ScrubPreview.width / 2), max(0, w - ScrubPreview.width)), y: -(h + 18))
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
+        }
+        .frame(height: 10)
+        .animation(.easeOut(duration: 0.15), value: h)
     }
 
     /// The little pop-up list above a button. Shows up to 8 rows around the highlighted one.
@@ -586,3 +604,39 @@ private struct EngineOverlay: View {
     }
 }
 
+
+/// The picture above the playhead while you scrub, like Apple's player. Loads the server's trickplay frame for
+/// the spot (only when the frame would change) and keeps showing the last one while the next arrives.
+private struct ScrubPreview: View {
+    static let width: CGFloat = 352
+    let thumbs: TrickplayThumbs?
+    let time: Double
+    let text: String
+    @State private var image: UIImage?
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if thumbs != nil {
+                ZStack {
+                    Color.black
+                    if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: .fill) }
+                }
+                .frame(width: Self.width, height: Self.width * 9 / 16)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 1))
+            }
+            Text(text).font(.callout.monospacedDigit().weight(.semibold))
+                .padding(.horizontal, 12).padding(.vertical, 4)
+                .background(.ultraThinMaterial, in: Capsule())
+                .environment(\.colorScheme, .dark)
+        }
+        .frame(width: Self.width)
+        .shadow(color: .black.opacity(0.5), radius: 14, y: 4)
+        .task(id: thumbs?.frameIndex(at: time) ?? -1) {
+            guard let thumbs else { return }
+            try? await Task.sleep(for: .milliseconds(40))   // skip frames you swipe straight past
+            guard !Task.isCancelled else { return }
+            if let img = await thumbs.thumbnail(at: time), !Task.isCancelled { image = img }
+        }
+    }
+}

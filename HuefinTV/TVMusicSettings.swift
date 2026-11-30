@@ -294,7 +294,7 @@ struct TVSettingsView: View {
                         Text("C · decoded ahead by Huefin (recommended)").tag("decoded")
                     }
                     if presentMode == "decoded" {
-                        Toggle("Dolby Vision through C too (experiment)", isOn: $dvDecoded)
+                        Toggle("Dolby Vision through C too", isOn: $dvDecoded)
                     }
                 }
                 Toggle("Native Dolby Vision engine (beta)", isOn: $nativeEngine)
