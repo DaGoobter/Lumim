@@ -36,8 +36,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
 
-/** Huefin: six hues on a warm night. Each part of the app owns one hue. */
+/**
+ * Huefin, glowing: true black, and colour only as light. Each part of the app owns one hue (its tab dot, its glow,
+ * its headings); progress is always the whole spectrum. Same look as the Apple TV app.
+ */
 object Hue {
     val coral = Color(0xFFFF4D6D)
     val amber = Color(0xFFFFA62B)
@@ -46,36 +53,38 @@ object Hue {
     val sky = Color(0xFF3DA9FF)
     val violet = Color(0xFF9B5CFF)
 
-    /** The Huefin look (paper, ink outlines, sticker buttons) — or Night, the dark option. */
-    var light by mutableStateOf(com.huefin.desktop.core.Prefs.string("huefin.appearance") != "night")
-    fun setLook(night: Boolean) { light = !night; com.huefin.desktop.core.Prefs.set("huefin.appearance", if (night) "night" else "huefin") }
+    /** The old paper look is gone: always the glowing dark look. (Kept so older screens compile unchanged.) */
+    val light = false
+    @Suppress("UNUSED_PARAMETER") fun setLook(night: Boolean) {}
 
-    val ink = Color(0xFF1B1530)
-    val paper = Color(0xFFFFF8EE)
-    /** The page background: paper, or warm night. */
-    val night get() = if (light) paper else Color(0xFF0E0D14)
-    val card get() = if (light) Color.White else Color(0xFF191724)
-    val hairline get() = if (light) ink.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.09f)
-    val secondaryText get() = if (light) Color(0xFF5C5670) else Color(0xFFA9A4BA)
-    /** Main text on the page. */
-    val text get() = if (light) ink else Color(0xFFF5F3FA)
-    /** Quiet fills behind rows and chips. */
-    val wash get() = if (light) ink.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.07f)
+    /** Dark text on a coloured or white fill. */
+    val ink = Color(0xFF07060F)
+    /** "Cloud": the white of the main buttons. */
+    val paper = Color(0xFFF6F4FF)
+    /** Abyss: the page background. */
+    val night = Color(0xFF07060F)
+    /** Deep: cards, menus, sheets. */
+    val card = Color(0xFF141230)
+    val hairline = Color.White.copy(alpha = 0.08f)
+    /** Haze. */
+    val secondaryText = Color(0xFFB9B4D6)
+    val text = Color(0xFFF6F4FF)
+    val wash = Color.White.copy(alpha = 0.07f)
 
-    val home = coral; val library = sky; val live = amber; val downloads = mint; val search = violet
+    val home = coral; val library = sky; val live = sun; val downloads = mint; val search = amber; val music = violet
 
     val spectrum = Brush.horizontalGradient(listOf(coral, amber, sun, mint, sky, violet))
     val gradient = Brush.linearGradient(listOf(sky, violet, coral))
 }
 
-/** Night's colours, for screens that always stay dark (the video player). */
+/** Same colours: kept for the screens that asked to stay dark. */
 object HueNight {
-    val night = Color(0xFF0E0D14)
-    val card = Color(0xFF191724)
-    val hairline = Color.White.copy(alpha = 0.09f)
-    val secondaryText = Color(0xFFA9A4BA)
-    val text = Color(0xFFF5F3FA)
-    val wash = Color.White.copy(alpha = 0.07f)
+    val night = Hue.night
+    val card = Hue.card
+    val hairline = Hue.hairline
+    val secondaryText = Hue.secondaryText
+    val text = Hue.text
+    val wash = Hue.wash
 }
 
 /** The hue of the section you're in. */
@@ -96,71 +105,71 @@ fun SectionHue(color: Color, content: @Composable () -> Unit) {
  */
 @Composable
 fun HuefinTheme(dark: Boolean = false, seeThrough: Boolean = false, content: @Composable () -> Unit) {
-    val scheme = if (Hue.light && !dark) lightColorScheme(
+    val scheme = darkColorScheme(
         primary = Hue.coral, onPrimary = Hue.ink, secondary = Hue.coral,
         background = Hue.night, surface = Hue.night, surfaceVariant = Hue.card, surfaceContainer = Hue.card,
-        surfaceContainerHigh = Color(0xFFF3EADB), onSurface = Hue.ink, onSurfaceVariant = Hue.secondaryText,
-        onBackground = Hue.ink, outline = Hue.hairline,
-    ) else darkColorScheme(
-        primary = Hue.coral, onPrimary = Hue.ink, secondary = Hue.coral,
-        background = Hue.night, surface = Hue.night, surfaceVariant = Hue.card, surfaceContainer = Hue.card,
-        surfaceContainerHigh = Color(0xFF221F2F), onSurface = Color(0xFFF5F3FA), onSurfaceVariant = Hue.secondaryText,
-        outline = Hue.hairline,
+        surfaceContainerHigh = Color(0xFF1C1840), surfaceContainerHighest = Color(0xFF221E4A), onSurface = Hue.text,
+        onSurfaceVariant = Hue.secondaryText, onBackground = Hue.text, outline = Color.White.copy(alpha = 0.2f),
     )
     MaterialTheme(colorScheme = scheme, typography = windowsTypography()) {
-        Surface(color = if (seeThrough) Color.Transparent else if (dark) HueNight.night else Hue.night, contentColor = if (dark) HueNight.text else Hue.text) { content() }
+        Surface(color = if (seeThrough) Color.Transparent else Hue.night, contentColor = Hue.text) { content() }
     }
 }
 
-private val ButtonShape = RoundedCornerShape(16.dp)
+private val ButtonShape = RoundedCornerShape(50)
 
-/** Filled with the section's hue, dark text, a small hard shadow in the hue. Huefin's signature button. */
+/** A filled pill that glows in its own colour (the section's hue unless told otherwise). */
 @Composable
 fun HueButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     fill: Color? = null,
+    glow: Color? = null,
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     val hue = LocalHue.current
     val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val bg = fill ?: hue
-    Box(modifier.defaultMinSize(minHeight = 48.dp)) {
-        val shadow = if (Hue.light) Hue.ink.copy(alpha = if (enabled) 0.9f else 0.3f) else hue.copy(alpha = if (enabled) 0.55f else 0.2f)
-        Box(Modifier.matchParentSize().offset(if (Hue.light) 2.dp else 3.dp, if (Hue.light) 2.dp else 3.dp).background(shadow, ButtonShape))
-        Row(
-            Modifier
-                .offset(if (pressed) 2.dp else 0.dp, if (pressed) 2.dp else 0.dp)
-                .background(if (enabled) bg else bg.copy(alpha = 0.4f), ButtonShape)
-                .then(if (Hue.light) Modifier.border(1.75.dp, Hue.ink.copy(alpha = 0.9f), ButtonShape) else Modifier)
-                .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
-                .padding(horizontal = 22.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Hue.ink) {
-                androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) { content() }
-            }
+    val light = glow ?: hue
+    Row(
+        modifier
+            .defaultMinSize(minHeight = 50.dp)
+            .graphicsLayer { val k = if (pressed) 0.97f else if (hovered) 1.03f else 1f; scaleX = k; scaleY = k }
+            .glow(light, if (!enabled) 0f else if (hovered) 0.85f else 0.6f)
+            .background(if (enabled) bg else bg.copy(alpha = 0.4f), ButtonShape)
+            .hoverable(interaction)
+            .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 26.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Hue.ink) {
+            androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)) { content() }
         }
     }
 }
 
+/** The main button (Play, Resume): Cloud white, glowing in the section's hue. */
 @Composable
 fun PlayButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
-    HueButton(onClick, modifier, fill = Hue.paper, content = content)
+    HueButton(onClick, modifier, fill = Hue.paper, glow = LocalHue.current, content = content)
 
+/** The quiet button: frosted glass with a faint edge. */
 @Composable
 fun SoftButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-               padding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+               padding: PaddingValues = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
                content: @Composable RowScope.() -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .sticker(16.dp, 2.dp)
-            .background(Hue.card, ButtonShape)
-            .border(if (Hue.light) 1.75.dp else 1.5.dp, if (Hue.light) Hue.ink.copy(alpha = 0.9f) else Hue.hairline, ButtonShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .defaultMinSize(minHeight = 50.dp)
+            .background(Color.White.copy(alpha = if (hovered) 0.16f else 0.08f), ButtonShape)
+            .border(1.dp, Color.White.copy(alpha = if (hovered) 0.32f else 0.2f), ButtonShape)
+            .hoverable(interaction)
+            .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(padding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -168,21 +177,38 @@ fun SoftButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bool
     }
 }
 
+/** A soft light behind something, in [color]. */
+fun Modifier.glow(color: Color, strength: Float = 0.6f, radius: androidx.compose.ui.unit.Dp = 22.dp): Modifier =
+    if (strength <= 0f) this else this.drawBehind {
+        val r = radius.toPx()
+        drawIntoCanvas { canvas ->
+            val paint = androidx.compose.ui.graphics.Paint()
+            val fp = paint.asFrameworkPaint()
+            fp.color = org.jetbrains.skia.Color.makeARGB((strength * 255).toInt().coerceIn(0, 255),
+                (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt())
+            fp.maskFilter = org.jetbrains.skia.MaskFilter.makeBlur(org.jetbrains.skia.FilterBlurMode.NORMAL, r / 2f)
+            canvas.drawRoundRect(0f, 0f, size.width, size.height, size.height / 2, size.height / 2, paint)
+        }
+    }
+
 @Composable
 fun Eyebrow(text: String, color: Color = LocalHue.current) =
     Text(text.uppercase(), color = color, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
 
-/** Windows' own UI font (Segoe UI), so text is as crisp as the rest of the system. */
-@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private val Segoe = androidx.compose.ui.text.font.FontFamily(
-    listOf(FontWeight.Light, FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black).map {
-        androidx.compose.ui.text.platform.SystemFont("Segoe UI", it)
-    })
+/** Sora, the same font as the Apple TV and iPhone apps (bundled; OFL licence in resources/fonts). */
+private val Sora = androidx.compose.ui.text.font.FontFamily(
+    androidx.compose.ui.text.platform.Font("fonts/Sora-400.ttf", FontWeight.Normal),
+    androidx.compose.ui.text.platform.Font("fonts/Sora-600.ttf", FontWeight.Medium),
+    androidx.compose.ui.text.platform.Font("fonts/Sora-600.ttf", FontWeight.SemiBold),
+    androidx.compose.ui.text.platform.Font("fonts/Sora-700.ttf", FontWeight.Bold),
+    androidx.compose.ui.text.platform.Font("fonts/Sora-800.ttf", FontWeight.ExtraBold),
+    androidx.compose.ui.text.platform.Font("fonts/Sora-800.ttf", FontWeight.Black),
+)
 
 @Composable
 private fun windowsTypography(): androidx.compose.material3.Typography {
     val t = androidx.compose.material3.Typography()
-    fun f(s: androidx.compose.ui.text.TextStyle) = s.copy(fontFamily = Segoe)
+    fun f(s: androidx.compose.ui.text.TextStyle) = s.copy(fontFamily = Sora)
     return t.copy(displayLarge = f(t.displayLarge), displayMedium = f(t.displayMedium), displaySmall = f(t.displaySmall),
         headlineLarge = f(t.headlineLarge), headlineMedium = f(t.headlineMedium), headlineSmall = f(t.headlineSmall),
         titleLarge = f(t.titleLarge), titleMedium = f(t.titleMedium), titleSmall = f(t.titleSmall),
@@ -203,7 +229,5 @@ fun Modifier.sticker(radius: androidx.compose.ui.unit.Dp = 16.dp, depth: android
 /** Cards and posters on the Huefin look: a fine ink line and a soft shadow. At night: the faint hairline. */
 fun Modifier.outlined(radius: androidx.compose.ui.unit.Dp = 16.dp, line: androidx.compose.ui.unit.Dp = 1.5.dp): Modifier {
     val shape = RoundedCornerShape(radius)
-    return if (!Hue.light) this.clip(shape).border(1.dp, Hue.hairline, shape)
-    else this.shadow(10.dp, shape, ambientColor = Hue.ink.copy(alpha = 0.25f), spotColor = Hue.ink.copy(alpha = 0.25f))
-        .clip(shape).border(line, Hue.ink.copy(alpha = 0.9f), shape)
+    return this.clip(shape).border(1.dp, Hue.hairline, shape)
 }

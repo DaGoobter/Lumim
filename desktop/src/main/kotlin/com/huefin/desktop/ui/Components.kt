@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -49,7 +50,7 @@ enum class WidthClass { Compact, Medium, Expanded }
 val LocalWidthClass = compositionLocalOf { WidthClass.Compact }
 
 @Composable
-fun cardScale(): Float = when (LocalWidthClass.current) { WidthClass.Compact -> 1f; WidthClass.Medium -> 1.15f; WidthClass.Expanded -> 1.3f }
+fun cardScale(): Float = when (LocalWidthClass.current) { WidthClass.Compact -> 1f; WidthClass.Medium -> 1.15f; WidthClass.Expanded -> 1.4f }
 
 /**
  * An image from the server, fetched at exactly the size it's drawn on screen (the server resizes with
@@ -147,17 +148,17 @@ fun SquareCard(item: BaseItem, onClick: () -> Unit, width: Dp = 130.dp, circle: 
 
 @Composable
 fun ShelfTitle(title: String, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Box(Modifier.size(10.dp).background(LocalHue.current, RoundedCornerShape(3.dp)))
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(8.dp).glow(LocalHue.current, 0.8f, 8.dp).background(LocalHue.current, CircleShape))
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
     }
 }
 
 @Composable
 fun Shelf(title: String, content: LazyListScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ShelfTitle(title, Modifier.padding(horizontal = 20.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), content = content)
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        ShelfTitle(title, Modifier.padding(horizontal = PageMargin))
+        LazyRow(contentPadding = PaddingValues(horizontal = PageMargin, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), content = content)
     }
 }
 
@@ -185,5 +186,37 @@ fun Avatar(name: String, size: Dp = 36.dp, color: Color = LocalHue.current) {
     }
 }
 
+/** The left and right margin of pages on a big screen (same as the Apple TV app's safe area). */
+val PageMargin = 64.dp
+
 @Composable
 fun VSpace(h: Dp) = Spacer(Modifier.height(h))
+
+/** The Huefin "h": one stroke of the spectrum, glowing on a deep tile (the app icon). */
+@Composable
+fun HuefinMark(size: Dp, tile: Boolean = true) {
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val k = this.size.width / 100f
+        if (tile) drawRoundRect(Brush.radialGradient(listOf(Color(0xFF3A2A7A), Hue.night), center = androidx.compose.ui.geometry.Offset(55 * k, 55 * k), radius = 60 * k),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(23 * k))
+        val h = androidx.compose.ui.graphics.Path().apply {
+            moveTo(36 * k, 16 * k); lineTo(36 * k, 84 * k)
+            moveTo(36 * k, 58 * k); cubicTo(36 * k, 44 * k, 46 * k, 38 * k, 54 * k, 38 * k)
+            cubicTo(63 * k, 38 * k, 66 * k, 45 * k, 66 * k, 54 * k); lineTo(66 * k, 84 * k)
+        }
+        val spectrum = Brush.linearGradient(listOf(Hue.coral, Hue.amber, Hue.sun, Hue.mint, Hue.sky, Hue.violet),
+            start = androidx.compose.ui.geometry.Offset(20 * k, 84 * k), end = androidx.compose.ui.geometry.Offset(80 * k, 16 * k))
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(12 * k, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        drawPath(h, spectrum, alpha = 0.35f, style = androidx.compose.ui.graphics.drawscope.Stroke(20 * k, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        drawPath(h, spectrum, style = stroke)
+    }
+}
+
+/** "huefin" with its glowing spectrum line. */
+@Composable
+fun Wordmark(size: androidx.compose.ui.unit.TextUnit) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text("huefin", fontSize = size, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp, color = Hue.text)
+        Box(Modifier.fillMaxWidth(0.98f).height(3.dp).glow(Hue.violet, 0.5f, 8.dp).clip(CircleShape).background(Hue.spectrum))
+    }
+}

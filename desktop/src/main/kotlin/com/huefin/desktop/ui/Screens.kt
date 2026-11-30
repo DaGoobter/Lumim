@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.huefin.desktop.core.StudioBrand
 import com.huefin.desktop.core.AppState
 import com.huefin.desktop.core.BaseItem
@@ -91,8 +92,11 @@ fun HomeScreen() {
     val d = data
     val featured = (d?.resume.orEmpty() + d?.latest?.flatMap { it.second }.orEmpty().filter { it.backdropImageTags?.isNotEmpty() == true })
         .distinctBy { it.id }.take(8)
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        item { if (featured.isNotEmpty()) Hero(featured) else Spacer(Modifier.height(20.dp)) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Like the Apple TV app: the featured title fills most of the screen, and the first row peeks up below it.
+    val heroHeight = (maxHeight * 0.8f).coerceIn(480.dp, 1100.dp)
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(40.dp)) {
+        item { if (featured.isNotEmpty()) Hero(featured, heroHeight) else Spacer(Modifier.height(TopBarHeight + 20.dp)) }
         error?.let { item { ErrorBanner(it) { scope.launch { load() } } } }
         if (d == null && error == null) item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { CircularProgressIndicator() } }
         d?.let { h ->
@@ -108,36 +112,41 @@ fun HomeScreen() {
             }
             if (h.collections.isNotEmpty()) item { Shelf("Collections") { items(h.collections, key = { it.id }) { PosterCard(it, { Nav.open(it) }) } } }
         }
-        item { Spacer(Modifier.height(40.dp)) }
+        item { Spacer(Modifier.height(60.dp)) }
+    }
     }
 }
 
 @Composable
-private fun Hero(items: List<BaseItem>) {
+private fun Hero(items: List<BaseItem>, height: androidx.compose.ui.unit.Dp) {
     var index by remember { mutableIntStateOf(0) }
     LaunchedEffect(items) { while (true) { delay(9000); index = (index + 1) % items.size } }
     val c = AppState.client
-    Box(Modifier.fillMaxWidth().height(460.dp)) {
-        Crossfade(items[index.coerceIn(0, items.lastIndex)]) { item ->
+    Box(Modifier.fillMaxWidth().height(height)) {
+        Crossfade(items[index.coerceIn(0, items.lastIndex)], animationSpec = androidx.compose.animation.core.tween(900)) { item ->
             Box(Modifier.fillMaxSize()) {
-                RemoteImage(c?.backdropURL(item, 1920), Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Hue.night)))
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Hue.night.copy(alpha = 0.85f), 0.6f to Color.Transparent)))
-                Column(Modifier.align(Alignment.BottomStart).padding(40.dp).widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // The art runs edge to edge, under the sections bar.
+                RemoteImage(c?.backdropURL(item, 2560), Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Hue.night.copy(alpha = 0.92f), 0.38f to Hue.night.copy(alpha = 0.55f), 0.62f to Color.Transparent)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Hue.night.copy(alpha = 0.5f), 0.14f to Color.Transparent, 0.62f to Color.Transparent, 1f to Hue.night)))
+                Column(Modifier.align(Alignment.BottomStart).padding(start = PageMargin + 32.dp, bottom = 72.dp).widthIn(max = 680.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if ((item.progress ?: 0.0) > 0) Eyebrow("Continue watching") else Eyebrow("New in your library")
                     val logo = c?.logoURL(item)
-                    if (logo != null) RemoteImage(logo, Modifier.height(110.dp).widthIn(max = 420.dp).background(Color.Transparent), ContentScale.Fit)
-                    else Text(item.displayTitle, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
-                    Text(listOfNotNull(item.episodeLabel, item.productionYear?.toString(), item.officialRating, item.runtimeText).joinToString("  ·  "), color = Hue.secondaryText)
-                    item.overview?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, color = Hue.text.copy(alpha = 0.85f)) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (logo != null) RemoteImage(logo, Modifier.height(140.dp).widthIn(max = 520.dp).background(Color.Transparent), ContentScale.Fit)
+                    else Text(item.displayTitle, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.5).sp)
+                    Text(listOfNotNull(item.episodeLabel, item.productionYear?.toString(), item.officialRating, item.runtimeText).joinToString("  ·  "),
+                        color = Color(0xFFD6D2EC), style = MaterialTheme.typography.titleSmall)
+                    item.overview?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color(0xFFD6D2EC), style = MaterialTheme.typography.bodyLarge, lineHeight = 26.sp) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 6.dp)) {
                         PlayButton({ playOrResume(item) }) { Icon(Icons.Filled.PlayArrow, null); Text(if ((item.progress ?: 0.0) > 0) " Resume" else " Play") }
                         SoftButton({ Nav.open(item) }) { Icon(Icons.Filled.Info, null); Text(" Details") }
                     }
                 }
             }
         }
-        Row(Modifier.align(Alignment.BottomEnd).padding(40.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items.indices.forEach { i -> Box(Modifier.size(if (i == index) 22.dp else 8.dp, 8.dp).clip(CircleShape).background(if (i == index) LocalHue.current else Hue.text.copy(alpha = 0.3f)).clickable { index = i }) }
+        Row(Modifier.align(Alignment.BottomEnd).padding(end = PageMargin, bottom = 80.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            items.indices.forEach { i -> Box(Modifier.size(if (i == index) 26.dp else 7.dp, 7.dp).clip(CircleShape).background(if (i == index) Hue.text else Hue.text.copy(alpha = 0.35f)).clickable { index = i }) }
         }
     }
 }

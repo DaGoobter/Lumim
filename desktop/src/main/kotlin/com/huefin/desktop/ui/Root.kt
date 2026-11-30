@@ -1,6 +1,11 @@
 package com.huefin.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -29,8 +34,8 @@ private var askedProfiles = false
 
 enum class Tab(val label: String, val icon: ImageVector, val hue: Color) {
     Home("Home", Icons.Filled.Home, Hue.home), Library("Library", Icons.Filled.GridView, Hue.library),
-    Live("Live TV", Icons.Filled.LiveTv, Hue.live), Downloads("Downloads", Icons.Filled.ArrowCircleDown, Hue.downloads),
-    Search("Search", Icons.Filled.Search, Hue.search),
+    Live("Live TV", Icons.Filled.LiveTv, Hue.live), Search("Search", Icons.Filled.Search, Hue.search),
+    Downloads("Downloads", Icons.Filled.ArrowCircleDown, Hue.downloads),
 }
 
 sealed interface Route {
@@ -143,39 +148,72 @@ private fun MainScaffold() {
     }
     if (profiles) { ProfilePickerDialog(atLaunch = launchLocked) { profiles = false; launchLocked = false }; return }
     PinGate(inPicker = false)
-    Row(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxHeight().width(96.dp).background(Hue.card).padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("huefin", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleLarge)
-            Box(Modifier.padding(top = 4.dp, bottom = 20.dp).width(40.dp).height(4.dp).clip(CircleShape).background(Hue.spectrum))
-            Tab.entries.forEach { t ->
-                val sel = t == Nav.tab
-                Column(Modifier.padding(vertical = 6.dp).clip(RoundedCornerShape(14.dp)).clickable { Nav.select(t) }.padding(vertical = 6.dp, horizontal = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(if (sel) t.hue else Color.Transparent).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        Icon(t.icon, t.label, tint = if (sel) Hue.ink else Hue.secondaryText)
-                    }
-                    Text(t.label, style = MaterialTheme.typography.labelMedium, color = if (sel) t.hue else Hue.secondaryText, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            val name = AppState.session?.userName ?: "?"
-            Box(Modifier.clip(CircleShape).clickable { Nav.push(Route.Settings) }) { Avatar(name, 44.dp, Nav.tab.hue) }
-            Text("Settings", style = MaterialTheme.typography.labelSmall, color = Hue.secondaryText, modifier = Modifier.padding(top = 4.dp))
-        }
+    // Laid out like the Apple TV app: the page fills the whole window and the sections float along the top.
+    // Home's backdrop runs underneath them, edge to edge; other pages start just below.
+    Box(Modifier.fillMaxSize()) {
+        val r = Nav.stack.last()
+        val underBar = r == Route.Root && Nav.tab == Tab.Home
         SectionHue(Nav.tab.hue) {
-          Column(Modifier.weight(1f).fillMaxHeight()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (val r = Nav.stack.last()) {
-                    Route.Root -> when (Nav.tab) {
-                        Tab.Home -> HomeScreen(); Tab.Library -> LibrariesScreen(); Tab.Live -> LiveTVScreen(); Tab.Downloads -> DownloadsScreen(nav); Tab.Search -> SearchScreen(nav)
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(top = if (underBar) 0.dp else TopBarHeight)) {
+                    when (r) {
+                        Route.Root -> when (Nav.tab) {
+                            Tab.Home -> HomeScreen(); Tab.Library -> LibrariesScreen(); Tab.Live -> LiveTVScreen(); Tab.Downloads -> DownloadsScreen(nav); Tab.Search -> SearchScreen(nav)
+                        }
+                        is Route.Item -> key(r.id) { ItemScreen(r.id, r.preview) }
+                        Route.Settings -> SettingsScreen(nav)
+                        is Route.Path -> key(r.path) { PathScreen(r.path) }
                     }
-                    is Route.Item -> key(r.id) { ItemScreen(r.id, r.preview) }
-                    Route.Settings -> SettingsScreen(nav)
-                    is Route.Path -> key(r.path) { PathScreen(r.path) }
+                }
+                MiniPlayer()
+            }
+        }
+        TopBar(overArt = underBar)
+    }
+}
+
+val TopBarHeight = 88.dp
+
+/** The logo, the sections in a floating glass pill, and you (settings). */
+@Composable
+private fun TopBar(overArt: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().height(TopBarHeight)
+            .background(if (overArt) Brush.verticalGradient(listOf(Hue.night.copy(alpha = 0.75f), Color.Transparent)) else Brush.verticalGradient(listOf(Hue.night, Hue.night)))
+            .padding(horizontal = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.clip(RoundedCornerShape(10.dp)).clickable { Nav.select(Tab.Home) }) { HuefinMark(38.dp) }
+            Wordmark(24.sp)
+        }
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(Hue.card.copy(alpha = 0.72f)).border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(50)).padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tab.entries.forEach { t ->
+                val sel = t == Nav.tab && Nav.stack.lastOrNull() != Route.Settings
+                val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val hovered by hover.collectIsHoveredAsState()
+                Row(
+                    Modifier.then(if (sel) Modifier.glow(t.hue, 0.45f) else Modifier)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (sel) t.hue.copy(alpha = 0.2f) else if (hovered) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+                        .hoverable(hover).clickable { Nav.select(t) }
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(t.hue))
+                    Text(t.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                        color = if (sel || hovered) Hue.text else Color(0xFFD6D2EC))
                 }
             }
-            MiniPlayer()
-          }
+        }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            val name = AppState.session?.userName ?: "?"
+            Box(Modifier.clip(CircleShape).clickable { if (Nav.stack.lastOrNull() != Route.Settings) Nav.push(Route.Settings) }.glow(Nav.tab.hue, 0.35f)) {
+                Avatar(name, 42.dp, Nav.tab.hue)
+            }
         }
     }
 }
