@@ -252,14 +252,6 @@ struct TVSettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section {
-                Picker("Look", selection: $appearance) {
-                    Text("Huefin").tag("huefin")
-                    Text("Night").tag("night")
-                }
-            } header: { Text("Appearance") } footer: {
-                Text("Huefin is the bright, outlined look. Night is dark, easier on the eyes in a dark room. Videos always play on black.")
-            }
             Section("Subtitles") {
                 Picker("Size", selection: $subSize) { ForEach(SubtitleStyle.sizes, id: \.id) { Text($0.name).tag($0.id) } }
                 Picker("Color", selection: $subColor) { ForEach(SubtitleStyle.colors, id: \.id) { Text($0.name).tag($0.id) } }

@@ -22,21 +22,21 @@ enum Theme {
         UIColor(red: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: a)
     }
 
-    static let background = look(hex(0xFFF8EE), hex(0x0E0D14))          // paper / warm night
-    static let card = look(hex(0xFFFFFF), hex(0x191724))
+    static let background = look(hex(0x07060F), hex(0x07060F))          // Abyss: true black, colour only as light
+    static let card = look(hex(0x141230), hex(0x141230))                // Deep
     static let midnight = card                                            // raised surfaces
-    static let ink = Color(red: 0.106, green: 0.082, blue: 0.188)        // #1B1530, text on bright hues
-    static let paper = Color(red: 1.0, green: 0.973, blue: 0.933)        // #FFF8EE, the light button
+    static let ink = Color(red: 0.027, green: 0.024, blue: 0.059)        // #07060F, text on bright hues
+    static let paper = Color(red: 0.965, green: 0.957, blue: 1.0)        // #F6F4FF Cloud, the main button
     /// Thin borders: ink on paper, a faint line at night.
-    static let hairline = look(hex(0x1B1530, 0.85), UIColor.white.withAlphaComponent(0.09))
+    static let hairline = look(hex(0x1B1530, 0.85), UIColor.white.withAlphaComponent(0.08))
     /// Thick sticker outline (paper) or nothing visible (night).
     static let outline = look(hex(0x1B1530), .clear)
     /// Quiet fills behind rows and chips.
     static let wash = look(hex(0x1B1530, 0.06), UIColor.white.withAlphaComponent(0.07))
-    static let secondaryText = look(hex(0x5C5670), UIColor.white.withAlphaComponent(0.6))
+    static let secondaryText = look(hex(0xB9B4D6), hex(0xB9B4D6))          // Haze
 
     /// Each section's hue.
-    static let home = red, library = blue, live = orange, downloads = green, search = violet
+    static let home = red, library = blue, live = yellow, downloads = green, search = orange, music = violet
 
     /// The full rainbow: progress, highlights, the brand mark.
     static let spectrum = LinearGradient(colors: [red, orange, yellow, green, blue, violet],
@@ -45,7 +45,7 @@ enum Theme {
     static let gradient = LinearGradient(colors: [blue, violet, red],
                                          startPoint: .topLeading, endPoint: .bottomTrailing)
 
-    /// Huefin's display type: Bricolage Grotesque when it's bundled, rounded system type otherwise.
+    /// Huefin's type: Sora (bundled), the same on every Huefin app.
     static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy, relativeTo style: Font.TextStyle = .title) -> Font {
         HuefinFont.available ? .custom(HuefinFont.family, size: size, relativeTo: style).weight(weight)
             : .system(size: size, weight: weight, design: .rounded)
@@ -58,14 +58,16 @@ enum Appearance {
     static var isNight: Bool { UserDefaults.standard.string(forKey: key) == "night" }
 }
 
-/// Registers Bricolage Grotesque (added to the app when it's built) so headings can use it.
+/// Registers Sora (in Lumen/Fonts) so the app can use it.
 enum HuefinFont {
-    static let family = "Bricolage Grotesque"
+    static let family = "Sora"
     static let available: Bool = {
-        guard let url = Bundle.main.url(forResource: "BricolageGrotesque", withExtension: "ttf") else { return false }
-        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-        return UIFont(name: "BricolageGrotesque-Regular", size: 12) != nil
-            || UIFont.fontNames(forFamilyName: family).isEmpty == false
+        for style in ["Regular", "SemiBold", "Bold", "ExtraBold"] {
+            if let url = Bundle.main.url(forResource: "Sora-\(style)", withExtension: "ttf") {
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            }
+        }
+        return !UIFont.fontNames(forFamilyName: family).isEmpty
     }()
 }
 

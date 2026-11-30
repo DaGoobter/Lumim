@@ -55,7 +55,7 @@ struct LumenApp: App {
                 .environment(app)
                 .environment(downloads)
                 .environment(AudioPlayer.shared)
-                .preferredColorScheme(appearance == "night" ? .dark : .light)
+                .preferredColorScheme(.dark)   // Huefin, glowing: always dark
                 .tint(Color.accentColor)
         }
     }
