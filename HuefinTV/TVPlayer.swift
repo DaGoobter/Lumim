@@ -590,7 +590,7 @@ struct TVPlayerView: UIViewControllerRepresentable {
                 let m = vc?.view.window?.avDisplayManager
                 let item = model.player.currentItem
                 var info = "Apple's player · TV refresh \(UIScreen.main.maximumFramesPerSecond) Hz · Match Content \(m?.isDisplayCriteriaMatchingEnabled == true ? "on" : "off")"
-                if let c = m?.preferredDisplayCriteria { info += String(format: " · asked the TV for %.3f fps", c.refreshRate) }
+                if let c = m?.preferredDisplayCriteria { info += " · asked the TV for a matching mode (\(c))" }
                 else { info += " · asked the TV for nothing (no frame-rate switch)" }
                 if let item {
                     info += " · picture \(Int(item.presentationSize.width))×\(Int(item.presentationSize.height))"
