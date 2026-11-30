@@ -137,6 +137,11 @@ final class PlayerModel {
     @ObservationIgnored private var diary: PlaybackDiary
     func trace(_ s: String) { diary.note(s) }
 
+    /// "Send a playback report" from Apple's player.
+    func sendReport(_ info: String) {
+        diary.sendNow(client: client, extra: info)
+    }
+
     func react(_ emoji: String) {
         guard let client else { return }
         let me = app.session?.userName ?? "Someone"
@@ -580,7 +585,22 @@ struct TVPlayerView: UIViewControllerRepresentable {
             })
         }
         vc.contextualActions = actions
-        vc.transportBarCustomMenuItems = subtitleMenus() + reactionMenu()
+        vc.transportBarCustomMenuItems = subtitleMenus() + reactionMenu() + [
+            UIAction(title: "Send a playback report", image: UIImage(systemName: "paperplane")) { [weak vc] _ in
+                let m = vc?.view.window?.avDisplayManager
+                let item = model.player.currentItem
+                var info = "Apple's player · TV refresh \(UIScreen.main.maximumFramesPerSecond) Hz · Match Content \(m?.isDisplayCriteriaMatchingEnabled == true ? "on" : "off")"
+                if let c = m?.preferredDisplayCriteria { info += String(format: " · asked the TV for %.3f fps", c.refreshRate) }
+                else { info += " · asked the TV for nothing (no frame-rate switch)" }
+                if let item {
+                    info += " · picture \(Int(item.presentationSize.width))×\(Int(item.presentationSize.height))"
+                    if let ev = item.accessLog()?.events.last {
+                        info += String(format: " · dropped frames %d · stream %.1f Mbps", ev.numberOfDroppedVideoFrames, ev.indicatedBitrate / 1_000_000)
+                    }
+                }
+                model.sendReport(info)
+            }
+        ]
     }
 
     /// Watch Together: send a reaction to the group.
