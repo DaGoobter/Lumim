@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.huefin.app.core.Prefs
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -43,7 +44,7 @@ import androidx.compose.foundation.clickable
 
 /**
  * Huefin, glowing: true black, and colour only as light. Each part of the app owns one hue (its tab dot, its glow,
- * its headings); progress is always the whole spectrum. Same look as the iPhone, Apple TV and Windows apps.
+ * its headings); progress bars use the accent colour you pick. Same look as the iPhone, Apple TV and Windows apps.
  */
 object Hue {
     val coral = Color(0xFFFF4D6D)
@@ -87,13 +88,34 @@ object HueNight {
     val wash = Hue.wash
 }
 
+/**
+ * The colour picked in Settings → Appearance: progress bars, the playhead, sliders and switches. Each section keeps
+ * its own colour on its tab and headings unless "Section colours" is off (then the accent too). Same keys as iPhone.
+ */
+object Accent {
+    data class Choice(val id: String, val name: String, val color: Color)
+    val choices = listOf(Choice("sky", "Sky", Hue.sky), Choice("mint", "Mint", Hue.mint), Choice("coral", "Coral", Hue.coral),
+        Choice("violet", "Violet", Hue.violet), Choice("amber", "Amber", Hue.amber), Choice("sun", "Sun", Hue.sun))
+    private var idState by androidx.compose.runtime.mutableStateOf(runCatching { Prefs.string("huefin.accent") }.getOrNull() ?: "sky")
+    private var sectionsState by androidx.compose.runtime.mutableStateOf(runCatching { Prefs.bool("huefin.sectionColors", true) }.getOrDefault(true))
+    var id: String
+        get() = idState
+        set(v) { idState = v; Prefs.set("huefin.accent", v) }
+    var sectionColors: Boolean
+        get() = sectionsState
+        set(v) { sectionsState = v; Prefs.set("huefin.sectionColors", v) }
+    val color: Color get() = choices.firstOrNull { it.id == idState }?.color ?: Hue.sky
+}
+
 /** The hue of the section you're in. */
 val LocalHue = compositionLocalOf { Hue.coral }
 
 @Composable
 fun SectionHue(color: Color, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalHue provides color) {
-        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = color, secondary = color), typography = MaterialTheme.typography) {
+    val hue = if (Accent.sectionColors) color else Accent.color
+    CompositionLocalProvider(LocalHue provides hue) {
+        // Switches and sliders take the accent; buttons and headings the section's colour.
+        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = Accent.color, secondary = hue), typography = MaterialTheme.typography) {
             content()
         }
     }

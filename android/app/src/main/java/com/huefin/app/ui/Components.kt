@@ -60,7 +60,7 @@ fun RemoteImage(url: String?, modifier: Modifier = Modifier, contentScale: Conte
 @Composable
 fun ProgressBar(value: Double, modifier: Modifier = Modifier, height: Dp = 4.dp) {
     Box(modifier.height(height).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(value.toFloat().coerceIn(0f, 1f)).clip(CircleShape).background(Hue.spectrum))
+        Box(Modifier.fillMaxHeight().fillMaxWidth(value.toFloat().coerceIn(0f, 1f)).clip(CircleShape).background(Accent.color))
     }
 }
 
@@ -165,3 +165,16 @@ fun Avatar(name: String, size: Dp = 36.dp, color: Color = LocalHue.current) {
 
 @Composable
 fun VSpace(h: Dp) = Spacer(Modifier.height(h))
+
+/** "huefin": white letters with the colours glowing softly beneath them. */
+@Composable
+fun Wordmark(size: androidx.compose.ui.unit.TextUnit) {
+    Box(contentAlignment = Alignment.Center) {
+        Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            listOf(Hue.coral, Hue.amber, Hue.mint, Hue.sky, Hue.violet).forEach { c ->
+                Box(Modifier.size(size.value.dp * 0.9f).glow(c, 0.55f, size.value.dp * 0.7f))
+            }
+        }
+        Text("huefin", fontSize = size, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.035f * size.value).sp, color = Color.White)
+    }
+}

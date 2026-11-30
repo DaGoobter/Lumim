@@ -121,6 +121,17 @@ fun SettingsScreen(nav: NavHostController) {
             }
         }
         item {
+            FormSection("Accent colour", "Used for progress bars, the playhead, sliders and switches. With section colours off, tabs and headings use it too.") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Accent.choices.forEach { c ->
+                        val on = Accent.id == c.id
+                        Box(Modifier.size(40.dp).then(if (on) Modifier.border(3.dp, Color.White, CircleShape).padding(5.dp) else Modifier.padding(5.dp))
+                            .glow(c.color, if (on) 0.6f else 0f, 10.dp).clip(CircleShape).background(c.color)
+                            .clickable(onClickLabel = c.name) { Accent.id = c.id })
+                    }
+                }
+                FormToggle("Section colours on tabs", Accent.sectionColors) { Accent.sectionColors = it }
+            }
             FormSection("Subtitles", "How text subtitles look in the Huefin Engine. Styled anime subtitles keep their own look. Takes effect the next time a video starts.") {
                 val st = com.huefin.app.core.SubtitleStyle
                 FormPicker("Size", st.size, st.sizes) { st.size = it; tick++ }

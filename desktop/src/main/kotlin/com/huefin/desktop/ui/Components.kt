@@ -83,7 +83,7 @@ private fun sizedURL(url: String, w: Int, h: Int, crop: Boolean): String {
 @Composable
 fun ProgressBar(value: Double, modifier: Modifier = Modifier, height: Dp = 4.dp) {
     Box(modifier.height(height).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(value.toFloat().coerceIn(0f, 1f)).clip(CircleShape).background(Hue.spectrum))
+        Box(Modifier.fillMaxHeight().fillMaxWidth(value.toFloat().coerceIn(0f, 1f)).clip(CircleShape).background(Accent.color))
     }
 }
 
@@ -192,31 +192,38 @@ val PageMargin = 64.dp
 @Composable
 fun VSpace(h: Dp) = Spacer(Modifier.height(h))
 
-/** The Huefin "h": one stroke of the spectrum, glowing on a deep tile (the app icon). */
+/** The Huefin logo: a white "h" with all six colours glowing behind it (the app icon). */
 @Composable
 fun HuefinMark(size: Dp, tile: Boolean = true) {
-    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+    androidx.compose.foundation.Canvas(Modifier.size(size).clip(RoundedCornerShape(size * 0.23f))) {
         val k = this.size.width / 100f
-        if (tile) drawRoundRect(Brush.radialGradient(listOf(Color(0xFF3A2A7A), Hue.night), center = androidx.compose.ui.geometry.Offset(55 * k, 55 * k), radius = 60 * k),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(23 * k))
+        if (tile) drawRect(Hue.night)
+        // Soft colour blobs (the blur of the icon, drawn as fading circles).
+        listOf(Triple(Hue.coral, 34f to 30f, 30f), Triple(Hue.amber, 64f to 28f, 26f), Triple(Hue.sun, 72f to 52f, 22f),
+            Triple(Hue.mint, 58f to 74f, 27f), Triple(Hue.sky, 34f to 70f, 29f), Triple(Hue.violet, 48f to 50f, 28f)).forEach { (c, at, r) ->
+            val centre = androidx.compose.ui.geometry.Offset(at.first * k, at.second * k)
+            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.85f), c.copy(alpha = 0f)), center = centre, radius = r * k * 1.4f), r * k * 1.4f, centre)
+        }
         val h = androidx.compose.ui.graphics.Path().apply {
             moveTo(36 * k, 16 * k); lineTo(36 * k, 84 * k)
             moveTo(36 * k, 58 * k); cubicTo(36 * k, 44 * k, 46 * k, 38 * k, 54 * k, 38 * k)
             cubicTo(63 * k, 38 * k, 66 * k, 45 * k, 66 * k, 54 * k); lineTo(66 * k, 84 * k)
         }
-        val spectrum = Brush.linearGradient(listOf(Hue.coral, Hue.amber, Hue.sun, Hue.mint, Hue.sky, Hue.violet),
-            start = androidx.compose.ui.geometry.Offset(20 * k, 84 * k), end = androidx.compose.ui.geometry.Offset(80 * k, 16 * k))
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(12 * k, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
-        drawPath(h, spectrum, alpha = 0.35f, style = androidx.compose.ui.graphics.drawscope.Stroke(20 * k, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-        drawPath(h, spectrum, style = stroke)
+        val round = androidx.compose.ui.graphics.StrokeCap.Round; val join = androidx.compose.ui.graphics.StrokeJoin.Round
+        drawPath(h, Color.White.copy(alpha = 0.3f), style = androidx.compose.ui.graphics.drawscope.Stroke(17 * k, cap = round, join = join))
+        drawPath(h, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(12 * k, cap = round, join = join))
     }
 }
 
-/** "huefin" with its glowing spectrum line. */
+/** "huefin": white letters with the colours glowing softly beneath them. */
 @Composable
 fun Wordmark(size: androidx.compose.ui.unit.TextUnit) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("huefin", fontSize = size, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp, color = Hue.text)
-        Box(Modifier.fillMaxWidth(0.98f).height(3.dp).glow(Hue.violet, 0.5f, 8.dp).clip(CircleShape).background(Hue.spectrum))
+    Box(contentAlignment = Alignment.Center) {
+        Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            listOf(Hue.coral, Hue.amber, Hue.mint, Hue.sky, Hue.violet).forEach { c ->
+                Box(Modifier.size(size.value.dp * 0.9f).glow(c, 0.55f, size.value.dp * 0.7f))
+            }
+        }
+        Text("huefin", fontSize = size, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.035f * size.value).sp, color = Color.White)
     }
 }

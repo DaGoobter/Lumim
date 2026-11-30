@@ -114,7 +114,7 @@ fun HomeScreen(nav: NavHostController) {
                     else Box(Modifier.fillMaxWidth().height(160.dp).background(Brush.verticalGradient(listOf(LocalHue.current.copy(alpha = 0.3f), Hue.night))))
                     Row(Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("huefin", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
+                        Wordmark(24.sp)
                         Spacer(Modifier.weight(1f))
                         AccountButton(nav)
                     }

@@ -50,8 +50,8 @@ fun LoginScreen(adding: Boolean, onDone: () -> Unit) {
         ) {
             Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Image(painterResource("huefin.png"), "Huefin", Modifier.padding(top = 48.dp).size(108.dp).clip(RoundedCornerShape(24.dp)))
-                Text("huefin", fontSize = 46.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.5).sp)
+                Box(Modifier.padding(top = 48.dp)) { HuefinMark(108.dp) }
+                Wordmark(46.sp)
                 Text(if (adding) "Add a user or another server" else "Connect to your Jellyfin server", color = Hue.secondaryText)
                 // Servers found on this network: tap one instead of typing its address.
                 var found by remember { mutableStateOf<List<com.huefin.desktop.core.ServerDiscovery.Found>>(emptyList()) }

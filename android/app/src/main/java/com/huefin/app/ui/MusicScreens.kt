@@ -71,7 +71,7 @@ fun MiniPlayer() {
         }
         val d = AudioPlayer.duration
         Box(Modifier.fillMaxWidth().height(3.dp).background(Hue.hairline)) {
-            Box(Modifier.fillMaxWidth(if (d > 0) (AudioPlayer.position.toFloat() / d).coerceIn(0f, 1f) else 0f).fillMaxHeight().background(Hue.spectrum))
+            Box(Modifier.fillMaxWidth(if (d > 0) (AudioPlayer.position.toFloat() / d).coerceIn(0f, 1f) else 0f).fillMaxHeight().background(Accent.color))
         }
     }
     if (AudioPlayer.showNowPlaying) Dialog({ AudioPlayer.showNowPlaying = false }, DialogProperties(usePlatformDefaultWidth = false)) {
