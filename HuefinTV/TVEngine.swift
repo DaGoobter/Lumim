@@ -112,6 +112,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         view = root
 
         let overlay = UIHostingController(rootView: EngineOverlay(model: model, ui: ui, client: client))
+        overlayHost = overlay
         overlay.view.backgroundColor = .clear
         overlay.view.isUserInteractionEnabled = false
         addChild(overlay)
@@ -206,6 +207,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
     override func viewDidLoad() {
         super.viewDidLoad()
         attachCore()
+        watchOverlay()
         model.onCoreChange = { [weak self] in self?.attachCore() }
         model.displayInfo = { [weak self] in
             let m = self?.view.window?.avDisplayManager
@@ -276,6 +278,32 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
                                      tip.topAnchor.constraint(equalTo: view.topAnchor, constant: 60),
                                      tip.widthAnchor.constraint(equalToConstant: 1300), tip.heightAnchor.constraint(equalToConstant: 80)])
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { UIView.animate(withDuration: 0.4, animations: { tip.alpha = 0 }) { _ in tip.removeFromSuperview() } }
+    }
+
+    /// Nothing at all on top of the video unless there's something to show. Apple's player does the same: with the
+    /// picture alone on screen, the Apple TV can send it straight to the TV, timed by the hardware. A transparent
+    /// layer on top (even an empty one that redraws a few times a second for the clock) makes it composite the
+    /// whole 4K picture on every frame, and a composite that misses its moment is a held frame.
+    private var overlayHost: UIViewController?
+    private var overlayWatch: Timer?
+    private var lastReaction: UUID?
+    private var reactionUntil = Date.distantPast
+    private func watchOverlay() {
+        overlayWatch?.invalidate()
+        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateOverlayVisibility() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        overlayWatch = t
+    }
+    private func updateOverlayVisibility() {
+        let m = model
+        let socket = SessionSocket.shared
+        if let r = socket.reaction, r.id != lastReaction { lastReaction = r.id; reactionUntil = Date().addingTimeInterval(4) }
+        let needed = ui.showControls || ui.menu != nil || ui.button != nil || ui.scrubTime != nil
+            || m.subtitle != nil || m.isLoading || m.errorMessage != nil || m.activeSkip != nil
+            || m.upNextCountdown != nil || socket.notice != nil || Date() < reactionUntil
+        if let v = overlayHost?.view, v.isHidden == needed { v.isHidden = !needed }
     }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [view] }
@@ -383,6 +411,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
     private func close() {
         guard !closing else { return }
         closing = true
+        overlayWatch?.invalidate(); overlayWatch = nil
         hideTask?.cancel()
         let m = model
         MPVCore.resetDisplay(in: view.window)
