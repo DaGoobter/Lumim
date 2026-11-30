@@ -88,6 +88,9 @@ final class NativeCore: NSObject, EngineCore {
     var sharpParked = false
     /// iPhone/iPad: the video is floating in Picture in Picture (main thread).
     var pipActive = false
+    var pipReportSent = false
+    /// Asks the player to send a playback report now (main thread).
+    var onReportWanted: (() -> Void)?
     /// Between a seek being asked for and the reader actually flushing: what's on the queues is from before.
     private var seekInFlight = false
 
@@ -1880,7 +1883,30 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
         DispatchQueue.main.async { self.pipActive = true; self.onNote?("Picture in Picture starting"); self.parkSharp() }
     }
     func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) {
-        DispatchQueue.main.async { self.onNote?("Picture in Picture floating") }
+        DispatchQueue.main.async {
+            self.onNote?("Picture in Picture floating · \(self.pipState())")
+            // What the picture side looks like a little later (by then you've usually gone home), sent as a report
+            // automatically the first time, so a black little window can be looked into without you doing anything.
+            for delay in [3.0, 10.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.pipActive else { return }
+                    self.onNote?(String(format: "Picture in Picture after %.0f s · ", delay) + self.pipState())
+                    if delay == 10, !self.pipReportSent { self.pipReportSent = true; self.onReportWanted?() }
+                }
+            }
+        }
+    }
+    /// Everything about the picture that matters for a black little window.
+    func pipState() -> String {
+        let app: String = switch UIApplication.shared.applicationState { case .active: "in front"; case .inactive: "inactive"; default: "background" }
+        let st: String = switch layer.status { case .rendering: "rendering"; case .failed: "failed"; default: "unknown" }
+        let err = (layer.error as NSError?).map { " \($0.domain) \($0.code)" } ?? ""
+        lock.lock(); let q = videoQ.count; lock.unlock()
+        let (handed, late, _) = frameStats
+        return "app \(app) · layer \(st)\(err) · needs flush \(layer.requiresFlushToResumeDecoding) · wants more \(layer.isReadyForMoreMediaData)"
+            + " · queued \(q) · handed \(handed) late \(late) · clock \(String(format: "%.1f", time)) rate \(sync.rate)"
+            + " · in window \(view.window != nil) hidden \(view.isHidden || view.superview?.isHidden == true) size \(Int(view.bounds.width))x\(Int(view.bounds.height))"
+            + " · Sharp \(decodesPictures ? "on" : "off")"
     }
     func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
         DispatchQueue.main.async { self.pipActive = false; self.onNote?("Picture in Picture ended"); self.unparkSharp() }

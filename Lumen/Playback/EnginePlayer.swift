@@ -85,6 +85,9 @@ final class EnginePlayerModel {
         }
         #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
         (player as? NativeCore)?.onNote = { [weak self] note in self?.diary.note(note) }
+        #if os(iOS)
+        (player as? NativeCore)?.onReportWanted = { [weak self] in self?.diary.sendNow(client: self?.client, extra: "automatic report: Picture in Picture check") }
+        #endif
         #endif
         player.onEnd = { [weak self] reason in
             guard let self, !self.stopped else { return }
