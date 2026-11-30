@@ -1097,6 +1097,9 @@ struct PlayerMoreMenu: View {
             }
             Divider()
             Button { onInfo() } label: { Label("Stream Info", systemImage: "info.circle") }
+            Button { model.sendReport() } label: {
+                Label(model.reportSent ? "Report sent" : "Send a playback report", systemImage: model.reportSent ? "checkmark" : "paperplane")
+            }
         } label: {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: "ellipsis")

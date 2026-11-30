@@ -190,6 +190,13 @@ final class PlayerModel {
     @ObservationIgnored private var reportedMethod = "DirectPlay"
     /// Sent to the person's own server only when playback goes wrong (see PlaybackDiary).
     @ObservationIgnored private var diary: PlaybackDiary
+
+    /// "Send a playback report" from the player menu: everything about this playback, sent to your server now.
+    private(set) var reportSent = false
+    func sendReport() {
+        reportSent = true
+        diary.sendNow(client: client, extra: "report requested at \(Int(currentTime)) s · \(diagnostics.playMethod)")
+    }
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var uiTimeObserver: Any?
     @ObservationIgnored private var remoteTargets: [Any] = []

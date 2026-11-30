@@ -32,11 +32,14 @@ final class PiPSession: NSObject, AVPictureInPictureControllerDelegate {
             MainActor.assumeIsolated {
                 guard let f = PiPSession.shared.floating, !PiPSession.shared.screenClosed,
                       f.handle.pip?.isPictureInPictureActive == true else { return }
+                PiPSession.shared.playingWhenStopping = f.model.player.rate > 0
                 f.handle.pip?.stopPictureInPicture()
             }
         }
     }
     private var restoreDone: ((Bool) -> Void)?
+    /// Was the video playing when the little window shrank back? iOS pauses it on the way; it carries on after.
+    private var playingWhenStopping = false
     private(set) var restoring = false
 
     var isFloating: Bool { floating != nil }
@@ -137,12 +140,22 @@ final class PiPSession: NSObject, AVPictureInPictureControllerDelegate {
         }
     }
 
+    nonisolated func pictureInPictureControllerWillStopPictureInPicture(_ controller: AVPictureInPictureController) {
+        MainActor.assumeIsolated {
+            guard let f = floating, f.handle.pip === controller else { return }
+            if f.model.player.rate > 0 { playingWhenStopping = true }
+        }
+    }
+
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         MainActor.assumeIsolated {
             guard let f = floating, f.handle.pip === controller else { return }
             floating = nil
+            let resume = playingWhenStopping
+            playingWhenStopping = false
             if restoring {
                 restoring = false            // back in the full-screen player, which now owns the video
+                if resume, f.model.player.rate == 0 { f.model.player.play() }
                 if !screenClosed { candidate = f } // same screen keeps going; it can pop out again
                 screenClosed = false
             } else if screenClosed {

@@ -89,6 +89,7 @@ final class NativeCore: NSObject, EngineCore {
     /// iPhone/iPad: the video is floating in Picture in Picture (main thread).
     var pipActive = false
     var pipReportSent = false
+    var playingWhenPiPStopped = false
     var pipController: AVPictureInPictureController?
     var bgTokens: [NSObjectProtocol] = []
     /// Asks the player to send a playback report now (main thread).
@@ -1957,6 +1958,9 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
             + " · Sharp \(decodesPictures ? "on" : "off")"
     }
     func pictureInPictureControllerWillStopPictureInPicture(_ c: AVPictureInPictureController) {
+        // Remember whether it was playing: iOS pauses it on the way back into the app, and it should carry on.
+        let wasPlaying = !userPaused
+        DispatchQueue.main.async { self.playingWhenPiPStopped = wasPlaying }
         DispatchQueue.main.async {
             self.onNote?("Picture in Picture stopping · app \(UIApplication.shared.applicationState == .active ? "in front" : UIApplication.shared.applicationState == .background ? "background" : "inactive") · suspended \(c.isPictureInPictureSuspended) · possible \(c.isPictureInPicturePossible)")
         }
@@ -1967,7 +1971,14 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
         completionHandler(true)
     }
     func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
-        DispatchQueue.main.async { self.pipActive = false; self.onNote?("Picture in Picture ended"); self.unparkSharp() }
+        DispatchQueue.main.async {
+            self.pipActive = false; self.onNote?("Picture in Picture ended"); self.unparkSharp()
+            if self.playingWhenPiPStopped, self.userPaused, UIApplication.shared.applicationState != .background {
+                self.onNote?("carrying on playing after Picture in Picture")
+                self.play()
+            }
+            self.playingWhenPiPStopped = false
+        }
     }
     func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         DispatchQueue.main.async { self.pipActive = false; self.onNote?("Picture in Picture couldn't start: \(error.localizedDescription)"); self.unparkSharp() }
