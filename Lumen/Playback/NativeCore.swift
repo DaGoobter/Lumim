@@ -211,7 +211,7 @@ final class NativeCore: NSObject, EngineCore {
         guard #available(iOS 17.4, tvOS 17.4, *), case .playing = phase, !userPaused, sync.rate == 1 else { lastShown = nil; return }
         let fd = gridDuration > 0 ? gridDuration : (frameRate > 0 ? 1 / Double(frameRate) : 0)
         guard fd > 0, vsyncPeriod > 0, abs(fd / vsyncPeriod - 1) < 0.01 else { lastShown = nil; return }   // one frame per refresh
-        guard let pb = layer.sampleBufferRenderer.copyDisplayedPixelBuffer() else { return }
+        guard let pb = layer.sampleBufferRenderer.displayedPixelBuffer() else { return }
         defer { lastShown = pb }
         guard let prev = lastShown else { return }
         statsLock.lock(); screenChecks += 1; statsLock.unlock()
