@@ -17,6 +17,15 @@ extension JellyfinClient {
         for s in controllable + mine where s.deviceId != JellyfinClient.deviceId && !seen.contains(s.id) {
             seen.insert(s.id); out.append(s)
         }
+        // Leave out leftovers: a device that's already listed as controllable (an older session from before a
+        // reinstall), and anything not controllable that hasn't been active for 10 minutes.
+        let controllableNames = Set(out.filter { $0.supportsRemoteControl == true }.compactMap { $0.deviceName })
+        out = out.filter { s in
+            if s.supportsRemoteControl == true { return true }
+            if let n = s.deviceName, controllableNames.contains(n) { return false }
+            if let t = s.lastActive, Date().timeIntervalSince(t) > 600 { return false }
+            return true
+        }
         func rank(_ s: AdminSession) -> Int { (s.supportsRemoteControl == true ? 0 : 2) + (s.nowPlayingItem != nil ? 0 : 1) }
         return out.sorted { (rank($0), $0.deviceName ?? "") < (rank($1), $1.deviceName ?? "") }
     }
@@ -64,7 +73,7 @@ struct RemoteView: View {
                                 Image(systemName: icon(s)).frame(width: 28).accessibilityHidden(true)
                                 VStack(alignment: .leading) {
                                     Text(s.deviceName ?? "Device").font(.headline)
-                                    Text(ok ? (s.nowPlayingItem.map { "Playing \($0.displayTitle)" } ?? (s.client ?? "Idle"))
+                                    Text(ok ? ([s.client ?? "Idle", s.nowPlayingItem.map { "Playing \($0.displayTitle)" }].compactMap { $0 }.joined(separator: " · "))
                                             : "Can't be controlled yet: open \(s.client ?? "Huefin") on it (or update it), then wait a moment")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
