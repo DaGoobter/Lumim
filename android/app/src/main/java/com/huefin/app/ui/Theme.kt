@@ -229,19 +229,18 @@ fun Modifier.outlined(radius: androidx.compose.ui.unit.Dp = 16.dp, line: android
     return this.clip(shape).border(1.dp, Hue.hairline, shape)
 }
 
-/** Sora for everything (bundled in assets/fonts, OFL licence beside it): the same type as every Huefin app. */
+/** Sora for everything (bundled as app font resources, res/font; OFL licence): the same type as every Huefin app. */
+@Suppress("UNUSED_PARAMETER")
 private fun huefinTypography(assets: android.content.res.AssetManager): androidx.compose.material3.Typography {
     val t = androidx.compose.material3.Typography()
-    val family = runCatching {
-        androidx.compose.ui.text.font.FontFamily(
-            androidx.compose.ui.text.font.Font("fonts/Sora-400.ttf", assets, FontWeight.Normal),
-            androidx.compose.ui.text.font.Font("fonts/Sora-600.ttf", assets, FontWeight.Medium),
-            androidx.compose.ui.text.font.Font("fonts/Sora-600.ttf", assets, FontWeight.SemiBold),
-            androidx.compose.ui.text.font.Font("fonts/Sora-700.ttf", assets, FontWeight.Bold),
-            androidx.compose.ui.text.font.Font("fonts/Sora-800.ttf", assets, FontWeight.ExtraBold),
-            androidx.compose.ui.text.font.Font("fonts/Sora-800.ttf", assets, FontWeight.Black),
-        )
-    }.getOrNull() ?: return t
+    val family = androidx.compose.ui.text.font.FontFamily(
+        androidx.compose.ui.text.font.Font(com.huefin.app.R.font.sora_400, FontWeight.Normal),
+        androidx.compose.ui.text.font.Font(com.huefin.app.R.font.sora_600, FontWeight.Medium),
+        androidx.compose.ui.text.font.Font(com.huefin.app.R.font.sora_600, FontWeight.SemiBold),
+        androidx.compose.ui.text.font.Font(com.huefin.app.R.font.sora_700, FontWeight.Bold),
+        androidx.compose.ui.text.font.Font(com.huefin.app.R.font.sora_800, FontWeight.ExtraBold),
+        androidx.compose.ui.text.font.Font(com.huefin.app.R.font.sora_800, FontWeight.Black),
+    )
     fun f(s: androidx.compose.ui.text.TextStyle) = s.copy(fontFamily = family)
     return t.copy(displayLarge = f(t.displayLarge), displayMedium = f(t.displayMedium), displaySmall = f(t.displaySmall),
         headlineLarge = f(t.headlineLarge), headlineMedium = f(t.headlineMedium), headlineSmall = f(t.headlineSmall),
