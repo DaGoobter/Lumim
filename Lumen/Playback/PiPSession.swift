@@ -174,6 +174,10 @@ enum PiPGraveyard {
     private static var activeSince: Date? = UIApplication.shared.applicationState == .active ? Date() : nil
     private static var watching = false
 
+    /// How many retired controllers are being kept, and whether any is somehow floating (for problem reports).
+    static var summary: String {
+        "\(graves.count) retired, \(graves.filter { $0.controller.isPictureInPictureActive }.count) of them floating"
+    }
     static func retire(_ controller: AVPictureInPictureController?, keeping keep: [AnyObject?] = []) {
         guard let controller else { return }
         controller.canStartPictureInPictureAutomaticallyFromInline = false

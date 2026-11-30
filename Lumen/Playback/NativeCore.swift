@@ -89,6 +89,7 @@ final class NativeCore: NSObject, EngineCore {
     /// iPhone/iPad: the video is floating in Picture in Picture (main thread).
     var pipActive = false
     var pipReportSent = false
+    weak var pipController: AVPictureInPictureController?
     var bgTokens: [NSObjectProtocol] = []
     /// Asks the player to send a playback report now (main thread).
     var onReportWanted: (() -> Void)?
@@ -1611,10 +1612,16 @@ final class NativeCore: NSObject, EngineCore {
     func play() {
         userPaused = false
         if case .playing = phase { startClock(at: sync.currentTime().seconds) }
+        #if os(iOS)
+        pipController?.invalidatePlaybackState()
+        #endif
     }
     func pause() {
         userPaused = true
         sync.rate = 0
+        #if os(iOS)
+        pipController?.invalidatePlaybackState()
+        #endif
     }
     func seek(to seconds: Double) {
         let s = max(0, durationSeconds > 0 ? min(seconds, durationSeconds - 0.5) : seconds)
@@ -1873,6 +1880,7 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
         let c = AVPictureInPictureController(contentSource: source)
         c.canStartPictureInPictureAutomaticallyFromInline = true
         c.delegate = self
+        pipController = c
         // The controller calls back into this core; keep the core alive for as long as the controller exists (a
         // controller kept around after a switch of core called into a freed one and crashed the app).
         objc_setAssociatedObject(c, &NativeCore.pipOwnerKey, self, .OBJC_ASSOCIATION_RETAIN)
@@ -1888,7 +1896,7 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
     func watchBackground() {
         bgTokens.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.onNote?("app went to the background · PiP active \(self.pipActive) · " + self.pipState())
+            self.onNote?("app went to the background · PiP active \(self.pipActive) · " + self.pipState() + " · old PiP windows: " + MainActor.assumeIsolated { PiPGraveyard.summary + " · Apple-player PiP floating \(PiPSession.shared.isFloating)" })
             DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
                 guard let self, UIApplication.shared.applicationState == .background, self.currentURL != nil else { return }
                 self.onNote?("10 s in the background · PiP active \(self.pipActive) · " + self.pipState())
@@ -1929,6 +1937,16 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
             + " · in window \(view.window != nil) hidden \(view.isHidden || view.superview?.isHidden == true) size \(Int(view.bounds.width))x\(Int(view.bounds.height))"
             + " · Sharp \(decodesPictures ? "on" : "off")"
     }
+    func pictureInPictureControllerWillStopPictureInPicture(_ c: AVPictureInPictureController) {
+        DispatchQueue.main.async {
+            self.onNote?("Picture in Picture stopping · app \(UIApplication.shared.applicationState == .active ? "in front" : UIApplication.shared.applicationState == .background ? "background" : "inactive") · suspended \(c.isPictureInPictureSuspended) · possible \(c.isPictureInPicturePossible)")
+        }
+    }
+    func pictureInPictureController(_ c: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
+        // The full-screen player never went away: the video slides straight back into it.
+        DispatchQueue.main.async { self.onNote?("Picture in Picture: back to full screen") }
+        completionHandler(true)
+    }
     func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
         DispatchQueue.main.async { self.pipActive = false; self.onNote?("Picture in Picture ended"); self.unparkSharp() }
     }
@@ -1955,7 +1973,11 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
         seek(to: time)
     }
     func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying playing: Bool) {
-        DispatchQueue.main.async { playing ? self.play() : self.pause() }
+        DispatchQueue.main.async {
+            self.onNote?("Picture in Picture asked to \(playing ? "play" : "pause") · app \(UIApplication.shared.applicationState == .active ? "in front" : UIApplication.shared.applicationState == .background ? "background" : "inactive")")
+            playing ? self.play() : self.pause()
+            c.invalidatePlaybackState()
+        }
     }
     func pictureInPictureControllerTimeRangeForPlayback(_ c: AVPictureInPictureController) -> CMTimeRange {
         CMTimeRange(start: .zero, duration: CMTime(seconds: max(durationSeconds, 1), preferredTimescale: 600))
