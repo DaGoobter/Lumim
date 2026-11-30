@@ -582,7 +582,8 @@ final class NativeCore: NSObject, EngineCore {
         var up: VideoUpscaler? = VideoUpscaler.plan(format: format, screen: screenPixels).flatMap { VideoUpscaler(format: format, plan: $0) }
         #if os(tvOS)
         // Test mode C: decode ahead (not for Dolby Vision, whose picture data must reach the screen undecoded).
-        let dvDecoded = UserDefaults.standard.bool(forKey: "huefin.dvDecoded")   // experiment: Dolby Vision through C too
+        // Experiment: Dolby Vision through C too (on unless turned off).
+        let dvDecoded = UserDefaults.standard.object(forKey: "huefin.dvDecoded.v2") as? Bool ?? true
         if up == nil, Self.presentMode == "decoded", dvProfile == 0 || dvDecoded { up = VideoUpscaler.decodeAhead(format: format) }
         if dvProfile > 0 && Self.presentMode == "decoded" {
             let state = !dvDecoded ? "switch off" : (up?.decodeOnly == true ? "running" : "couldn't start the decoder for this Dolby Vision video")

@@ -198,7 +198,7 @@ struct TVSettingsView: View {
     @AppStorage(UpscalePrefs.key) private var upscale = true
     @AppStorage(PlaybackPrefs.keys.engine) private var engine = PlaybackEngine.auto.rawValue
     @AppStorage("huefin.presentMode") private var presentMode = "decoded"
-    @AppStorage("huefin.dvDecoded") private var dvDecoded = false
+    @AppStorage("huefin.dvDecoded.v2") private var dvDecoded = true
 
     var body: some View {
         @Bindable var app = app
