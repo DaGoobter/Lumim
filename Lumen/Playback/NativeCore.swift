@@ -83,6 +83,9 @@ final class NativeCore: NSObject, EngineCore {
     /// The same, readable from the clock (under statsLock), and whether Huefin decodes the pictures itself.
     private var shownEdge = -Double.infinity
     private var decodesPictures = false
+    /// iPhone/iPad: builds Huefin Sharp again after Picture in Picture (main thread).
+    var rebuildSharp: (() -> VideoUpscaler?)?
+    var sharpParked = false
     /// Between a seek being asked for and the reader actually flushing: what's on the queues is from before.
     private var seekInFlight = false
 
@@ -603,15 +606,28 @@ final class NativeCore: NSObject, EngineCore {
             }
         }
         #endif
-        up?.onGiveUp = { [weak self] in
+        let giveUp: () -> Void = { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.videoFeed.sync { self.upscaler = nil }
                 self.statsLock.lock(); self.decodesPictures = false; self.statsLock.unlock()
                 self.upscaleLabel = nil
+                self.rebuildSharp = nil
                 self.seek(to: self.time)   // back to the normal path from the nearest keyframe
             }
         }
+        up?.onGiveUp = giveUp
+        #if os(iOS)
+        if up != nil {
+            let sp = screenPixels
+            let make: () -> VideoUpscaler? = {
+                let u = VideoUpscaler.plan(format: format, screen: sp).flatMap { VideoUpscaler(format: format, plan: $0) }
+                u?.onGiveUp = giveUp
+                return u
+            }
+            DispatchQueue.main.async { [weak self] in self?.rebuildSharp = make }
+        }
+        #endif
         videoFeed.sync { self.upscaler = up }
         statsLock.lock(); decodesPictures = up != nil; statsLock.unlock()
         let label = up?.label
@@ -1823,14 +1839,47 @@ final class NativeCore: NSObject, EngineCore {
 // MARK: - iPhone / iPad Picture in Picture
 
 #if os(iOS)
-extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate {
+extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureInPictureControllerDelegate {
     /// Picture in Picture straight from the engine's own layer (no hand-off to another player).
     func makePiPController() -> AVPictureInPictureController? {
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return nil }
         let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: layer, playbackDelegate: self)
         let c = AVPictureInPictureController(contentSource: source)
         c.canStartPictureInPictureAutomaticallyFromInline = true
+        c.delegate = self
         return c
+    }
+
+    // Huefin Sharp enlarges pictures on the GPU with its own decoder, and iOS stops both the moment the app goes to
+    // the background: the little window went black after swiping home. While floating, Apple's decoder (which is
+    // allowed to keep going for Picture in Picture) shows the video instead; Sharp comes back afterwards.
+    func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
+        DispatchQueue.main.async { self.parkSharp() }
+    }
+    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
+        DispatchQueue.main.async { self.unparkSharp() }
+    }
+    func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        DispatchQueue.main.async { self.unparkSharp() }
+    }
+    private func parkSharp() {
+        guard rebuildSharp != nil, !sharpParked else { return }
+        var had = false
+        videoFeed.sync { had = upscaler != nil; upscaler = nil }
+        guard had else { return }
+        sharpParked = true
+        statsLock.lock(); decodesPictures = false; statsLock.unlock()
+        onNote?("Picture in Picture: Apple's decoder shows the video while it floats (Huefin Sharp paused)")
+        seek(to: time)
+    }
+    private func unparkSharp() {
+        guard sharpParked else { return }
+        sharpParked = false
+        guard UIApplication.shared.applicationState != .background, let up = rebuildSharp?() else { return }
+        videoFeed.sync { upscaler = up }
+        statsLock.lock(); decodesPictures = true; statsLock.unlock()
+        onNote?("Picture in Picture ended: Huefin Sharp back on")
+        seek(to: time)
     }
     func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying playing: Bool) {
         DispatchQueue.main.async { playing ? self.play() : self.pause() }
