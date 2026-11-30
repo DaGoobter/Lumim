@@ -51,17 +51,67 @@ object Seerr {
     val isConfigured get() = baseURL != null && signedIn
     val needsSignIn get() = baseURL != null && !signedIn
 
+    private var lastLook = 0L
+
+    /** Find Seerr for this profile: saved here, shared from another of your devices through your Jellyfin account,
+     *  or found next to the Jellyfin server. Connecting once on any device connects all of them. */
     suspend fun activate(key: String?, jellyfinURL: String?) {
-        if (key == accountKey && baseURL != null) return
+        val now = System.currentTimeMillis()
+        if (key == accountKey && (signedIn || now - lastLook < 60_000)) return
+        lastLook = now
         accountKey = key; signedIn = false; canManage = false
         cookie = key?.let { Prefs.string("seerr.cookie.$it") }
-        baseURL = key?.let { Prefs.string("prism.seerr.$it") } ?: discover(jellyfinURL)
-        if (baseURL != null && cookie != null) refreshMe()
+        baseURL = key?.let { Prefs.string("prism.seerr.$it") }
+        if (baseURL != null && cookie != null) { refreshMe(); if (signedIn) saveShared() }
+        if (!signedIn) loadShared()?.let { (address, session) ->
+            baseURL = address
+            if (session != null) {
+                cookie = session; refreshMe()
+                if (signedIn) key?.let { Prefs.set("prism.seerr.$it", address); Prefs.set("seerr.cookie.$it", session) }
+            }
+        }
+        if (baseURL == null) baseURL = discover(jellyfinURL)
+    }
+
+    private const val PREFS_ID = "huefin-requests"
+
+    /** The requests address and sign-in, kept with your own Jellyfin account (only you and the server's admins can read it). */
+    private suspend fun loadShared(): Pair<String, String?>? {
+        val jf = AppState.client ?: return null
+        val uid = jf.userId ?: return null
+        val obj = runCatching { JellyfinJson.parseToJsonElement(jf.send("DisplayPreferences/$PREFS_ID", mapOf("userId" to uid, "client" to "huefin"), "GET")) }.getOrNull()
+        val prefs = obj.obj("CustomPrefs") ?: return null
+        val address = prefs.str("seerrAddress")?.takeIf { it.isNotBlank() } ?: return null
+        return address to prefs.str("seerrSession")?.takeIf { it.isNotBlank() }
+    }
+
+    private suspend fun saveShared() {
+        val jf = AppState.client ?: return
+        val uid = jf.userId ?: return
+        val base = baseURL ?: return
+        val current = runCatching { JellyfinJson.parseToJsonElement(jf.send("DisplayPreferences/$PREFS_ID", mapOf("userId" to uid, "client" to "huefin"), "GET")) as? JsonObject }.getOrNull()
+        val prefs = (current?.obj("CustomPrefs") ?: JsonObject(emptyMap())).toMutableMap()
+        prefs["seerrAddress"] = JsonPrimitive(base); prefs["seerrSession"] = JsonPrimitive(cookie ?: "")
+        val body = (current ?: JsonObject(emptyMap())).toMutableMap()
+        body["CustomPrefs"] = JsonObject(prefs); body["Id"] = JsonPrimitive(PREFS_ID); body["Client"] = JsonPrimitive("huefin")
+        mapOf("SortBy" to JsonPrimitive("SortName"), "SortOrder" to JsonPrimitive("Ascending"), "ScrollDirection" to JsonPrimitive("Horizontal"),
+            "RememberIndexing" to JsonPrimitive(false), "RememberSorting" to JsonPrimitive(false), "ShowBackdrop" to JsonPrimitive(true),
+            "ShowSidebar" to JsonPrimitive(false), "PrimaryImageHeight" to JsonPrimitive(0), "PrimaryImageWidth" to JsonPrimitive(0))
+            .forEach { (k, v) -> if (k !in body) body[k] = v }
+        runCatching { jf.send("DisplayPreferences/$PREFS_ID", mapOf("userId" to uid, "client" to "huefin"), "POST", JsonObject(body)) }
     }
 
     /** Seerr usually lives at requests.<your Jellyfin domain>. */
     private suspend fun discover(jellyfinURL: String?): String? = withContext(Dispatchers.IO) {
         val host = jellyfinURL?.substringAfter("://")?.substringBefore("/")?.substringBefore(":") ?: return@withContext null
+        // Seerr on the same machine as Jellyfin, on its usual port (home network or an IP address).
+        val local = runCatching {
+            http.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
+                .newCall(Request.Builder().url("http://$host:5055/api/v1/settings/public").build()).execute().use { r ->
+                    r.isSuccessful && JellyfinJson.parseToJsonElement(r.body?.string() ?: "").let { it.bool("initialized") == true && it.int("mediaServerType") == 2 }
+                }
+        }.getOrDefault(false)
+        if (local) return@withContext "http://$host:5055"
         if (!host.contains(".") || host.split(".").last().all { it.isDigit() }) return@withContext null
         val parts = host.split(".")
         val root = if (parts.size > 2 && parts[0] != "www" && !host.endsWith(".duckdns.org")) parts.drop(1).joinToString(".") else host
@@ -92,12 +142,14 @@ object Seerr {
         accountKey?.let { Prefs.set("prism.seerr.$it", raw) }
         refreshMe()
         if (!signedIn) throw HttpError(401)
+        saveShared()   // your other devices connect from this, no second sign-in
     }
 
     suspend fun signOut() {
         runCatching { call("POST", "auth/logout") }
         accountKey?.let { Prefs.set("prism.seerr.$it", null); Prefs.set("seerr.cookie.$it", null) }
         cookie = null; signedIn = false
+        saveShared()
     }
 
     private suspend fun refreshMe() {

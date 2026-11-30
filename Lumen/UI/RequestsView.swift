@@ -36,7 +36,7 @@ struct RequestsView: View {
             }
         }
         .task(id: app.session?.key) {
-            await seerr.activate(accountKey: app.session?.key, jellyfinURL: app.session?.serverURL)
+            await seerr.activate(accountKey: app.session?.key, jellyfinURL: app.session?.serverURL, client: app.client)
         }
         .sheet(item: $selected) { r in SeerrDetailSheet(result: r) }
     }

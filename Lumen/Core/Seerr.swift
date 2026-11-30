@@ -60,23 +60,84 @@ final class Seerr {
     /// Found Seerr, but this profile hasn't signed in to it yet.
     var needsSignIn: Bool { baseURL != nil && !signedIn }
 
-    /// Find Seerr for this Huefin profile (saved, or found next to the Jellyfin server) and check the sign-in.
-    func activate(accountKey: String?, jellyfinURL: String? = nil) async {
-        guard accountKey != self.accountKey || baseURL == nil else { return }
+    /// The Jellyfin account this profile belongs to: where the requests sign-in is shared between your devices.
+    @ObservationIgnored private var jellyfin: JellyfinClient?
+    @ObservationIgnored private var lastLook = Date.distantPast
+
+    /// Find Seerr for this Huefin profile (saved on this device, shared from another of your devices through your
+    /// Jellyfin account, or found next to the Jellyfin server) and check the sign-in.
+    func activate(accountKey: String?, jellyfinURL: String? = nil, client: JellyfinClient? = nil) async {
+        if let client { jellyfin = client }
+        // Same profile: only look again if not connected yet, at most once a minute (another device may have
+        // connected in the meantime).
+        let now = Date()
+        guard accountKey != self.accountKey || (!signedIn && now.timeIntervalSince(lastLook) > 60) else { return }
+        lastLook = now
         self.accountKey = accountKey
         signedIn = false
         canManage = false
         cookie = accountKey.flatMap { Keychain.load("seerr.\($0)") }.flatMap { String(data: $0, encoding: .utf8) }
         if let key = accountKey, let raw = UserDefaults.standard.string(forKey: "prism.seerr.\(key)"), let url = URL(string: raw) {
             baseURL = url
-        } else {
-            baseURL = await Self.discover(near: jellyfinURL)
         }
-        if baseURL != nil, cookie != nil { await refreshMe() }
+        if baseURL != nil, cookie != nil {
+            await refreshMe()
+            // Connected on this device: make sure your other devices can use it too.
+            if signedIn { await saveShared() }
+        }
+        // Not connected here yet: another of your devices may already be (signed in to requests once, anywhere).
+        if !signedIn, let shared = await loadShared() {
+            baseURL = shared.address
+            if let c = shared.cookie {
+                cookie = c
+                await refreshMe()
+                if signedIn, let key = accountKey {
+                    UserDefaults.standard.set(shared.address.absoluteString, forKey: "prism.seerr.\(key)")
+                    if let d = c.data(using: .utf8) { Keychain.save(d, key: "seerr.\(key)") }
+                }
+            }
+        }
+        if baseURL == nil { baseURL = await Self.discover(near: jellyfinURL) }
+    }
+
+    // MARK: Shared through your Jellyfin account
+
+    private static let prefsId = "huefin-requests"
+
+    /// The requests address and sign-in, kept with your own Jellyfin account (only you and the server's admins can
+    /// read it), so connecting once on any device connects all of them.
+    private func loadShared() async -> (address: URL, cookie: String?)? {
+        guard let jf = jellyfin, let uid = jf.userId,
+              let data = try? await jf.send("DisplayPreferences/\(Self.prefsId)", query: ["userId": uid, "client": "huefin"], method: "GET"),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let prefs = obj["CustomPrefs"] as? [String: Any],
+              let raw = prefs["seerrAddress"] as? String, !raw.isEmpty, let url = URL(string: raw) else { return nil }
+        let c = (prefs["seerrSession"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return (url, c)
+    }
+
+    private func saveShared() async {
+        guard let jf = jellyfin, let uid = jf.userId, let base = baseURL else { return }
+        var obj: [String: Any] = [:]
+        if let data = try? await jf.send("DisplayPreferences/\(Self.prefsId)", query: ["userId": uid, "client": "huefin"], method: "GET"),
+           let got = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { obj = got }
+        var prefs = obj["CustomPrefs"] as? [String: Any] ?? [:]
+        prefs["seerrAddress"] = base.absoluteString
+        prefs["seerrSession"] = cookie ?? ""
+        obj["CustomPrefs"] = prefs
+        obj["Id"] = Self.prefsId
+        obj["Client"] = "huefin"
+        for (k, v) in ["SortBy": "SortName", "SortOrder": "Ascending", "ScrollDirection": "Horizontal"] as [String: Any] where obj[k] == nil { obj[k] = v }
+        for (k, v) in ["RememberIndexing": false, "RememberSorting": false, "ShowBackdrop": true, "ShowSidebar": false] as [String: Any] where obj[k] == nil { obj[k] = v }
+        for k in ["PrimaryImageHeight", "PrimaryImageWidth"] where obj[k] == nil { obj[k] = 0 }
+        _ = try? await jf.send("DisplayPreferences/\(Self.prefsId)", query: ["userId": uid, "client": "huefin"], method: "POST", body: obj)
     }
 
     /// Seerr usually lives at requests.<your Jellyfin domain>. Confirm it's a Seerr that uses Jellyfin.
     static func discover(near jellyfinURL: String?) async -> URL? {
+        // Seerr on the same machine as Jellyfin, on its usual port (home network or an IP address).
+        if let raw = jellyfinURL, let host = URL(string: raw)?.host, !host.isEmpty,
+           let url = URL(string: "http://\(host):5055"), await isSeerr(url) { return url }
         guard let raw = jellyfinURL, let host = URL(string: raw)?.host, !host.isEmpty,
               host.contains("."), Int(host.split(separator: ".").last ?? "") == nil else { return nil }
         let parts = host.split(separator: ".")
@@ -98,10 +159,19 @@ final class Seerr {
         return nil
     }
 
+    private static func isSeerr(_ base: URL) async -> Bool {
+        guard let probe = URL(string: base.absoluteString + "/api/v1/settings/public") else { return false }
+        var req = URLRequest(url: probe)
+        req.timeoutInterval = 3
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return obj["initialized"] as? Bool == true && (obj["mediaServerType"] as? Int) == 2
+    }
+
     /// Sign in to requests with the same username and password used for Huefin (right after Huefin sign-in).
-    func autoConnect(accountKey: String, jellyfinURL: String, username: String, password: String) async {
+    func autoConnect(accountKey: String, jellyfinURL: String, username: String, password: String, client: JellyfinClient? = nil) async {
         self.accountKey = nil
-        await activate(accountKey: accountKey, jellyfinURL: jellyfinURL)
+        await activate(accountKey: accountKey, jellyfinURL: jellyfinURL, client: client)
         guard let base = baseURL, !signedIn else { return }
         try? await signIn(address: base.absoluteString, username: username, password: password)
     }
@@ -116,6 +186,7 @@ final class Seerr {
         if let key = accountKey { UserDefaults.standard.set(raw, forKey: "prism.seerr.\(key)") }
         await refreshMe()
         if !signedIn { throw JellyfinError.http(401) }
+        await saveShared()   // your other devices connect from this, no second sign-in
     }
 
     func signOut() async {
@@ -126,6 +197,7 @@ final class Seerr {
         }
         cookie = nil
         signedIn = false
+        await saveShared()
     }
 
     private func refreshMe() async {

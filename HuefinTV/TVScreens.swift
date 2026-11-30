@@ -499,7 +499,7 @@ struct TVSearchView: View {
             guard q.count >= 2 else { results = []; requests = []; return }
             try? await Task.sleep(for: .milliseconds(350))
             results = (try? await app.client?.search(q)) ?? []
-            await Seerr.shared.activate(accountKey: app.session?.key, jellyfinURL: app.session?.serverURL)
+            await Seerr.shared.activate(accountKey: app.session?.key, jellyfinURL: app.session?.serverURL, client: app.client)
             if Seerr.shared.isConfigured {
                 let have = Set(results.compactMap { $0.name?.lowercased() })
                 requests = await Seerr.shared.search(q).filter { $0.status != 5 && !have.contains($0.title.lowercased()) }

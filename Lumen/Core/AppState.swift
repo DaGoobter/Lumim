@@ -335,7 +335,7 @@ final class AppState {
         adopt(client: client, info: info, auth: auth)
         // Connect requests (Seerr) with the same sign-in, so search can offer "Request it".
         if let s = session {
-            Task { await Seerr.shared.autoConnect(accountKey: s.key, jellyfinURL: s.serverURL, username: username, password: password) }
+            Task { await Seerr.shared.autoConnect(accountKey: s.key, jellyfinURL: s.serverURL, username: username, password: password, client: self.client) }
         }
     }
 

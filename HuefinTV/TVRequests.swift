@@ -15,7 +15,7 @@ struct TVRequestsView: View {
         Group {
             if seerr.isConfigured { content } else { TVSeerrConnect() }
         }
-        .task(id: app.session?.key) { await seerr.activate(accountKey: app.session?.key, jellyfinURL: app.session?.serverURL) }
+        .task(id: app.session?.key) { await seerr.activate(accountKey: app.session?.key, jellyfinURL: app.session?.serverURL, client: app.client) }
     }
 
     private var content: some View {

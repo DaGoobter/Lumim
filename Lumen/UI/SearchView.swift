@@ -108,7 +108,7 @@ struct SearchView: View {
             }
         }
         .task(id: app.session?.key) {
-            await Seerr.shared.activate(accountKey: app.session?.key, jellyfinURL: app.session?.serverURL)
+            await Seerr.shared.activate(accountKey: app.session?.key, jellyfinURL: app.session?.serverURL, client: app.client)
         }
     }
 
