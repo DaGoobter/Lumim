@@ -12,6 +12,7 @@ import android.view.SurfaceView
 import android.view.View
 import com.huefin.app.core.DeviceProfile
 import dev.jdtech.mpv.MPVLib
+import kotlin.math.roundToInt
 
 /**
  * The Huefin Engine (mpv + libplacebo + FFmpeg): plays nearly any file straight from the original.
@@ -22,7 +23,6 @@ import dev.jdtech.mpv.MPVLib
  * - **Accurate rendering**: libplacebo draws the picture. It reshapes Dolby Vision Profile 5 into its true
  *   colours (no purple and green) and tone-maps HDR properly for screens that can't show HDR.
  */
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MpvBackend(context: Context) : Backend {
     override val name = "Huefin Engine"
     override var onEnded: () -> Unit = {}
@@ -78,7 +78,7 @@ class MpvBackend(context: Context) : Backend {
                     matchFrameRate()
                 }
                 MPV_EVENT_PLAYBACK_RESTART -> main.post {
-                    if (!readySent) { readySent = true; com.huefin.app.core.CrashReport.engineStarting(false); onReady() }
+                    if (!readySent) { readySent = true; com.huefin.app.core.CrashReport.engineStarting(false); onReady(); startCropScan() }
                 }
                 // With keep-open, a file that finishes stays open (eof-reached), so an end here is a stop or a failure.
                 MPV_EVENT_END_FILE -> main.post {
@@ -144,7 +144,7 @@ class MpvBackend(context: Context) : Backend {
         if (hdrScreen && hdrBase && screenTakesIt && hasDecoder) {
             pictureMode = "passthrough"
             // The decoder stretches its picture over the whole view, so the view itself takes the picture's shape.
-            frame?.setAspectRatio(hintAspect)
+            frame?.frameAspect = hintAspect
             mpv.setPropertyString("hwdec", "mediacodec")
             setVo("mediacodec_embed")
         } else {
@@ -155,7 +155,7 @@ class MpvBackend(context: Context) : Backend {
             // the copy path to keep its 10-bit colour for libplacebo.
             val sdr = r.isEmpty() || r == "SDR"
             mpv.setPropertyString("hwdec", when { profile5 -> "no"; sdr -> "mediacodec,mediacodec-copy"; else -> "mediacodec-copy" })
-            frame?.setAspectRatio(0f)   // libplacebo fits the picture itself; the view fills the screen
+            frame?.frameAspect = 0f   // libplacebo fits the picture itself; the view fills the screen
             setVo("gpu-next")
         }
         pictureChosen = true
@@ -166,7 +166,7 @@ class MpvBackend(context: Context) : Backend {
      *  first and leaves it sized for itself when the decoder then draws there directly. */
     private var pictureChosen = false
     private fun setVo(v: String) { vo = v; if (surfaceAttached) mpv.setPropertyString("vo", v) }
-    private var frame: androidx.media3.ui.AspectRatioFrameLayout? = null
+    private var frame: PictureFrame? = null
 
     private var surfaceView: SurfaceView? = null
     private var surfaceW = 0
@@ -182,9 +182,10 @@ class MpvBackend(context: Context) : Backend {
         mpv.setPropertyString("android-surface-size", "${w}x$h")
     }
 
-    override fun createView(context: Context): View = androidx.media3.ui.AspectRatioFrameLayout(context).also { f ->
-        f.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-        f.setAspectRatio(if (pictureMode == "passthrough") hintAspect else 0f)
+    override fun createView(context: Context): View = PictureFrame(context).also { f ->
+        f.frameAspect = if (pictureMode == "passthrough") hintAspect else 0f
+        f.crop = cropNow
+        f.fill = fill
         frame = f
         f.addView(createSurface(context), android.widget.FrameLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.Gravity.CENTER))
@@ -232,6 +233,7 @@ class MpvBackend(context: Context) : Backend {
         readySent = false; loaded = false; externalSubs = subtitles
         timePos = startMs / 1000.0
         val go = {
+            resetCrop()
             configurePicture()
             mpv.setPropertyString("start", if (startMs > 0) "%.3f".format(java.util.Locale.US, startMs / 1000.0) else "none")
             mpv.command(arrayOf("loadfile", url, "replace"))
@@ -280,9 +282,69 @@ class MpvBackend(context: Context) : Backend {
         mpv.setPropertyString("audio-channels", if (on) "stereo" else "auto")
         mpv.setPropertyString("af", if (on) "lavfi=[acompressor=threshold=-26dB:ratio=3:attack=10:release=250:makeup=8],lavfi=[alimiter=limit=0.89]" else "")
     }
+    private var fill = false
     override fun setFill(fill: Boolean) {
+        this.fill = fill
         mpv.setPropertyDouble("panscan", if (fill) 1.0 else 0.0)
-        frame?.resizeMode = if (fill) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+        frame?.fill = fill
+    }
+
+    // ---- Baked-in black bars ----
+    // 4K Blu-rays store wide films (2.39:1) in a 16:9 frame with the black bars as part of the picture, so on a phone
+    // screen wider than 16:9 the film sat in a small box with black on every side. A few snapshots of the picture
+    // early on find where the film is; then the bars are cut off and the film fills the screen.
+    private var cropNow = android.graphics.RectF(0f, 0f, 1f, 1f)
+    private val cropSamples = mutableListOf<android.graphics.RectF>()
+    private var cropRun = 0
+
+    private fun resetCrop() {
+        cropRun++
+        cropSamples.clear()
+        cropNow = android.graphics.RectF(0f, 0f, 1f, 1f)
+        frame?.crop = cropNow
+        runCatching { mpv.setPropertyString("video-crop", "") }
+    }
+
+    private fun startCropScan() {
+        val run = cropRun
+        listOf(2500L, 6000L, 11000L, 18000L, 28000L, 45000L).forEach { delay ->
+            main.postDelayed({ if (run == cropRun) scanCrop(run) }, delay)
+        }
+    }
+
+    private fun scanCrop(run: Int) {
+        if (released || !loaded || !surfaceAttached || fill || cropSamples.size >= 6) return
+        if (cropNow != android.graphics.RectF(0f, 0f, 1f, 1f)) return   // already decided
+        val sv = surfaceView ?: return
+        // Where the whole video frame is drawn on the surface.
+        val area = if (pictureMode == "passthrough") android.graphics.RectF(0f, 0f, sv.width.toFloat(), sv.height.toFloat()) else {
+            val w = mpv.getPropertyInt("osd-dimensions/w") ?: 0; val h = mpv.getPropertyInt("osd-dimensions/h") ?: 0
+            if (w <= 0 || h <= 0) return
+            val k = sv.width.toFloat() / w   // the surface and mpv's idea of it are the same size; guard anyway
+            android.graphics.RectF((mpv.getPropertyInt("osd-dimensions/ml") ?: 0) * k, (mpv.getPropertyInt("osd-dimensions/mt") ?: 0) * k,
+                (w - (mpv.getPropertyInt("osd-dimensions/mr") ?: 0)) * k, (h - (mpv.getPropertyInt("osd-dimensions/mb") ?: 0)) * k)
+        }
+        PictureFrame.findPicture(sv, area, main) { found ->
+            if (found == null || run != cropRun || released) return@findPicture
+            cropSamples += found
+            val n = cropSamples.size
+            if (n >= 3 && PictureFrame.agree(cropSamples[n - 1], cropSamples[n - 2])) applyCrop(PictureFrame.decide(cropSamples))
+        }
+    }
+
+    private fun applyCrop(c: android.graphics.RectF) {
+        if (c == android.graphics.RectF(0f, 0f, 1f, 1f)) { cropSamples.clear(); cropRun++; return }   // no bars: stop looking
+        cropNow = c
+        com.huefin.app.core.CrashReport.step("Engine: cut black bars to $c")
+        if (pictureMode == "passthrough") frame?.crop = c
+        else {
+            val vw = mpv.getPropertyInt("video-params/w") ?: return
+            val vh = mpv.getPropertyInt("video-params/h") ?: return
+            fun even(v: Float) = (v.roundToInt() / 2) * 2
+            val x = even(c.left * vw); val y = even(c.top * vh)
+            val w = even(c.width() * vw); val h = even(c.height() * vh)
+            mpv.setPropertyString("video-crop", "${w}x$h+$x+$y")
+        }
     }
     override fun setVolumeBoost(percent: Int) { mpv.setPropertyInt("volume", percent.coerceIn(0, 200)) }
     /** In HDR passthrough the decoder owns the screen, so Huefin draws text subtitles itself. */
@@ -296,7 +358,7 @@ class MpvBackend(context: Context) : Backend {
     override fun diagnostics(): String = if (!loaded || released) "" else runCatching {
         fun p(name: String) = mpv.getPropertyString(name) ?: "?"
         "engine: ${p("current-vo")} · picture $pictureMode (${rangeType ?: "?"}) · decoder ${p("hwdec-current")} · " +
-            "view ${frame?.width}x${frame?.height} · surface ${surfaceW}x$surfaceH · " +
+            "view ${frame?.width}x${frame?.height} · surface ${surfaceW}x$surfaceH · bars cut ${if (cropNow.height() < 1f || cropNow.width() < 1f) "%.0f%%".format(java.util.Locale.US, (1 - cropNow.height() * cropNow.width()) * 100) else "none"} · " +
             "drawn ${p("osd-dimensions/w")}x${p("osd-dimensions/h")} · video ${p("video-params/w")}x${p("video-params/h")} " +
             "${p("video-params/pixelformat")} ${p("video-params/gamma")} · ${p("container-fps")} fps on ${p("display-fps")} Hz · " +
             "dropped ${p("frame-drop-count")} decoder / ${p("vo-drop-frame-count")} output · cache ${p("demuxer-cache-duration")} s"
