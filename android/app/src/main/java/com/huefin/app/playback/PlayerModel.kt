@@ -103,7 +103,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         val startMs = startTicks / 10_000
         request.localPath?.let { path ->
             playMethod = "Offline (downloaded)"
-            item.mediaSources?.firstOrNull()?.videoStream?.let { v -> backend.setVideoHint(v.videoRangeType ?: v.videoRange, v.codec) }
+            item.mediaSources?.firstOrNull()?.videoStream?.let { v -> backend.setVideoHint(v.videoRangeType ?: v.videoRange, v.codec, v.width, v.height) }
             backend.prepare(java.io.File(path).toURI().toString(), startMs, emptyList(), path.endsWith(".m3u8"))
             return
         }
@@ -118,7 +118,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         val src = info.mediaSources.firstOrNull { it.id == request.mediaSourceId } ?: info.mediaSources.firstOrNull()
             ?: run { error = "Nothing playable in this item."; loading = false; return }
         mediaSourceId = src.id; playSessionId = info.playSessionId; liveStreamId = src.liveStreamId
-        src.videoStream?.let { v -> backend.setVideoHint(v.videoRangeType ?: v.videoRange, v.codec) }
+        src.videoStream?.let { v -> backend.setVideoHint(v.videoRangeType ?: v.videoRange, v.codec, v.width, v.height) }
         val subs = mutableListOf<SubtitleSource>()
         val url: String
         var hls = false

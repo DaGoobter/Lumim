@@ -22,6 +22,7 @@ import dev.jdtech.mpv.MPVLib
  * - **Accurate rendering**: libplacebo draws the picture. It reshapes Dolby Vision Profile 5 into its true
  *   colours (no purple and green) and tone-maps HDR properly for screens that can't show HDR.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MpvBackend(context: Context) : Backend {
     override val name = "Huefin Engine"
     override var onEnded: () -> Unit = {}
@@ -119,7 +120,11 @@ class MpvBackend(context: Context) : Backend {
         ).forEach { (p, f) -> mpv.observeProperty(p, f) }
     }
 
-    override fun setVideoHint(rangeType: String?, codec: String?) { this.rangeType = rangeType; this.codec = codec }
+    private var hintAspect = 0f
+    override fun setVideoHint(rangeType: String?, codec: String?, width: Int?, height: Int?) {
+        this.rangeType = rangeType; this.codec = codec
+        hintAspect = if (width != null && height != null && width > 0 && height > 0) width.toFloat() / height else 0f
+    }
 
     /** Chooses the picture path for this file (see the class comment). */
     private fun configurePicture() {
@@ -129,13 +134,17 @@ class MpvBackend(context: Context) : Backend {
         val hdrScreen = caps.hdr10 || caps.hdr10Plus || caps.hlg
         val hasDecoder = when (c) { "hevc", "h265" -> caps.hevc; "av1" -> caps.av1; "vp9" -> caps.vp9; else -> false }
         val profile5 = r == "DOVI"   // Dolby Vision with no HDR10 layer: only libplacebo gets its colours right
-        val hdrBase = r.startsWith("HDR10") || r == "HLG" || r == "DOVIWithHDR10" || r == "DOVIWithHDR10Plus" || r == "DOVIWithHLG" || r == "DOVIWithEL"
+        // Any Dolby Vision with an HDR base layer counts, including the dual-layer UHD Blu-ray kinds
+        // ("DOVIWithEL", "DOVIWithELHDR10Plus"); the phone's decoder plays their HDR10 layer.
+        val hdrBase = r.startsWith("HDR10") || r == "HLG" || (r.startsWith("DOVIWith") && r != "DOVIWithSDR")
         val screenTakesIt = when {
             r == "HLG" || r == "DOVIWithHLG" -> caps.hlg || caps.hdr10
             else -> caps.hdr10 || caps.hdr10Plus
         }
         if (hdrScreen && hdrBase && screenTakesIt && hasDecoder) {
             pictureMode = "passthrough"
+            // The decoder stretches its picture over the whole view, so the view itself takes the picture's shape.
+            frame?.setAspectRatio(hintAspect)
             mpv.setPropertyString("hwdec", "mediacodec")
             setVo("mediacodec_embed")
         } else {
@@ -146,12 +155,18 @@ class MpvBackend(context: Context) : Backend {
             // the copy path to keep its 10-bit colour for libplacebo.
             val sdr = r.isEmpty() || r == "SDR"
             mpv.setPropertyString("hwdec", when { profile5 -> "no"; sdr -> "mediacodec,mediacodec-copy"; else -> "mediacodec-copy" })
+            frame?.setAspectRatio(0f)   // libplacebo fits the picture itself; the view fills the screen
             setVo("gpu-next")
         }
+        pictureChosen = true
         com.huefin.app.core.CrashReport.step("Engine picture: $pictureMode, hwdec ${mpv.getPropertyString("hwdec")}")
     }
     private var vo = "gpu-next"
+    /** The video output starts only once this file's picture path is chosen, so libplacebo never sets up the surface
+     *  first and leaves it sized for itself when the decoder then draws there directly. */
+    private var pictureChosen = false
     private fun setVo(v: String) { vo = v; if (surfaceAttached) mpv.setPropertyString("vo", v) }
+    private var frame: androidx.media3.ui.AspectRatioFrameLayout? = null
 
     private var surfaceView: SurfaceView? = null
     private var surfaceW = 0
@@ -167,7 +182,15 @@ class MpvBackend(context: Context) : Backend {
         mpv.setPropertyString("android-surface-size", "${w}x$h")
     }
 
-    override fun createView(context: Context): View = SurfaceView(context).apply {
+    override fun createView(context: Context): View = androidx.media3.ui.AspectRatioFrameLayout(context).also { f ->
+        f.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+        f.setAspectRatio(if (pictureMode == "passthrough") hintAspect else 0f)
+        frame = f
+        f.addView(createSurface(context), android.widget.FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.Gravity.CENTER))
+    }
+
+    private fun createSurface(context: Context): SurfaceView = SurfaceView(context).apply {
         surfaceView = this
         addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ -> if (surfaceAttached) setSurfaceSize(r - l, b - t) }
         holder.addCallback(object : SurfaceHolder.Callback {
@@ -177,7 +200,7 @@ class MpvBackend(context: Context) : Backend {
                 mpv.attachSurface(h.surface)
                 surfaceAttached = true
                 mpv.setOptionString("force-window", "yes")
-                mpv.setPropertyString("vo", vo)
+                if (pictureChosen) mpv.setPropertyString("vo", vo)
                 matchFrameRate()
                 pending?.invoke(); pending = null
             }
@@ -257,7 +280,10 @@ class MpvBackend(context: Context) : Backend {
         mpv.setPropertyString("audio-channels", if (on) "stereo" else "auto")
         mpv.setPropertyString("af", if (on) "lavfi=[acompressor=threshold=-26dB:ratio=3:attack=10:release=250:makeup=8],lavfi=[alimiter=limit=0.89]" else "")
     }
-    override fun setFill(fill: Boolean) { mpv.setPropertyDouble("panscan", if (fill) 1.0 else 0.0) }
+    override fun setFill(fill: Boolean) {
+        mpv.setPropertyDouble("panscan", if (fill) 1.0 else 0.0)
+        frame?.resizeMode = if (fill) androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }
     override fun setVolumeBoost(percent: Int) { mpv.setPropertyInt("volume", percent.coerceIn(0, 200)) }
     /** In HDR passthrough the decoder owns the screen, so Huefin draws text subtitles itself. */
     override val overlaySubtitle: String? get() = if (pictureMode == "passthrough") subText else null
@@ -280,7 +306,7 @@ class MpvBackend(context: Context) : Backend {
         released = true
         com.huefin.app.core.CrashReport.engineStarting(false)
         pending = null
-        surfaceView = null
+        surfaceView = null; frame = null
         runCatching { mpv.removeObserver(observer) }
         runCatching { if (surfaceAttached) { mpv.setPropertyString("vo", "null"); mpv.detachSurface() } }
         surfaceAttached = false

@@ -44,7 +44,7 @@ interface Backend {
     var onError: (String) -> Unit
     var onReady: () -> Unit
     /** What the server says about the video (VideoRangeType like "HDR10" or "DOVI", and the codec), before prepare. */
-    fun setVideoHint(rangeType: String?, codec: String?) {}
+    fun setVideoHint(rangeType: String?, codec: String?, width: Int? = null, height: Int? = null) {}
     /** Text subtitles the app must draw itself (when the engine can't draw on the picture). */
     val overlaySubtitle: String? get() = null
     /** One line about how the picture is being drawn, for the info panel. */
