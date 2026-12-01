@@ -11,7 +11,7 @@ Direct Play, Dolby Vision, HDR10 and Dolby Atmos, plus full-quality offline down
 - **Details:** Dolby Vision, HDR10+, HDR10, 4K and Atmos badges; seasons and episodes; the full list of media streams.
 - **Playback** uses Apple's native player, which gives you PiP, AirPlay and Atmos/spatial audio:
   - MP4/MOV files the phone can play → **Direct Play** (original file, untouched).
-  - MKV, or TrueHD/DTS audio → **Direct Stream**: the server repackages the video without re-encoding it, so DV/HDR is kept, and converts only the audio.
+  - MKV, or TrueHD/DTS audio → the **Huefin Engine** plays the original file itself (Apple's decoder, so true DV/HDR, and the original sound); the server just sends the file. With the engine turned off, the server repackages it instead (**Direct Stream**: video untouched, only the audio converted).
   - Re-encoding happens only when the video itself can't play on the device.
   - The **ⓘ button** in the player shows what's playing and why: play method, dynamic range, DV profile, audio, and the server's reasons.
   - Watch progress syncs to the server.

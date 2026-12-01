@@ -169,17 +169,18 @@ enum EngineDecider {
         // The native core plays the original itself with real Picture in Picture, so it can take everything it handles.
         return p.kind == .prismEngine && (p.nativeOK || !picture.isDisjoint(with: p.reasons))
         #else
-        // Apple TV on Automatic: Apple's player whenever the picture can go through untouched. It's the smoothest
-        // on the TV (frame timing locked to the screen); for MKV the server just repackages the file (picture
-        // copied as is, sound converted only if Apple can't play it). The Huefin Engine takes over only when the
-        // server would have to re-encode the picture itself (Dolby Vision Profile 7, an HDR type or codec Apple
-        // can't decode). "Huefin Engine always" in Settings still plays everything in the engine.
+        // Apple TV on Automatic: files Apple's player opens directly (MP4/MOV the server streams untouched) play
+        // there. Anything the server would otherwise have to repackage (MKV, including Dolby Vision) plays in the
+        // Huefin Engine's native core instead: the original file straight from the server, Apple's own decoder
+        // (true Dolby Vision / HDR), the original sound (TrueHD, DTS untouched), frames lined up with the TV's
+        // refreshes. The engine also takes over when the server would have to re-encode the picture (Dolby Vision
+        // Profile 7, an HDR type or codec Apple can't decode). "Huefin Engine always" still plays everything in it.
         let p = await playability(for: request.item, client: client, maxBitrate: maxBitrate,
                                   mediaSourceId: request.mediaSourceId)
         let picture: Set<String> = ["VideoRangeTypeNotSupported", "VideoCodecNotSupported", "VideoCodecTagNotSupported",
                                     "VideoProfileNotSupported", "VideoLevelNotSupported", "VideoBitDepthNotSupported",
                                     "VideoResolutionNotSupported", "UnknownVideoStreamInfo", "InterlacedVideoNotSupported"]
-        return p.kind == .prismEngine && !picture.isDisjoint(with: p.reasons)
+        return p.kind == .prismEngine && (p.nativeOK || !picture.isDisjoint(with: p.reasons))
         #endif
     }
 }
