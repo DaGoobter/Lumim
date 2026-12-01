@@ -207,6 +207,10 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, on
                 m.liveStatus?.let { Text(it, color = Color.White, modifier = Modifier.padding(top = 8.dp)) }
             }
         }
+        m.subtitleNote?.let { n ->
+            Text(n, color = Color.White, style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 120.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 7.dp))
+        }
         m.error?.let { e ->
             Column(Modifier.align(Alignment.Center).background(HueNight.card, RoundedCornerShape(20.dp)).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -316,9 +320,9 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
                 m.backend.audioTracks().forEach { t -> DropdownMenuItem({ Text((if (t.selected) "✓ " else "") + t.label) }, { m.backend.selectAudio(t.id); com.huefin.app.core.TrackPrefs.rememberAudio(m.item.seriesId, t.label); tracks = false }) }
                 HorizontalDivider()
                 Text("Subtitles", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = HueNight.secondaryText)
-                val subs = m.backend.subtitleTracks()
-                DropdownMenuItem({ Text((if (subs.none { it.selected }) "✓ " else "") + "Off") }, { m.backend.selectSubtitle(null); com.huefin.app.core.TrackPrefs.rememberSubtitle(m.item.seriesId, null); tracks = false })
-                subs.forEach { t -> DropdownMenuItem({ Text((if (t.selected) "✓ " else "") + t.label) }, { m.backend.selectSubtitle(t.id); com.huefin.app.core.TrackPrefs.rememberSubtitle(m.item.seriesId, t.label); tracks = false }) }
+                val subs = m.subtitleTracks()
+                DropdownMenuItem({ Text((if (subs.none { it.selected }) "✓ " else "") + "Off") }, { m.selectSubtitle(null); com.huefin.app.core.TrackPrefs.rememberSubtitle(m.item.seriesId, null); tracks = false })
+                subs.forEach { t -> DropdownMenuItem({ Text((if (t.selected) "✓ " else "") + t.label) }, { m.selectSubtitle(t.id); com.huefin.app.core.TrackPrefs.rememberSubtitle(m.item.seriesId, t.label); tracks = false }) }
                 HorizontalDivider()
                 DropdownMenuItem({ Text("Subtitle timing" + if (m.subtitleDelay != 0.0) " (${syncLabel(m.subtitleDelay)})" else "") }, { tracks = false; sync = true })
             }

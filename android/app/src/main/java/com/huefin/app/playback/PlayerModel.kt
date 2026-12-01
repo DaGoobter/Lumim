@@ -135,12 +135,18 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
                 hls = true
                 reportedMethod = if (src.supportsDirectStream == true) "DirectStream" else "Transcode"
                 playMethod = if (src.supportsDirectStream == true) "Direct Stream (remux, full quality)" else "Transcode (server converts)"
-                src.subtitleStreams.forEach { s -> subtitleFor(c, src.id, s)?.let(subs::add) }
+                // Only subtitle files are added up front. Subtitles inside the video are fetched when they're actually
+                // turned on: the server has to read the whole file to pull one out (minutes for a 4K remux), and the
+                // player waited for every one of them before starting (endless buffering).
+                src.subtitleStreams.forEach { s ->
+                    subtitleFor(c, src.id, s)?.let { if (s.isExternal == true) subs.add(it) else lazySubs.add(it) }
+                }
             }
             else -> { error = "The server can't stream this item."; loading = false; return }
         }
         com.huefin.app.core.CrashReport.step("Starting: $playMethod · ${src.container} · ${src.videoStream?.codec} ${src.videoStream?.videoRangeType} · audio ${src.audioStreams.joinToString { it.codec ?: "?" }}")
         diary.note("$playMethod · ${src.container} · ${src.videoStream?.codec} ${src.videoStream?.videoRangeType} · audio ${src.audioStreams.joinToString { it.codec ?: "?" }} · $url")
+        streamURL = url; streamIsHls = hls; readySubs.clear(); readySubs.addAll(subs)
         backend.prepare(url, if (isLive) 0 else startMs, subs, hls)
         restoreSubtitleDelay()
         report("Sessions/Playing")
@@ -190,6 +196,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         if (now - lastReport > 10_000 && !loading) { lastReport = now; report("Sessions/Playing/Progress") }
         updateAutoSkip(); updateUpNext()
         applyTrackPrefs()
+        applyWantedSubtitle()
     }
 
     private var tracksApplied = false
@@ -199,9 +206,59 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         val audio = backend.audioTracks()
         if (audio.isEmpty()) return
         tracksApplied = true
-        val (a, sub) = com.huefin.app.core.TrackPrefs.choose(audio, backend.subtitleTracks(), item.seriesId)
+        val (a, sub) = com.huefin.app.core.TrackPrefs.choose(audio, subtitleTracks(), item.seriesId)
         a?.let { if (!audio.first { t -> t.id == it }.selected) backend.selectAudio(it) }
-        backend.selectSubtitle(sub)
+        selectSubtitle(sub)
+    }
+
+    // MARK: Subtitles fetched when turned on
+
+    private val lazySubs = mutableListOf<SubtitleSource>()
+    private val readySubs = mutableListOf<SubtitleSource>()
+    private var streamURL: String? = null
+    private var streamIsHls = false
+    private var wantLabel: String? = null
+    /** "Getting subtitles…" while the server pulls one out of the file. */
+    var subtitleNote by mutableStateOf<String?>(null); private set
+
+    /** The player's subtitles, plus the ones still inside the video (fetched when picked). */
+    fun subtitleTracks(): List<Track> {
+        val loaded = backend.subtitleTracks()
+        return loaded + lazySubs.mapIndexedNotNull { i, s -> if (loaded.any { it.label == s.label }) null else Track("lazy:$i", s.label, false, s.language) }
+    }
+
+    fun selectSubtitle(id: String?) {
+        if (id == null || !id.startsWith("lazy:")) { backend.selectSubtitle(id); return }
+        val sub = lazySubs.getOrNull(id.removePrefix("lazy:").toIntOrNull() ?: return) ?: return
+        val url = streamURL ?: return
+        subtitleNote = "Getting subtitles…"
+        scope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    val ext = sub.url.substringAfterLast('.').substringBefore('?')
+                    val f = java.io.File(com.huefin.app.HuefinApp.instance.cacheDir, "sub-${item.id}-${sub.label.hashCode()}.$ext")
+                    if (!f.exists() || f.length() == 0L) com.huefin.app.core.JellyfinClient.http.newCall(okhttp3.Request.Builder().url(sub.url).build()).execute().use { r ->
+                        if (!r.isSuccessful) error("HTTP ${r.code}")
+                        f.outputStream().use { out -> r.body?.byteStream()?.copyTo(out) }
+                    }
+                    f
+                }.getOrNull()
+            }
+            if (stopped) return@launch
+            if (file == null) { subtitleNote = "Couldn't get those subtitles"; delay(3000); subtitleNote = null; return@launch }
+            subtitleNote = null
+            // Picks up the subtitle file with the video, from where you are (a second of buffering, once).
+            lazySubs.remove(sub)
+            readySubs.add(sub.copy(url = file.toURI().toString()))
+            wantLabel = sub.label
+            backend.prepare(url, backend.positionMs, readySubs.toList(), streamIsHls)
+        }
+    }
+
+    /** After the player reloads with a fetched subtitle, switch it on. */
+    private fun applyWantedSubtitle() {
+        val label = wantLabel ?: return
+        backend.subtitleTracks().firstOrNull { it.label == label }?.let { backend.selectSubtitle(it.id); wantLabel = null }
     }
 
     val activeSkip: MediaSegment?
