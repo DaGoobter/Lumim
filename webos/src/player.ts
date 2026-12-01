@@ -1,0 +1,485 @@
+// The player. Files the TV plays natively go straight from the server to the TV's own video pipeline (Direct Play):
+// that's what gives true Dolby Vision, HDR10, HLG and Atmos, with the TV switching modes by itself. Anything else
+// the server converts (only what has to be), and the TV plays its HLS stream.
+//
+// Remote: OK pauses/plays, ◀ ▶ skip 10 s (hold to go faster), ▼ opens Audio / Subtitles / Info, Back closes.
+
+interface Cue { start: number; end: number; text: string; }
+
+const Player = (() => {
+    let active: ReturnType<typeof build> | null = null;
+
+    function open(item: Item, startTicks: number, mediaSourceId?: string): void {
+        if (active) active.close(false);
+        active = build(item, startTicks, mediaSourceId);
+        Nav.push(active.screen);
+    }
+
+    function build(item: Item, startTicks: number, mediaSourceId?: string) {
+        const video = h('video', { preload: 'auto' }) as HTMLVideoElement;
+        const subsEl = h('div', { class: 'subs' });
+        const spinner = h('div', { class: 'spinner' });
+        const title = h('div', { class: 'ptitle' }, itemTitle(item));
+        const sub = h('div', { class: 'psub' }, episodeLabel(item) || [item.ProductionYear, runtimeText(item.RunTimeTicks)].filter(Boolean).join(' · '));
+        const clock = h('div', { class: 'clock' }, timeOfDay());
+        const posBar = h('div', { class: 'pos' }), bufBar = h('div', { class: 'buf' }), knob = h('div', { class: 'knob' });
+        const segLayer = h('div');
+        const timeline = h('div', { class: 'timeline' }, bufBar, segLayer, posBar, knob);
+        const tLeft = h('span'), tRight = h('span', { class: 'r' });
+        const times = h('div', { class: 'times' }, tLeft, tRight);
+        const controls = h('div', { class: 'controls' });
+        const chrome = h('div', { class: 'chrome' }, title, sub, clock, timeline, times, controls);
+        const seekHint = h('div', { class: 'seekhint hidden' });
+        const skipBox = h('div', { class: 'skip' });
+        const infoBox = h('div', { class: 'info hidden' });
+        const upNextBox = h('div', { class: 'upnext hidden' });
+        const el = h('div', { class: 'player' }, video, subsEl, chrome, seekHint, skipBox, upNextBox, infoBox, spinner);
+
+        let src: MediaSource | null = null;
+        let playSession = '';
+        let method = 'DirectPlay';
+        let audioIndex: number | undefined;
+        let subIndex = -1;
+        let cues: Cue[] = [];
+        let startSec = startTicks / 10000000;
+        let duration = (item.RunTimeTicks || 0) / 10000000;
+        let started = false, closed = false, retried = false;
+        let hideTimer = 0, tick = 0, reportTimer = 0, seekTimer = 0;
+        let pendingSeek: number | null = null;
+        let controlsOpen = false;
+        let segments: { Type: string; StartTicks: number; EndTicks: number }[] = [];
+        let skipped: { [k: string]: boolean } = {};
+        let nextEp: Item | null | undefined;
+        let upNextShown = false, upNextCancelled = false;
+        let loadRun = 0;
+        let tracksChosen = false;
+        let pictureSubsSkipped = false;
+        const isLive = item.Type === 'TvChannel';
+
+        subsEl.style.fontSize = Prefs.subSize() + 'px';
+
+        // ---- Choosing and loading the stream ----
+
+        function streams(type: string): MediaStream[] { return ((src && src.MediaStreams) || []).filter(s => s.Type === type); }
+
+        /** Asks the server how to play this (with the TV's abilities), then starts the video. */
+        function load(atSec: number, forceTranscode?: boolean): void {
+            const run = ++loadRun;
+            spinner.classList.remove('hidden');
+            const body: any = {
+                UserId: session!.userId, DeviceProfile: Device.profile(Prefs.bitrate()), MaxStreamingBitrate: Prefs.bitrate(),
+                StartTimeTicks: Math.round(atSec * 10000000), MediaSourceId: mediaSourceId || (src && src.Id) || undefined,
+                AutoOpenLiveStream: true, EnableDirectPlay: !forceTranscode, EnableDirectStream: true, EnableTranscoding: true,
+                AllowVideoStreamCopy: true, AllowAudioStreamCopy: true,
+            };
+            if (audioIndex !== undefined) body.AudioStreamIndex = audioIndex;
+            if (subIndex >= 0 || started) body.SubtitleStreamIndex = subIndex;
+            api.playbackInfo(item.Id, body).then(info => {
+                if (run !== loadRun || closed) return;
+                const sources = info.MediaSources || [];
+                src = sources.find(s => s.Id === (mediaSourceId || (src && src.Id))) || sources[0];
+                if (!src) throw new Error('nothing to play');
+                playSession = info.PlaySessionId;
+                if (src.RunTimeTicks) duration = src.RunTimeTicks / 10000000;
+                if (!tracksChosen) { tracksChosen = true; chooseTracks(); }
+                let url: string;
+                if (src.SupportsDirectPlay && !forceTranscode && !needsBurnIn()) {
+                    method = 'DirectPlay';
+                    url = api.url('Videos/' + item.Id + '/stream' + (src.Container ? '.' + src.Container.split(',')[0] : ''), {
+                        static: true, mediaSourceId: src.Id, deviceId: deviceId(), api_key: session!.token, Tag: src.ETag,
+                        PlaySessionId: playSession, LiveStreamId: src.LiveStreamId,
+                    });
+                } else if (src.TranscodingUrl) {
+                    method = src.SupportsDirectStream ? 'DirectStream' : 'Transcode';
+                    // The TV seeks in the server's stream itself, so the stream always starts at the beginning.
+                    url = session!.server + src.TranscodingUrl.replace(/([?&])StartTimeTicks=\d+&?/i, '$1');
+                } else throw new Error("The server can't stream this file to the TV.");
+                startVideo(url, atSec);
+                loadSubtitles();
+                updateInfo();
+            }).catch(e => {
+                if (run !== loadRun || closed) return;
+                fail((e && e.message) || "Couldn't start this title.");
+            });
+        }
+
+        /** Audio and subtitles to start with: the server's choice (your Jellyfin language settings), or this TV's subtitle setting. */
+        function chooseTracks(): void {
+            if (!src) return;
+            if (audioIndex === undefined && src.DefaultAudioStreamIndex !== undefined) audioIndex = src.DefaultAudioStreamIndex;
+            const mode = Prefs.subs();
+            const subs = streams('Subtitle');
+            if (mode === 'off') subIndex = -1;
+            else if (mode === 'always') {
+                const pick = subs.find(s => !!s.IsDefault) || subs.find(s => !!s.IsTextSubtitleStream) || subs[0];
+                subIndex = pick ? pick.Index : -1;
+            } else subIndex = src.DefaultSubtitleStreamIndex !== undefined && src.DefaultSubtitleStreamIndex !== null ? src.DefaultSubtitleStreamIndex : -1;
+            // Picture-based subtitles would make the server re-draw the whole picture (no more untouched Dolby Vision),
+            // so they never switch on by themselves; choosing them in Subtitles still works.
+            if (needsBurnIn()) { subIndex = -1; pictureSubsSkipped = true; }
+        }
+
+        /** Picture-based subtitles (Blu-ray PGS, DVD) can't be drawn by the app; the server has to draw them into the picture. */
+        function needsBurnIn(): boolean {
+            if (subIndex < 0) return false;
+            const s = streams('Subtitle').find(x => x.Index === subIndex);
+            return !!s && !s.IsTextSubtitleStream;
+        }
+
+        function startVideo(url: string, atSec: number): void {
+            pendingSeek = atSec > 1 ? atSec : null;
+            video.src = url;
+            video.load();
+            const p: any = video.play();
+            if (p && p.catch) p.catch(() => undefined);
+        }
+
+        function fail(msg: string): void {
+            spinner.classList.add('hidden');
+            toast(msg, 6000);
+            close(true);
+        }
+
+        // ---- Subtitles (text ones drawn by the app, so they look the same on every TV) ----
+
+        function loadSubtitles(): void {
+            cues = []; clear(subsEl);
+            if (!src || subIndex < 0 || needsBurnIn()) return;
+            const s = streams('Subtitle').find(x => x.Index === subIndex);
+            if (!s) return;
+            const url = api.url('Videos/' + item.Id + '/' + src.Id + '/Subtitles/' + s.Index + '/0/Stream.vtt', { api_key: session!.token });
+            http('GET', url, {}).then(text => { cues = parseVtt(String(text || '')); }).catch(() => toast("Couldn't load those subtitles."));
+        }
+
+        function parseVtt(text: string): Cue[] {
+            const out: Cue[] = [];
+            const blocks = text.replace(/\r/g, '').split(/\n\n+/);
+            const t = (s: string) => { const p = s.trim().split(':'); let sec = 0; for (const x of p) sec = sec * 60 + parseFloat(x.replace(',', '.')); return sec; };
+            for (const b of blocks) {
+                const lines = b.split('\n');
+                const i = lines.findIndex(l => l.indexOf('-->') >= 0);
+                if (i < 0) continue;
+                const [a, z] = lines[i].split('-->');
+                const body = lines.slice(i + 1).join('\n')
+                    .replace(/<[^>]+>/g, '').replace(/\{\\[^}]*\}/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').trim();
+                if (body) out.push({ start: t(a), end: t(z.split(' ').filter(Boolean)[0]), text: body });
+            }
+            return out;
+        }
+
+        let lastCue = '';
+        function drawSubs(now: number): void {
+            if (!cues.length) { if (lastCue) { clear(subsEl); lastCue = ''; } return; }
+            const on = cues.filter(c => now >= c.start && now <= c.end).map(c => c.text).join('\n');
+            if (on === lastCue) return;
+            lastCue = on; clear(subsEl);
+            on.split('\n').forEach((line, k) => { if (k) subsEl.appendChild(h('br')); subsEl.appendChild(document.createTextNode(line)); });
+        }
+
+        // ---- Time and the on-screen controls ----
+
+        function now(): number { return video.currentTime || 0; }
+
+        function showChrome(ms?: number): void {
+            chrome.classList.remove('off');
+            subsEl.classList.add('up');
+            clearTimeout(hideTimer);
+            if (!video.paused || ms) hideTimer = window.setTimeout(hideChrome, ms || 4500);
+        }
+        function hideChrome(): void {
+            if (video.paused) return;   // paused: the time and title stay up
+            chrome.classList.add('off'); subsEl.classList.remove('up');
+            if (controlsOpen) closeControls();
+        }
+
+        function render(): void {
+            const t = pendingSeek !== null && !started ? pendingSeek : now();
+            const d = duration || video.duration || 0;
+            const frac = d ? Math.min(1, t / d) : 0;
+            posBar.style.width = frac * 100 + '%';
+            knob.style.left = frac * 100 + '%';
+            try { if (video.buffered.length && d) bufBar.style.width = Math.min(100, video.buffered.end(video.buffered.length - 1) / d * 100) + '%'; } catch (e) { /* */ }
+            tLeft.textContent = clockText(t);
+            tRight.textContent = isLive ? 'Live' : '-' + clockText(Math.max(0, d - t)) + '   ·   ends ' + timeOfDay(new Date(Date.now() + Math.max(0, d - t) * 1000));
+            clock.textContent = timeOfDay();
+            drawSubs(t);
+            checkSegments(t);
+            checkUpNext(t, d);
+        }
+
+        function renderSegments(): void {
+            clear(segLayer);
+            const d = duration; if (!d) return;
+            for (const s of segments) {
+                if (s.Type !== 'Intro' && s.Type !== 'Recap' && s.Type !== 'Outro') continue;
+                const a = s.StartTicks / 1e7 / d * 100, w = (s.EndTicks - s.StartTicks) / 1e7 / d * 100;
+                segLayer.appendChild(h('div', { class: 'seg', style: { left: a + '%', width: w + '%' } }));
+            }
+        }
+
+        // Intro / recap skipping (needs the server to know where they are, e.g. the Intro Skipper plugin).
+        let skipFor = '';
+        function checkSegments(t: number): void {
+            const mode = Prefs.skipIntro();
+            const seg = mode === 'off' ? null : segments.find(s => (s.Type === 'Intro' || s.Type === 'Recap') && t >= s.StartTicks / 1e7 && t < s.EndTicks / 1e7 - 1);
+            const key = seg ? seg.Type + seg.StartTicks : '';
+            if (key === skipFor) return;
+            skipFor = key; clear(skipBox);
+            if (!seg) return;
+            if (mode === 'auto' && !skipped[key]) { skipped[key] = true; seekTo(seg.EndTicks / 1e7); toast('Skipped the ' + seg.Type.toLowerCase()); return; }
+            const b = button('Skip ' + (seg.Type === 'Recap' ? 'Recap' : 'Intro'), () => { skipped[key] = true; seekTo(seg.EndTicks / 1e7); clear(skipBox); skipFor = ''; }, { primary: true });
+            skipBox.appendChild(b);
+            if (!controlsOpen && !Nav.hasModal()) Nav.focus(b);
+        }
+
+        // Up Next: near the end of an episode (or when the credits start), offer the next one.
+        function checkUpNext(t: number, d: number): void {
+            if (item.Type !== 'Episode' || upNextShown || upNextCancelled || !d) return;
+            const outro = segments.find(s => s.Type === 'Outro');
+            const at = outro ? outro.StartTicks / 1e7 : d - 25;
+            if (t < at || t > d - 2) return;
+            if (nextEp === undefined) { nextEp = null; api.episodeAfter(item).then(n => { nextEp = n; }); return; }
+            if (!nextEp) return;
+            upNextShown = true;
+            const n = nextEp;
+            clear(upNextBox);
+            const go = button('Play Next Episode', () => Player.open(n, resumeTicks(n)), { primary: true, icon: '▶' });
+            upNextBox.appendChild(h('div', { class: 'dim', style: { fontSize: '22px', marginBottom: '8px' } }, 'Up next'));
+            upNextBox.appendChild(h('div', { style: { fontSize: '28px', fontWeight: '700', marginBottom: '20px' } }, episodeLabel(n)));
+            upNextBox.appendChild(go);
+            upNextBox.appendChild(button('Hide', () => { upNextCancelled = true; upNextBox.classList.add('hidden'); Nav.blur(); }));
+            upNextBox.classList.remove('hidden');
+            Nav.focus(go);
+        }
+
+        function seekTo(sec: number): void {
+            const d = duration || video.duration || 0;
+            sec = Math.max(0, d ? Math.min(d - 1, sec) : sec);
+            try { video.currentTime = sec; } catch (e) { /* */ }
+            render(); report('progress');
+        }
+
+        // Holding ◀ ▶ skips further each time: 10 s, then 30 s, then a minute.
+        let seekAcc = 0, seekTarget = 0, seekSince = 0;
+        function nudge(dir: number): void {
+            if (isLive) return;
+            const nowMs = Date.now();
+            if (!seekAcc || nowMs - seekSince > 900) { seekTarget = now(); seekAcc = 0; }
+            seekSince = nowMs;
+            seekAcc++;
+            const step = seekAcc > 12 ? 60 : seekAcc > 5 ? 30 : 10;
+            const d = duration || video.duration || 0;
+            seekTarget = Math.max(0, Math.min(d ? d - 1 : 1e9, seekTarget + dir * step));
+            seekHint.textContent = (seekTarget >= now() ? '▶▶  ' : '◀◀  ') + clockText(seekTarget);
+            seekHint.classList.remove('hidden');
+            const frac = d ? seekTarget / d : 0;
+            posBar.style.width = frac * 100 + '%'; knob.style.left = frac * 100 + '%'; tLeft.textContent = clockText(seekTarget);
+            showChrome();
+            clearTimeout(seekTimer);
+            seekTimer = window.setTimeout(() => { seekHint.classList.add('hidden'); seekAcc = 0; seekTo(seekTarget); }, 650);
+        }
+
+        function togglePause(): void {
+            if (video.paused) { const p: any = video.play(); if (p && p.catch) p.catch(() => undefined); }
+            else video.pause();
+            showChrome();
+            report('progress');
+        }
+
+        function openControls(): void {
+            controlsOpen = true;
+            clear(controls);
+            const audios = streams('Audio'), subs = streams('Subtitle');
+            const items: HTMLElement[] = [
+                button(video.paused ? 'Play' : 'Pause', () => { togglePause(); openControls(); }, { icon: video.paused ? '▶' : '❚❚' }),
+            ];
+            if (audios.length) items.push(button('Audio', pickAudio, { icon: '♪' }));
+            items.push(button('Subtitles', pickSubs, { icon: '▤' }));
+            if (item.Type === 'Episode') items.push(button('Next Episode', () => api.episodeAfter(item).then(n => { if (n) Player.open(n, resumeTicks(n)); else toast('This is the last episode.'); }), { icon: '⏭' }));
+            items.push(button('Info', toggleInfo, { icon: 'ⓘ' }));
+            items.push(button('From Start', () => { seekTo(0); closeControls(); }, { icon: '↺' }));
+            items.forEach(b => controls.appendChild(b));
+            showChrome(8000);
+            Nav.focus(items[0]);
+        }
+        function closeControls(): void { const c = Nav.current(); controlsOpen = false; if (c && controls.contains(c)) Nav.blur(); clear(controls); }
+
+        function label(s: MediaStream): string {
+            return s.DisplayTitle || [s.Language, s.Codec && s.Codec.toUpperCase(), s.Channels ? s.Channels + 'ch' : null].filter(Boolean).join(' ');
+        }
+
+        function pickAudio(): void {
+            const audios = streams('Audio');
+            menu('Audio', audios.map(s => ({ label: label(s), sub: s.Title && s.Title !== s.DisplayTitle ? s.Title : undefined, on: s.Index === audioIndex, action: () => setAudio(s.Index) })));
+        }
+
+        function setAudio(index: number): void {
+            if (index === audioIndex) return;
+            audioIndex = index;
+            // Playing the original file: the TV can switch tracks by itself, instantly.
+            const tracks: any = (video as any).audioTracks;
+            const order = streams('Audio').findIndex(s => s.Index === index);
+            if (method === 'DirectPlay' && tracks && tracks.length > 1 && order >= 0 && order < tracks.length) {
+                for (let k = 0; k < tracks.length; k++) tracks[k].enabled = k === order;
+                report('progress'); updateInfo();
+                return;
+            }
+            restartAt(now());
+        }
+
+        function pickSubs(): void {
+            const subs = streams('Subtitle');
+            const opts: MenuOption[] = [{ label: 'Off', on: subIndex < 0, action: () => setSubs(-1) }];
+            for (const s of subs) opts.push({
+                label: label(s), sub: (s.IsForced ? 'Forced · ' : '') + (s.IsTextSubtitleStream ? (s.IsExternal ? 'External file' : 'Text') : 'Picture-based: the server draws them into the video'),
+                on: s.Index === subIndex, action: () => setSubs(s.Index),
+            });
+            menu('Subtitles', opts);
+        }
+
+        function setSubs(index: number): void {
+            const wasBurn = needsBurnIn();
+            subIndex = index;
+            if (needsBurnIn() || wasBurn) { restartAt(now()); return; }
+            loadSubtitles(); report('progress'); updateInfo();
+        }
+
+        function restartAt(sec: number): void {
+            reportStop(sec);
+            started = false;
+            load(sec);
+        }
+
+        function toggleInfo(): void { infoBox.classList.toggle('hidden'); updateInfo(); }
+        function updateInfo(): void {
+            if (infoBox.classList.contains('hidden') || !src) return;
+            clear(infoBox);
+            const v = streams('Video')[0], a = streams('Audio').find(s => s.Index === audioIndex) || streams('Audio')[0];
+            const how = method === 'DirectPlay' ? 'Direct Play: the original file, untouched' : method === 'DirectStream' ? 'Direct Stream: the server repackages it, picture untouched' : 'Converted by the server';
+            const line = (k: string, t: string) => h('div', null, h('b', null, k + '  '), t);
+            infoBox.appendChild(line('Playing', how));
+            infoBox.appendChild(line('File', (src.Container || '').toUpperCase() + (src.Bitrate ? ' · ' + Math.round(src.Bitrate / 1e6) + ' Mbps' : '')));
+            if (v) infoBox.appendChild(line('Picture', [v.Width && v.Height ? v.Width + '×' + v.Height : null, (v.Codec || '').toUpperCase(), v.VideoRangeType || v.VideoRange, v.DvProfile ? 'Dolby Vision Profile ' + v.DvProfile : null].filter(Boolean).join(' · ')));
+            if (a) infoBox.appendChild(line('Sound', label(a)));
+            if (src.TranscodeReasons && src.TranscodeReasons.length && method !== 'DirectPlay') infoBox.appendChild(line('Why', src.TranscodeReasons.join(', ')));
+            infoBox.appendChild(line('This TV', Device.name() + (Device.get().sdkText ? ' · webOS ' + Device.get().sdkText : '')));
+        }
+
+        // ---- Telling the server (resume points, Continue Watching, the dashboard) ----
+
+        function reportBody(sec?: number): any {
+            return {
+                ItemId: item.Id, MediaSourceId: src && src.Id, PlaySessionId: playSession, LiveStreamId: src && src.LiveStreamId,
+                PositionTicks: Math.round((sec === undefined ? now() : sec) * 10000000), IsPaused: video.paused, PlayMethod: method,
+                AudioStreamIndex: audioIndex, SubtitleStreamIndex: subIndex, CanSeek: !isLive, IsMuted: false, VolumeLevel: 100,
+            };
+        }
+        function report(what: 'start' | 'progress'): void { if (started && src) api.report(what, reportBody()); }
+        function reportStop(sec: number): void { if (started && src) api.report('stop', reportBody(sec)); }
+
+        // ---- Video events ----
+
+        video.addEventListener('loadedmetadata', () => {
+            if (video.duration && isFinite(video.duration) && (!duration || method === 'DirectPlay')) duration = video.duration;
+            if (pendingSeek !== null) { try { video.currentTime = pendingSeek; } catch (e) { /* */ } }
+            pendingSeek = null;
+            renderSegments();
+        });
+        video.addEventListener('playing', () => {
+            if (closed) return;
+            spinner.classList.add('hidden');
+            if (!started) {
+                started = true; api.report('start', reportBody()); showChrome(3500);
+                if (pictureSubsSkipped) { pictureSubsSkipped = false; toast('This title’s subtitles are picture-based. Turn them on in ▼ → Subtitles (the server then draws them into the video).', 7000); }
+            }
+        });
+        video.addEventListener('waiting', () => spinner.classList.remove('hidden'));
+        video.addEventListener('canplay', () => spinner.classList.add('hidden'));
+        video.addEventListener('pause', () => { showChrome(); report('progress'); });
+        video.addEventListener('ended', () => {
+            reportStop(duration || now());
+            if (item.Type === 'Episode' && Prefs.autoNext() && !upNextCancelled) {
+                (nextEp !== undefined && nextEp !== null ? Promise.resolve(nextEp) : api.episodeAfter(item)).then(n => { if (n) Player.open(n, resumeTicks(n)); else close(true); });
+            } else close(true);
+        });
+        video.addEventListener('error', () => {
+            if (closed) return;
+            const code = video.error ? video.error.code : 0;
+            // The TV couldn't play the original file after all: ask the server to convert it instead.
+            if (method === 'DirectPlay' && !retried) { retried = true; toast('The TV couldn’t play the original file; the server is converting it.'); load(now() || startSec, true); return; }
+            fail('This title stopped playing (error ' + code + ').');
+        });
+
+        // ---- The remote ----
+
+        function onKey(code: number): boolean {
+            const cur = Nav.current();
+            const onButton = !!cur && (controls.contains(cur) || skipBox.contains(cur) || upNextBox.contains(cur));
+            switch (code) {
+                case Key.PLAY: if (video.paused) togglePause(); return true;
+                case Key.PAUSE: if (!video.paused) togglePause(); return true;
+                case Key.PLAYPAUSE: togglePause(); return true;
+                case Key.STOP: close(true); return true;
+                case Key.REWIND: nudge(-1); return true;
+                case Key.FF: nudge(1); return true;
+                case Key.INFO: toggleInfo(); return true;
+                case Key.RED: pickAudio(); return true;
+                case Key.GREEN: pickSubs(); return true;
+            }
+            if (onButton) {
+                if (code === Key.UP && controls.contains(cur!)) { closeControls(); showChrome(); return true; }
+                if ((code === Key.LEFT || code === Key.RIGHT) && !controls.contains(cur!)) { nudge(code === Key.LEFT ? -1 : 1); return true; }
+                showChrome(controlsOpen ? 8000 : undefined);
+                return false;   // ◀ ▶ OK move between and press the buttons
+            }
+            switch (code) {
+                case Key.LEFT: nudge(-1); return true;
+                case Key.RIGHT: nudge(1); return true;
+                case Key.OK: case Key.SPACE:
+                    if (chrome.classList.contains('off')) { showChrome(); if (video.paused) togglePause(); } else togglePause();
+                    return true;
+                case Key.DOWN: openControls(); return true;
+                case Key.UP: showChrome(); return true;
+            }
+            return false;
+        }
+
+        function close(fromPlayer: boolean): void {
+            if (closed) return;
+            closed = true;
+            reportStop(now());
+            clearInterval(tick); clearInterval(reportTimer); clearTimeout(hideTimer); clearTimeout(seekTimer);
+            try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* */ }
+            if (active && active.screen === screen) active = null;
+            if (fromPlayer && Nav.top() === screen) Nav.pop();
+        }
+
+        const screen: Page = {
+            el,
+            start: () => null,
+            onKey: (code) => onKey(code),
+            onBack: () => {
+                if (!infoBox.classList.contains('hidden')) { infoBox.classList.add('hidden'); return true; }
+                if (controlsOpen) { closeControls(); hideChrome(); return true; }
+                close(false);
+                return false;   // Nav pops the player
+            },
+            destroy: () => close(false),
+        };
+
+        // Go.
+        tick = window.setInterval(render, 250);
+        reportTimer = window.setInterval(() => { if (!video.paused) report('progress'); }, 10000);
+        el.addEventListener('mousemove', () => showChrome());
+        timeline.addEventListener('click', (e: MouseEvent) => {
+            const r = timeline.getBoundingClientRect(); const d = duration || video.duration || 0;
+            if (d) seekTo((e.clientX - r.left) / r.width * d);
+        });
+        api.segments(item.Id).then(s => { segments = s; renderSegments(); });
+        load(startSec);
+
+        return { screen, close };
+    }
+
+    return { open, current: () => active };
+})();

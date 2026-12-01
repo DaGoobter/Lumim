@@ -1,0 +1,97 @@
+name: Build LG webOS app
+
+on:
+  push:
+    branches: [main]
+    paths: ['webos/**', '.github/workflows/webos.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: webos
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tools (TypeScript, LG's packager)
+        run: npm install -g typescript@6.0.3 @webos-tools/cli
+
+      - name: Compile (to ES5, so 2016 TVs run it too)
+        run: |
+          tsc -p tsconfig.json
+          # Fail if anything newer than ES5 slipped into the output.
+          if grep -nE '=>|`|^\s*(let|const|class) ' app/app.js; then echo "ES2015+ syntax in app.js"; exit 1; fi
+
+      - name: Version (each build gets its own, so TVs see it as an update)
+        run: |
+          v="0.4.${{ github.run_number }}"
+          echo "VERSION=$v" >> $GITHUB_ENV
+          node -e "const f='app/appinfo.json',j=require('./'+f);j.version='$v';require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
+          sed -i "s/const VERSION = '[^']*'/const VERSION = '$v'/" app/app.js
+
+      - name: Package the .ipk
+        run: |
+          mkdir -p dist
+          ares-package app -o dist --no-minify
+          cp dist/*.ipk dist/Huefin.ipk
+          ls -la dist
+
+      - name: Homebrew Channel repository (one-tap install and updates on rooted TVs)
+        run: |
+          base="https://github.com/${{ github.repository }}/releases/download/webos-latest"
+          sha=$(sha256sum dist/Huefin.ipk | cut -d' ' -f1)
+          cp app/img/icon-large.png dist/huefin-icon.png
+          cat > dist/huefin.manifest.json <<EOF
+          {
+            "id": "com.huefin.app",
+            "version": "$VERSION",
+            "type": "web",
+            "title": "Huefin",
+            "appDescription": "Jellyfin with true Dolby Vision, HDR and Atmos",
+            "iconUri": "$base/huefin-icon.png",
+            "sourceUrl": "https://github.com/${{ github.repository }}",
+            "rootRequired": false,
+            "ipkUrl": "$base/Huefin.ipk",
+            "ipkHash": { "sha256": "$sha" }
+          }
+          EOF
+          cat > dist/apps.json <<EOF
+          {
+            "paging": { "page": 1, "count": 1, "maxPage": 1, "itemsTotal": 1, "prev": null, "next": null },
+            "packages": [
+              {
+                "id": "com.huefin.app",
+                "title": "Huefin",
+                "iconUri": "$base/huefin-icon.png",
+                "manifestUrl": "$base/huefin.manifest.json",
+                "shortDescription": "Jellyfin with true Dolby Vision, HDR and Atmos",
+                "category": "multimedia",
+                "pool": "main"
+              }
+            ]
+          }
+          EOF
+          cat dist/huefin.manifest.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: huefin-webos
+          path: webos/dist/Huefin.ipk
+          retention-days: 30
+
+      - name: Publish to the "webos-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view webos-latest >/dev/null 2>&1 || gh release create webos-latest --title "Huefin for LG TVs (latest)" --notes "Newest LG webOS build. See webos/README.md for how to install it on your TV." --prerelease
+          gh release upload webos-latest dist/Huefin.ipk dist/apps.json dist/huefin.manifest.json dist/huefin-icon.png --clobber

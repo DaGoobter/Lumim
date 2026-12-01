@@ -1,0 +1,117 @@
+// A stand-in Jellyfin server for testing the LG app in a browser: a few movies and a show, pictures drawn on the fly,
+// a short test video, subtitles, intro markers. Serves the app itself on :8000 and the "server" on :8096.
+//   node tools/mock-server.js [path/to/test.webm]
+const http = require('http'), fs = require('fs'), path = require('path'), url = require('url');
+const APP = path.join(__dirname, '..', 'app');
+const VIDEO = process.argv[2] || '/tmp/test.webm';
+const T = 10000000;
+
+const hues = ['#FF4D6D', '#FFA62B', '#FFE45C', '#3EF0A0', '#3DA9FF', '#9B5CFF'];
+const stream = (o) => Object.assign({ Index: 0, Type: 'Video', Codec: 'hevc', Width: 3840, Height: 2160, VideoRange: 'HDR', VideoRangeType: 'DOVIWithHDR10', DvProfile: 8, DisplayTitle: '4K Dolby Vision' }, o);
+const src = (id, extra) => Object.assign({
+  Id: id, Name: 'Original', Container: 'webm', Bitrate: 48000000, RunTimeTicks: 30 * T, ETag: 'e' + id, SupportsDirectPlay: true, SupportsDirectStream: true,
+  MediaStreams: [stream({}),
+    { Index: 1, Type: 'Audio', Codec: 'truehd', Language: 'eng', DisplayTitle: 'English - Dolby TrueHD Atmos 7.1', Channels: 8, Profile: 'Dolby TrueHD + Dolby Atmos', IsDefault: true },
+    { Index: 2, Type: 'Audio', Codec: 'eac3', Language: 'spa', DisplayTitle: 'Spanish - Dolby Digital+ 5.1', Channels: 6 },
+    { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English - SRT', IsTextSubtitleStream: true },
+    { Index: 4, Type: 'Subtitle', Codec: 'PGSSUB', Language: 'eng', DisplayTitle: 'English - PGS', IsTextSubtitleStream: false }],
+  DefaultAudioStreamIndex: 1,
+}, extra || {});
+
+const movies = ['WALL·E', 'La La Land', 'The Godfather', 'Dune', 'Soul', 'Interstellar', 'Princess Mononoke', 'Oppenheimer', 'Godzilla Minus One', 'Aladdin', 'Whiplash', 'Zootopia']
+  .map((n, k) => ({ Id: 'm' + k, Name: n, Type: 'Movie', ProductionYear: 1990 + k * 3, OfficialRating: 'PG-13', CommunityRating: 7 + (k % 3) / 2, RunTimeTicks: (90 + k * 7) * 60 * T,
+    Overview: 'A test movie for the LG app. ' + n + ' fills this space with a few lines of overview so the layout can be checked on a 1080p screen.',
+    ImageTags: { Primary: 'p' + k, Logo: k % 3 === 0 ? 'l' + k : undefined }, BackdropImageTags: ['b' + k],
+    UserData: { PlaybackPositionTicks: k === 0 ? 12 * T : 0, PlayedPercentage: k === 0 ? 40 : 0, Played: k === 3, IsFavorite: k < 3 },
+    MediaSources: [src('m' + k)] }));
+const show = { Id: 's1', Name: 'Bluey', Type: 'Series', ProductionYear: 2018, OfficialRating: 'TV-Y', ImageTags: { Primary: 'ps' }, BackdropImageTags: ['bs'], ChildCount: 2,
+  Overview: 'A test show with two seasons.', UserData: { UnplayedItemCount: 9 } };
+const seasons = [1, 2].map(n => ({ Id: 'se' + n, Name: 'Season ' + n, Type: 'Season', IndexNumber: n, SeriesId: 's1', SeriesName: 'Bluey', ImageTags: { Primary: 'pse' + n }, UserData: { UnplayedItemCount: 5 } }));
+const episodes = [];
+for (const s of [1, 2]) for (let e = 1; e <= 6; e++) episodes.push({ Id: 'e' + s + e, Name: 'Episode ' + e + ' title', Type: 'Episode', SeriesId: 's1', SeriesName: 'Bluey', SeasonId: 'se' + s,
+  ParentIndexNumber: s, IndexNumber: e, RunTimeTicks: 7 * 60 * T, ImageTags: { Primary: 'pe' + s + e }, ParentBackdropItemId: 's1', ParentBackdropImageTags: ['bs'],
+  Overview: 'Episode overview.', UserData: { Played: s === 1 && e < 3, PlaybackPositionTicks: s === 1 && e === 3 ? 60 * T : 0, PlayedPercentage: s === 1 && e === 3 ? 15 : 0 }, MediaSources: [src('e' + s + e)] });
+const all = movies.concat([show], seasons, episodes);
+const byId = id => all.find(i => i.Id === id);
+const views = [{ Id: 'lib1', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies', ImageTags: { Primary: 'v1' } },
+  { Id: 'lib2', Name: 'Shows', Type: 'CollectionFolder', CollectionType: 'tvshows', ImageTags: { Primary: 'v2' } }];
+
+function svg(text, w, h, hue) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${hue}"/><stop offset="1" stop-color="#141230"/></linearGradient></defs>`
+    + `<rect width="100%" height="100%" fill="url(#g)"/><text x="50%" y="55%" font-family="sans-serif" font-size="${Math.round(w / 9)}" font-weight="700" fill="#fff" text-anchor="middle">${text}</text></svg>`;
+}
+
+const log = [];
+function api(req, res) {
+  const u = url.parse(req.url, true); const p = u.pathname.replace(/^\/+/, ''); const q = u.query;
+  const json = (o, code) => { res.writeHead(code || 200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  let body = ''; req.on('data', d => body += d); req.on('end', () => {
+    if (req.method !== 'GET') log.push(req.method + ' ' + p + ' ' + body.slice(0, 300));
+    let m;
+    if (p === 'System/Info/Public') return json({ Id: 'srv1', ServerName: 'Test Server', Version: '10.10.7' });
+    if (p === 'Users/AuthenticateByName') { const b = JSON.parse(body || '{}'); if (b.Pw !== 'pw') return json({}, 401); return json({ AccessToken: 'tok', ServerId: 'srv1', User: { Id: 'u1', Name: b.Username } }); }
+    if (p === 'QuickConnect/Initiate') return json({ Code: '482913', Secret: 'sec' });
+    if (p === 'QuickConnect/Connect') return json({ Authenticated: false });
+    if (p === 'Users/Me') return json({ Id: 'u1', Name: 'Trae' });
+    if (p === 'UserViews') return json({ Items: views });
+    if (p === 'UserItems/Resume') return json({ Items: [movies[0], episodes[2]] });
+    if (p === 'Shows/NextUp') return json({ Items: [episodes[3]] });
+    if (p === 'Items/Latest') return json(q.parentId === 'lib1' ? movies.slice(0, 10) : [show]);
+    if (p === 'Items') {
+      let items = q.parentId === 'lib1' ? movies : q.parentId === 'lib2' ? [show] : all.filter(i => i.Type === 'Movie' || i.Type === 'Series');
+      if (q.searchTerm) items = all.filter(i => (i.Name + ' ' + (i.SeriesName || '')).toLowerCase().includes(String(q.searchTerm).toLowerCase()));
+      if (q.filters === 'IsFavorite') items = items.filter(i => i.UserData && i.UserData.IsFavorite);
+      const start = +(q.startIndex || 0), lim = +(q.limit || 100);
+      return json({ Items: items.slice(start, start + lim), TotalRecordCount: items.length });
+    }
+    if ((m = /^Users\/u1\/Items\/(\w+)$/.exec(p))) return json(byId(m[1]) || {}, byId(m[1]) ? 200 : 404);
+    if ((m = /^Items\/(\w+)\/Similar$/.exec(p))) return json({ Items: movies.slice(4, 10) });
+    if ((m = /^Shows\/(\w+)\/Seasons$/.exec(p))) return json({ Items: seasons });
+    if ((m = /^Shows\/(\w+)\/Episodes$/.exec(p))) {
+      let eps = episodes;
+      if (q.seasonId) eps = eps.filter(e => e.SeasonId === q.seasonId);
+      if (q.startItemId) { const k = eps.findIndex(e => e.Id === q.startItemId); eps = eps.slice(k, k + (+q.limit || 2)); }
+      return json({ Items: eps });
+    }
+    if ((m = /^Items\/(\w+)\/PlaybackInfo$/.exec(p))) {
+      const it = byId(m[1]); const b = JSON.parse(body || '{}');
+      const s = JSON.parse(JSON.stringify(it.MediaSources[0]));
+      if (!b.EnableDirectPlay) { s.SupportsDirectPlay = false; s.TranscodingUrl = '/videos/' + it.Id + '/master.m3u8?StartTimeTicks=' + b.StartTimeTicks + '&MediaSourceId=' + s.Id; s.TranscodeReasons = ['VideoCodecNotSupported']; }
+      if (b.SubtitleStreamIndex === 4) { s.TranscodingUrl = '/Videos/' + it.Id + '/stream.webm?static=true&burn=4'; s.SupportsDirectStream = false; s.TranscodeReasons = ['SubtitleCodecNotSupported']; }
+      return json({ MediaSources: [s], PlaySessionId: 'ps' + Date.now() });
+    }
+    if ((m = /^MediaSegments\/(\w+)$/.exec(p))) return json({ Items: m[1].startsWith('e') ? [{ Type: 'Intro', StartTicks: 3 * T, EndTicks: 12 * T }, { Type: 'Outro', StartTicks: 24 * T, EndTicks: 30 * T }] : [] });
+    if (/Subtitles\/\d+\/0\/Stream\.vtt$/.test(p)) { res.writeHead(200, { 'Content-Type': 'text/vtt' }); return res.end('WEBVTT\n\n00:00:01.000 --> 00:00:20.000\nHello from the subtitles.\n<i>Second line</i>\n'); }
+    if (/^Videos\/\w+\/stream/.test(p)) {
+      const stat = fs.statSync(VIDEO); const range = req.headers.range;
+      if (range) { const [a, z] = range.replace('bytes=', '').split('-'); const start = +a, end = z ? +z : stat.size - 1;
+        res.writeHead(206, { 'Content-Type': 'video/webm', 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1 });
+        return fs.createReadStream(VIDEO, { start, end }).pipe(res); }
+      res.writeHead(200, { 'Content-Type': 'video/webm', 'Content-Length': stat.size, 'Accept-Ranges': 'bytes' }); return fs.createReadStream(VIDEO).pipe(res);
+    }
+    if ((m = /^Items\/(\w+)\/Images\/(\w+)/.exec(p))) {
+      const it = byId(m[1]) || views.find(v => v.Id === m[1]) || { Name: m[1] };
+      const t = m[2]; const w = t === 'Backdrop' ? 1920 : t === 'Logo' ? 600 : t === 'Thumb' ? 640 : 400; const hh = t === 'Backdrop' ? 1080 : t === 'Logo' ? 160 : t === 'Thumb' ? 360 : 600;
+      const hue = hues[(it.Name || '').length % hues.length];
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      return res.end(t === 'Logo' ? `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="160"><text x="0" y="120" font-family="sans-serif" font-size="110" font-weight="900" fill="#fff">${it.Name}</text></svg>` : svg(it.Name, w, it.Type === 'Episode' && t === 'Primary' ? 225 : hh, hue));
+    }
+    if (p.startsWith('Sessions') || p.startsWith('UserFavoriteItems') || p.startsWith('UserPlayedItems')) { res.writeHead(204); return res.end(); }
+    if (p === '__log') return json(log);
+    json({ error: 'not mocked: ' + p }, 404);
+  });
+}
+
+http.createServer((req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Range'); res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  api(req, res);
+}).listen(8096);
+
+http.createServer((req, res) => {
+  const f = path.join(APP, decodeURIComponent(url.parse(req.url).pathname === '/' ? 'index.html' : url.parse(req.url).pathname));
+  if (!f.startsWith(APP) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ttf': 'font/ttf', '.json': 'application/json' };
+  res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
+}).listen(8000);
+console.log('mock jellyfin :8096, app :8000');

@@ -1,0 +1,17 @@
+{
+  "id": "com.huefin.app",
+  "version": "0.4.0",
+  "vendor": "Huefin",
+  "type": "web",
+  "main": "index.html",
+  "title": "Huefin",
+  "icon": "img/icon.png",
+  "largeIcon": "img/icon-large.png",
+  "splashBackground": "img/splash.png",
+  "bgColor": "#07060F",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "supportTouchMode": "full",
+  "requiredPermissions": ["time.query", "settings.read"]
+}

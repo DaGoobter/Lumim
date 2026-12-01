@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "target": "ES5",
+    "lib": [
+      "ES2017",
+      "DOM"
+    ],
+    "module": "none",
+    "outFile": "app/app.js",
+    "strict": true,
+    "noImplicitAny": true,
+    "downlevelIteration": true,
+    "importHelpers": false,
+    "removeComments": true,
+    "newLine": "lf",
+    "ignoreDeprecations": "6.0",
+    "rootDir": "src"
+  },
+  "files": [
+    "src/polyfills.ts",
+    "src/util.ts",
+    "src/api.ts",
+    "src/device.ts",
+    "src/nav.ts",
+    "src/ui.ts",
+    "src/screens/login.ts",
+    "src/screens/home.ts",
+    "src/screens/library.ts",
+    "src/screens/detail.ts",
+    "src/screens/search.ts",
+    "src/screens/settings.ts",
+    "src/screens/profiles.ts",
+    "src/player.ts",
+    "src/main.ts"
+  ]
+}
