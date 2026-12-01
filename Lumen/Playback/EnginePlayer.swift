@@ -20,7 +20,11 @@ final class EnginePlayerModel {
     private(set) var subtitle: EngineSubtitle?
     var usesNativeCore: Bool { player.engineName == "native" }
     private(set) var item: BaseItem
-    private(set) var isPlaying = false
+    /// Apple's own player keeps the screen saver (Apple TV) and auto-lock (iPhone/iPad) away while a video plays,
+    /// but the engine draws the picture itself, so the system can't tell anything is playing. It says so here.
+    private(set) var isPlaying = false {
+        didSet { if isPlaying != oldValue, !stopped { UIApplication.shared.isIdleTimerDisabled = isPlaying } }
+    }
     private(set) var isLoading = true
     private(set) var currentTime: Double = 0
     private(set) var duration: Double = 0
@@ -495,6 +499,7 @@ final class EnginePlayerModel {
 
     func stop() async {
         guard !stopped else { return }
+        UIApplication.shared.isIdleTimerDisabled = false
         #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
         if let native = player as? NativeCore { diary.note(native.frameReport) }
         #endif
