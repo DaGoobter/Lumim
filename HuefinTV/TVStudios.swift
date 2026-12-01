@@ -43,6 +43,37 @@ struct TVStudioGrid: View {
     }
 }
 
+/// A studio or network on Home, the size of the other Home cards: the studio's own picture from the server when it
+/// has one, otherwise a glow tile with the name. Name and count underneath.
+struct TVStudioHomeCard: View {
+    let brand: StudioBrand
+    var width: CGFloat = 380
+    @Environment(AppState.self) private var app
+    var body: some View {
+        let (a, b) = brand.hues
+        VStack(alignment: .leading, spacing: 10) {
+            NavigationLink(value: brand) {
+                ZStack {
+                    Theme.card
+                    RadialGradient(colors: [tvSpectrum[a], .clear], center: UnitPoint(x: 0.25, y: 0.2), startRadius: 0, endRadius: 240)
+                    RadialGradient(colors: [tvSpectrum[b].opacity(0.85), .clear], center: UnitPoint(x: 0.85, y: 0.95), startRadius: 0, endRadius: 220)
+                    Text(brand.name).font(.sora(.title3).weight(.heavy)).foregroundStyle(.white)
+                        .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 20)
+                        .shadow(color: .black.opacity(0.4), radius: 8)
+                    if let id = brand.members.first?.id, let client = app.client {
+                        AsyncImage(url: client.imageURL(id, type: "Thumb", maxWidth: 800)) { phase in
+                            if case .success(let image) = phase { image.resizable().scaledToFill() }
+                        }
+                    }
+                }
+                .frame(width: width, height: width * 9 / 16)
+            }.buttonStyle(.card)
+            Text(brand.name).font(.sora(.callout).weight(.semibold)).lineLimit(1)
+            Text(brand.countText).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
+        }.frame(width: width)
+    }
+}
+
 struct TVStudioTile: View {
     let brand: StudioBrand
     var body: some View {

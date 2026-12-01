@@ -21,6 +21,7 @@ struct HomeView: View {
     @State private var detailItem: BaseItem?
     @State private var featuredIndex = 0
     @State private var heroColor: ArtColor?
+    @State private var studios = StudioCatalog.shared
 
     /// Apple TV–style featured banner: what you're watching, then the newest additions.
     private var featured: [BaseItem] {
@@ -97,6 +98,19 @@ struct HomeView: View {
                         }
                     }
 
+                    // Studios and networks, biggest first; a tile opens everything from that studio or network.
+                    ForEach([StudioBrand.Kind.studio, .network], id: \.self) { kind in
+                        let brands = Array(studios.brands.filter { $0.kind == kind }.prefix(14))
+                        if !brands.isEmpty {
+                            Shelf(kind == .studio ? "Studios" : "Networks") {
+                                ForEach(brands) { brand in
+                                    NavigationLink(value: brand) { StudioHomeCard(brand: brand) }
+                                        .buttonStyle(CardPressStyle())
+                                }
+                            }
+                        }
+                    }
+
                     if !loaded && error == nil {
                         ProgressView().frame(maxWidth: .infinity)
                     }
@@ -121,6 +135,7 @@ struct HomeView: View {
         .artColor(from: currentFeatured.flatMap { app.client?.backdropURL(for: $0, width: 400) }, into: $heroColor)
         .onChange(of: featured.count) { _, count in if featuredIndex >= count { featuredIndex = 0 } }
         .navigationDestination(for: BaseItem.self) { ItemRouter(item: $0) }
+        .navigationDestination(for: StudioBrand.self) { StudioBrandView(brand: $0) }
         .navigationDestination(item: $detailItem) { ItemRouter(item: $0) }
         .fullScreenCover(item: $playRequest, onDismiss: { Task { await load() } }) { PlayerScreen(request: $0) }
     }
@@ -173,6 +188,7 @@ struct HomeView: View {
             async let fav = client.favorites()
             async let col = client.collections()
             (myList, collections) = await (fav, col)
+            await studios.load(client)
             error = nil
         } catch {
             self.error = "Can't reach your server. Downloads still work offline."

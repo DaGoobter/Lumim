@@ -149,6 +149,7 @@ struct TVHomeView: View {
     @State private var latest: [(BaseItem, [BaseItem])] = []
     @State private var featured: BaseItem?
     @State private var loaded = false
+    @State private var studios = TVStudioCatalog.shared
 
     var body: some View {
         ScrollView {
@@ -170,11 +171,21 @@ struct TVHomeView: View {
                         ForEach(items) { TVPosterCard(item: $0) }
                     }
                 }
+                // Studios and networks, biggest first; a tile opens everything from that studio or network.
+                ForEach([StudioBrand.Kind.studio, .network], id: \.self) { kind in
+                    let brands = Array(studios.brands.filter { $0.kind == kind }.prefix(14))
+                    if !brands.isEmpty {
+                        TVShelf(title: kind == .studio ? "Studios" : "Networks") {
+                            ForEach(brands) { TVStudioHomeCard(brand: $0) }
+                        }
+                    }
+                }
                 if !loaded { ProgressView().frame(maxWidth: .infinity).padding(100) }
             }.padding(.bottom, 80)
         }
         .ignoresSafeArea(edges: [.horizontal, .top])   // the artwork runs up behind the tabs
         .itemDestinations()
+        .navigationDestination(for: StudioBrand.self) { TVStudioBrandView(brand: $0) }
         .task { if !loaded { await load() } }
         // After watching something, quietly refresh Continue Watching and Up Next (your place on screen stays).
         .onChange(of: AppRouter.shared.playerClosedAt) { _, _ in Task { await load() } }
@@ -214,6 +225,7 @@ struct TVHomeView: View {
         Task.detached(priority: .utility) { await ShelfPublisher.publish(resume: rr, nextUp: nn, client: c) }
         featured = resume.first ?? out.first?.1.first { $0.backdropImageTags?.isEmpty == false }
         loaded = true
+        await studios.load(c)
     }
 }
 

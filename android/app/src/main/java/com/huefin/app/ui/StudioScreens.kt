@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
@@ -125,6 +127,31 @@ fun StudioTile(brand: StudioBrand, onClick: () -> Unit) {
             Text(brand.name, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
             Text(brand.countText, color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
         }
+    }
+}
+
+/** A studio or network on Home, shaped like the other Home cards: the studio's own picture from the server when it
+ *  has one, otherwise a glow tile with the name. Name and count underneath. */
+@Composable
+fun StudioHomeCard(brand: StudioBrand, onClick: () -> Unit, width: androidx.compose.ui.unit.Dp = 200.dp) {
+    val (a, b) = brand.hues
+    val w = width * cardScale()
+    val c = AppState.client
+    Column(Modifier.width(w).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).outlined(16.dp).background(Hue.card)
+            .background(Brush.radialGradient(listOf(spectrum[a], Color.Transparent), center = Offset(70f, 40f), radius = 380f))
+            .background(Brush.radialGradient(listOf(spectrum[b].copy(alpha = 0.85f), Color.Transparent), center = Offset(500f, 280f), radius = 360f)),
+            contentAlignment = Alignment.Center) {
+            Text(brand.name, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, lineHeight = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 12.dp))
+            brand.members.firstOrNull()?.let { m ->
+                coil.compose.AsyncImage(model = c?.imageURL(m.id, type = "Thumb", maxWidth = 600), contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+        }
+        Text(brand.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(brand.countText, style = MaterialTheme.typography.labelSmall, color = Hue.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

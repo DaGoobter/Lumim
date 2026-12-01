@@ -92,6 +92,7 @@ fun HomeScreen(nav: NavHostController) {
                 HomeData(r.await(), n.await(), fav.await(), latest, col.await())
             }
             HomeCache.data = data; HomeCache.key = key
+            runCatching { com.huefin.app.core.StudioCatalog.load(c) }
             error = null
         } catch (e: Exception) { error = e.message }
     }
@@ -134,6 +135,13 @@ fun HomeScreen(nav: NavHostController) {
                     }
                 }
                 if (h.collections.isNotEmpty()) item { Shelf("Collections") { items(h.collections, key = { it.id }) { PosterCard(it, { nav.openItem(it) }) } } }
+                // Studios and networks, biggest first; a tile opens everything from that studio or network.
+                listOf(com.huefin.app.core.StudioBrand.Kind.Studio to "Studios", com.huefin.app.core.StudioBrand.Kind.Network to "Networks").forEach { (kind, title) ->
+                    val brands = com.huefin.app.core.StudioCatalog.brands.filter { it.kind == kind }.take(14)
+                    if (brands.isNotEmpty()) item(key = "brands-$title") {
+                        Shelf(title) { items(brands, key = { it.id }) { b -> StudioHomeCard(b, { nav.navigate("studio/" + android.net.Uri.encode(b.id)) }) } }
+                    }
+                }
             }
             item { Spacer(Modifier.height(40.dp)) }
         }

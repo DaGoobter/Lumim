@@ -107,6 +107,49 @@ struct StudioTile: View {
     }
 }
 
+/// A studio or network on Home, shaped like the other Home cards: the studio's own picture from the server when
+/// it has one, otherwise a glow tile with the name. Name and count underneath.
+struct StudioHomeCard: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    let brand: StudioBrand
+
+    var body: some View {
+        let width: CGFloat = sizeClass == .regular ? 260 : 200
+        let (a, b) = brand.hues
+        VStack(alignment: .leading, spacing: 3) {
+            Color.clear
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .background {
+                    ZStack {
+                        Theme.card
+                        RadialGradient(colors: [Theme.spectrumColors[a], .clear], center: UnitPoint(x: 0.25, y: 0.2),
+                                       startRadius: 0, endRadius: 150)
+                        RadialGradient(colors: [Theme.spectrumColors[b].opacity(0.85), .clear], center: UnitPoint(x: 0.85, y: 0.95),
+                                       startRadius: 0, endRadius: 140)
+                        Text(brand.name).font(.sora(.headline).weight(.heavy)).foregroundStyle(.white)
+                            .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 12)
+                            .shadow(color: .black.opacity(0.4), radius: 6)
+                    }
+                }
+                .overlay {
+                    if let id = brand.members.first?.id, let client = app.client {
+                        AsyncImage(url: client.imageURL(id, type: "Thumb", maxWidth: 600)) { phase in
+                            if case .success(let image) = phase { image.resizable().scaledToFill() }
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .outlined(16)
+                .padding(.bottom, 8)
+            Text(brand.name).font(.sora(.subheadline).weight(.bold)).lineLimit(1)
+            Text(brand.countText).font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(width: width)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Everything from one studio or network: chips for its companies, All/Movies/Shows, and sorting.
 struct StudioBrandView: View {
     @Environment(AppState.self) private var app
