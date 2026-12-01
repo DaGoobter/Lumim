@@ -46,6 +46,15 @@ function homeScreen(): Page {
                 if (favs.length) body.appendChild(shelf('My List', tag(favs.map(i => posterCard(i)), favs)));
                 for (const l of latest) body.appendChild(shelf('New in ' + (l.lib.Name || 'Library'), tag(l.items.map(i => posterCard(i)), l.items)));
                 if (!featured && !resume.length && !latest.length) body.appendChild(h('div', { class: 'center-msg' }, 'Nothing here yet. Add some movies or shows to your server.'));
+                // Studios and networks at the bottom, biggest first (same as the other apps).
+                const brandsBox = h('div');
+                body.appendChild(brandsBox);
+                StudioBrands.load().then(all => {
+                    for (const kind of ['studio', 'network']) {
+                        const list = all.filter(b => b.kind === kind).slice(0, 14);
+                        if (list.length) brandsBox.appendChild(shelf(kind === 'studio' ? 'Studios' : 'Networks', list.map(b => { const c = studioCard(b); c.setAttribute('data-id', 'brand:' + b.name); return c; })));
+                    }
+                }).catch(() => undefined);
                 loadedAt = Date.now();
                 loading = false;
                 if (Nav.top() === screen && !Nav.hasModal()) {

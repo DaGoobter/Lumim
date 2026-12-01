@@ -1,0 +1,6 @@
+{
+  "name": "com.huefin.app.service",
+  "version": "1.0.0",
+  "description": "Huefin: talks to the requests server (Seerr) for the app, keeping its sign-in cookie",
+  "main": "service.js"
+}

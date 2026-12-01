@@ -20,7 +20,7 @@ const Player = (() => {
         const subsEl = h('div', { class: 'subs' });
         const spinner = h('div', { class: 'spinner' });
         const title = h('div', { class: 'ptitle' }, itemTitle(item));
-        const sub = h('div', { class: 'psub' }, episodeLabel(item) || [item.ProductionYear, runtimeText(item.RunTimeTicks)].filter(Boolean).join(' · '));
+        const sub = h('div', { class: 'psub' }, episodeLabel(item) || (item.CurrentProgram && item.CurrentProgram.Name) || [item.ProductionYear, runtimeText(item.RunTimeTicks)].filter(Boolean).join(' · '));
         const clock = h('div', { class: 'clock' }, timeOfDay());
         const posBar = h('div', { class: 'pos' }), bufBar = h('div', { class: 'buf' }), knob = h('div', { class: 'knob' });
         const segLayer = h('div');
@@ -57,6 +57,7 @@ const Player = (() => {
         const isLive = item.Type === 'TvChannel';
 
         subsEl.style.fontSize = Prefs.subSize() + 'px';
+        if (isLive) { timeline.classList.add('hidden'); }
 
         // ---- Choosing and loading the stream ----
 
@@ -199,7 +200,7 @@ const Player = (() => {
             posBar.style.width = frac * 100 + '%';
             knob.style.left = frac * 100 + '%';
             try { if (video.buffered.length && d) bufBar.style.width = Math.min(100, video.buffered.end(video.buffered.length - 1) / d * 100) + '%'; } catch (e) { /* */ }
-            tLeft.textContent = clockText(t);
+            tLeft.textContent = isLive ? '' : clockText(t);
             tRight.textContent = isLive ? 'Live' : '-' + clockText(Math.max(0, d - t)) + '   ·   ends ' + timeOfDay(new Date(Date.now() + Math.max(0, d - t) * 1000));
             clock.textContent = timeOfDay();
             drawSubs(t);

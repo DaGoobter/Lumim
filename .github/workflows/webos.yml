@@ -42,7 +42,9 @@ jobs:
       - name: Package the .ipk
         run: |
           mkdir -p dist
-          ares-package app -o dist --no-minify
+          # The app plus its small service (it lets Requests keep its Seerr sign-in; see webos/services/).
+          ares-package app services/com.huefin.app.service -o dist --no-minify
+          ls dist
           cp dist/*.ipk dist/Huefin.ipk
           ls -la dist
 

@@ -46,6 +46,12 @@ if Developer Mode runs out. Installing the Homebrew Channel from Dev Manager (it
 - **Player:** OK pauses and plays; ◀ ▶ skip 10 seconds (hold to skip further); ▼ opens Audio, Subtitles, Next Episode
   and Info. The red button switches audio and the green button switches subtitles.
 - **Settings → This TV** shows the model, its webOS version, and what it plays untouched.
+- **Home** ends with **Studios** and **Networks** rows (the Library tab has the full list); a tile opens everything
+  from that studio or network.
+- **Live TV:** the guide for the next three hours. OK on a channel or on what's on now plays it.
+- **Requests:** ask for movies and shows that aren't on the server (Seerr or Jellyseerr). If you've connected on your
+  phone or another Huefin device, the TV is already connected. Otherwise connect once on the TV with your Jellyfin
+  username and password, and your other devices pick it up.
 
 ## How it's built
 
@@ -53,6 +59,8 @@ if Developer Mode runs out. Installing the Homebrew Channel from Dev Manager (it
   on webOS 3). The sources are in `src/`, and the app as installed is in `app/`.
 - `src/device.ts` works out what the TV plays untouched (codecs, Dolby Vision, DTS and TrueHD by model year), which is
   what tells the server to send the original file.
+- `services/com.huefin.app.service` is a tiny webOS service bundled in the same `.ipk`. Seerr keeps your sign-in in a
+  cookie, which a web page isn't allowed to send, so Requests calls Seerr through it.
 - Text subtitles are drawn by the app. Picture-based ones (PGS) are drawn into the video by the server, but only when
   you turn them on, because that means converting the picture.
 

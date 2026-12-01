@@ -5,6 +5,8 @@ function librariesScreen(): Page {
     const tiles = h('div', { class: 'libs' }, loadingEl());
     page.inner.appendChild(h('div', { class: 'page-title' }, 'Library'));
     page.inner.appendChild(tiles);
+    const brands = h('div');
+    page.inner.appendChild(brands);
     let loaded = false;
     function load(): void {
         api.views().then(vs => {
@@ -15,6 +17,12 @@ function librariesScreen(): Page {
                     img(api.image(v.Id, 'Primary', v.ImageTags && v.ImageTags.Primary, 640)), h('span', null, v.Name || '')));
             }
             if (Nav.top() === screen) Nav.focus(tiles.querySelector('.f') as HTMLElement);
+            StudioBrands.load().then(all => {
+                for (const kind of ['studio', 'network']) {
+                    const list = all.filter(b => b.kind === kind);
+                    if (list.length) brands.appendChild(shelf(kind === 'studio' ? 'Studios' : 'Networks', list.map(studioCard)));
+                }
+            }).catch(() => undefined);
         }).catch(() => { clear(tiles); tiles.appendChild(h('div', { class: 'center-msg' }, "Couldn't load your libraries.")); });
     }
     const screen: Page = { el: page.el, keep: true, onShow: () => { if (!loaded) load(); }, start: () => tiles.querySelector('.f') as HTMLElement };

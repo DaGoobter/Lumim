@@ -1,0 +1,10 @@
+{
+  "id": "com.huefin.app.service",
+  "description": "Huefin requests helper",
+  "services": [
+    {
+      "name": "com.huefin.app.service",
+      "description": "Huefin requests helper"
+    }
+  ]
+}

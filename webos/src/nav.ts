@@ -103,11 +103,22 @@ const Nav = (() => {
     function move(dir: number): boolean {
         const all = focusables();
         if (!current || all.indexOf(current) < 0) { const s = start(); if (s) { focus(s); return true; } return false; }
+        // Down from the tab bar: back to where you were in that tab (or its natural starting point), like the Apple TV.
+        if (dir === Key.DOWN && current.closest('.topbar') && !modal) {
+            const t = top(); const s = t && t.start ? t.start() : null;
+            if (s && s !== current && !s.closest('.topbar') && all.indexOf(s) >= 0) { focus(s); return true; }
+        }
         const a = current.getBoundingClientRect();
         const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
         let best: HTMLElement | null = null, bestScore = Infinity;
+        const inBar = !!current.closest('.topbar');
+        const sideways = dir === Key.LEFT || dir === Key.RIGHT;
+        const curRow = current.closest('.row');
         for (const el of all) {
             if (el === current) continue;
+            // Left/right never jumps between the tab bar and the page (the end of a row stays put).
+            if (sideways && !!el.closest('.topbar') !== inBar) continue;
+            if (sideways && curRow && el.closest('.row') !== curRow) continue;
             const b = el.getBoundingClientRect();
             const bx = b.left + b.width / 2, by = b.top + b.height / 2;
             let main = 0, side = 0, overlap = 0;

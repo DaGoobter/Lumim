@@ -1,10 +1,12 @@
-// Starting up: who's signed in, then the tabs (Home, Library, Search, Settings) across the top like the Apple TV app.
+// Starting up: who's signed in, then the tabs (Home, Library, Live TV, Search, Requests, Settings) across the top like the Apple TV app.
 
 function shellScreen(): Page {
     const tabs: { name: string; make: () => Page; screen?: Page; el?: HTMLElement }[] = [
         { name: 'Home', make: homeScreen },
         { name: 'Library', make: librariesScreen },
+        { name: 'Live TV', make: liveTvScreen },
         { name: 'Search', make: searchScreen },
+        { name: 'Requests', make: requestsScreen },
         { name: 'Settings', make: settingsScreen },
     ];
     let current = -1;

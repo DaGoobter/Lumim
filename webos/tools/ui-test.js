@@ -29,6 +29,7 @@ require('fs').mkdirSync(out, { recursive: true });
   console.log('  error shown:', await page.textContent('.err'));
   await page.fill('input[type=password]', 'pw');
   await page.click('text=Sign In');
+  await page.mouse.move(1915, 5);   // the pointer focuses what it hovers (Magic Remote); keep it out of the way
   await shot('02-home', 1800);
   await step('home load');
   await key('ArrowDown'); await step('down');
@@ -74,7 +75,7 @@ require('fs').mkdirSync(out, { recursive: true });
   await page.keyboard.type('dun'); await page.waitForTimeout(1200); await shot('19-search', 300);
 
   // Settings.
-  await key('Escape'); await key('ArrowUp'); await key('ArrowRight'); await shot('20-settings', 900); await step('settings');
+  await key('Escape'); await key('ArrowUp'); await key('ArrowRight', 2); await shot('20-settings', 900); await step('settings');
   await key('ArrowDown'); await key('Enter'); await shot('21-quality-menu', 500);
   await key('Escape');
 

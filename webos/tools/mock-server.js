@@ -31,7 +31,13 @@ const episodes = [];
 for (const s of [1, 2]) for (let e = 1; e <= 6; e++) episodes.push({ Id: 'e' + s + e, Name: 'Episode ' + e + ' title', Type: 'Episode', SeriesId: 's1', SeriesName: 'Bluey', SeasonId: 'se' + s,
   ParentIndexNumber: s, IndexNumber: e, RunTimeTicks: 7 * 60 * T, ImageTags: { Primary: 'pe' + s + e }, ParentBackdropItemId: 's1', ParentBackdropImageTags: ['bs'],
   Overview: 'Episode overview.', UserData: { Played: s === 1 && e < 3, PlaybackPositionTicks: s === 1 && e === 3 ? 60 * T : 0, PlayedPercentage: s === 1 && e === 3 ? 15 : 0 }, MediaSources: [src('e' + s + e)] });
-const all = movies.concat([show], seasons, episodes);
+const studioNames = [['Pixar', 'st1'], ['Walt Disney Pictures', 'st2'], ['Warner Bros. Pictures', 'st3'], ['A24', 'st4']];
+movies.forEach((m, k) => { m.Studios = [{ Name: studioNames[k % 4][0], Id: studioNames[k % 4][1] }]; });
+show.Studios = [{ Name: 'Netflix', Id: 'st9' }];
+const channels = ['KXAS NBC', 'WFAA ABC', 'KDFW FOX', 'PBS Kids', 'Cartoon Network'].map((n, k) => ({ Id: 'c' + k, Name: n, Type: 'TvChannel', ChannelNumber: String(4 + k),
+  ImageTags: { Primary: 'cp' + k }, MediaSources: [src('c' + k, { Container: 'webm' })] }));
+const all = movies.concat([show], seasons, episodes, channels);
+let shared = { CustomPrefs: { seerrAddress: 'http://localhost:5055', seerrSession: 'connect.sid=good' } };
 const byId = id => all.find(i => i.Id === id);
 const views = [{ Id: 'lib1', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies', ImageTags: { Primary: 'v1' } },
   { Id: 'lib2', Name: 'Shows', Type: 'CollectionFolder', CollectionType: 'tvshows', ImageTags: { Primary: 'v2' } }];
@@ -58,6 +64,7 @@ function api(req, res) {
     if (p === 'Shows/NextUp') return json({ Items: [episodes[3]] });
     if (p === 'Items/Latest') return json(q.parentId === 'lib1' ? movies.slice(0, 10) : [show]);
     if (p === 'Items') {
+      if (q.studioIds) { const ids = String(q.studioIds).split(','); const it = movies.concat([show]).filter(i => i.Studios.some(t => ids.includes(t.Id)) && String(q.includeItemTypes || 'Movie,Series').split(',').includes(i.Type)); return json({ Items: it, TotalRecordCount: it.length }); }
       let items = q.parentId === 'lib1' ? movies : q.parentId === 'lib2' ? [show] : all.filter(i => i.Type === 'Movie' || i.Type === 'Series');
       if (q.searchTerm) items = all.filter(i => (i.Name + ' ' + (i.SeriesName || '')).toLowerCase().includes(String(q.searchTerm).toLowerCase()));
       if (q.filters === 'IsFavorite') items = items.filter(i => i.UserData && i.UserData.IsFavorite);
@@ -89,6 +96,15 @@ function api(req, res) {
         return fs.createReadStream(VIDEO, { start, end }).pipe(res); }
       res.writeHead(200, { 'Content-Type': 'video/webm', 'Content-Length': stat.size, 'Accept-Ranges': 'bytes' }); return fs.createReadStream(VIDEO).pipe(res);
     }
+    if (p === 'LiveTv/Channels') return json({ Items: channels.map((c, k) => Object.assign({}, c, { CurrentProgram: { Id: 'cur' + k, Name: 'Now on ' + c.Name } })) });
+    if (p === 'LiveTv/Programs') {
+      const items = []; const t0 = new Date(); t0.setMinutes(t0.getMinutes() < 30 ? 0 : 30, 0, 0);
+      channels.forEach((c, k) => { let t = t0.getTime() - 15 * 60000 * (k % 3); let n = 0; while (t < t0.getTime() + 3.5 * 3600000) { const len = [30, 60, 90][(k + n) % 3] * 60000;
+        items.push({ Id: 'pg' + k + '_' + n, Name: ['Evening News', 'Nature Hour', 'Movie of the Week', 'Cartoons', 'Late Show'][(k + n) % 5], ChannelId: c.Id, StartDate: new Date(t).toISOString(), EndDate: new Date(t + len).toISOString() }); t += len; n++; } });
+      return json({ Items: items });
+    }
+    if (p === 'DisplayPreferences/huefin-requests') { if (req.method === 'POST') { shared = JSON.parse(body || '{}'); res.writeHead(204); return res.end(); } return json(shared); }
+    if (/^Items\/st1\/Images/.test(p)) { res.writeHead(404); return res.end(); }
     if ((m = /^Items\/(\w+)\/Images\/(\w+)/.exec(p))) {
       const it = byId(m[1]) || views.find(v => v.Id === m[1]) || { Name: m[1] };
       const t = m[2]; const w = t === 'Backdrop' ? 1920 : t === 'Logo' ? 600 : t === 'Thumb' ? 640 : 400; const hh = t === 'Backdrop' ? 1080 : t === 'Logo' ? 160 : t === 'Thumb' ? 360 : 600;
@@ -114,4 +130,28 @@ http.createServer((req, res) => {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ttf': 'font/ttf', '.json': 'application/json' };
   res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
 }).listen(8000);
-console.log('mock jellyfin :8096, app :8000');
+// A stand-in Seerr on :5055 (the app reaches it through its webOS service, which the test stands in for).
+const seerrMovies = [{ id: 101, mediaType: 'movie', title: 'Paddington in Peru', releaseDate: '2025-01-17', overview: 'A test request.', posterPath: null },
+  { id: 102, mediaType: 'tv', name: 'Severance', firstAirDate: '2022-02-18', overview: 'A test show.', posterPath: null, mediaInfo: { status: 5 } },
+  { id: 103, mediaType: 'movie', title: 'Wicked', releaseDate: '2024-11-22', overview: 'Already requested.', posterPath: null, mediaInfo: { status: 3 } }];
+const seerrReqs = [{ id: 1, status: 1, media: { tmdbId: 103, mediaType: 'movie', status: 3 }, requestedBy: { displayName: 'Bugshouse' } }];
+http.createServer((req, res) => {
+  const u = url.parse(req.url, true); const p = u.pathname.replace(/^\/api\/v1\//, '');
+  const json = (o, code, extra) => { res.writeHead(code || 200, Object.assign({ 'Content-Type': 'application/json' }, extra || {})); res.end(JSON.stringify(o)); };
+  let body = ''; req.on('data', d => body += d); req.on('end', () => {
+    log.push('SEERR ' + req.method + ' ' + p + ' cookie=' + (req.headers.cookie || '') + ' ' + body.slice(0, 100));
+    const ok = /connect\.sid=(good|fresh)/.test(req.headers.cookie || '');
+    if (p === 'settings/public') return json({ initialized: true, mediaServerType: 2 });
+    if (p === 'auth/jellyfin') { const b = JSON.parse(body || '{}'); return b.password === 'pw' ? json({ id: 1 }, 200, { 'Set-Cookie': 'connect.sid=fresh; Path=/; HttpOnly' }) : json({}, 401); }
+    if (!ok) return json({ message: 'Unauthorized' }, 403);
+    if (p === 'auth/me') return json({ id: 1, displayName: 'Trae', permissions: 2 });
+    if (p === 'auth/logout') return json({});
+    if (p === 'discover/trending' || p === 'search') return json({ results: seerrMovies });
+    if (p === 'request' && req.method === 'POST') return json({ id: 9 }, 201);
+    if (p === 'request') return json({ results: seerrReqs });
+    let m; if ((m = /^(movie|tv)\/(\d+)$/.exec(p))) { const it = seerrMovies.find(x => x.id === +m[2]) || {}; return json({ title: it.title || it.name, posterPath: null }); }
+    if (/request\/\d+\/(approve|decline)/.test(p)) return json({});
+    json({}, 404);
+  });
+}).listen(5055);
+console.log('mock jellyfin :8096, app :8000, seerr :5055');

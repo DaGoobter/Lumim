@@ -202,3 +202,30 @@ html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hid
 .search-box input { width: 1100px; padding: 24px 30px; font-size: 34px; font-family: inherit; border-radius: 20px; border: 3px solid transparent;
   background: rgba(246,244,255,.1); color: #F6F4FF; outline: none; }
 .search-box input.focus { border-color: #F6F4FF; }
+
+/* ---- Studios & networks ---- */
+.studio-tile { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-color: #141230; }
+.studio-tile .nm { position: absolute; left: 20px; right: 20px; top: 50%; -webkit-transform: translateY(-50%); transform: translateY(-50%);
+  text-align: center; font-size: 34px; font-weight: 800; line-height: 1.1; text-shadow: 0 2px 12px rgba(0,0,0,.45); }
+.studio-tile img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* ---- Live TV guide ---- */
+.guide { position: relative; padding: 0 0 120px; }
+.ruler { position: relative; height: 56px; margin-bottom: 10px; }
+.ruler span { position: absolute; top: 10px; font-size: 22px; color: rgba(246,244,255,.55); border-left: 2px solid rgba(246,244,255,.2); padding-left: 10px; }
+.nowline { position: absolute; top: 44px; bottom: 120px; width: 3px; margin-left: -1px; background: #FF4D6D; box-shadow: 0 0 12px #FF4D6D; z-index: 1; pointer-events: none; }
+.nowline:before { content: ""; position: absolute; left: -6px; top: -6px; width: 15px; height: 15px; border-radius: 8px; background: #FF4D6D; }
+.gl { position: relative; height: 112px; margin-bottom: 10px; }
+.ch { position: absolute; left: 80px; top: 0; width: 300px; height: 104px; border-radius: 18px; background: rgba(246,244,255,.06); overflow: hidden; }
+.ch img { position: absolute; left: 14px; top: 17px; width: 110px; height: 70px; object-fit: contain; }
+.ch .num { position: absolute; left: 140px; top: 18px; font-size: 21px; color: rgba(246,244,255,.55); }
+.ch .nm { position: absolute; left: 140px; right: 12px; top: 48px; font-size: 24px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch.focus { background: #F6F4FF; color: #07060F; }
+.ch.focus .num { color: rgba(7,6,15,.6); }
+.track { position: absolute; left: 400px; top: 0; width: 1440px; height: 104px; }
+.prog { position: absolute; z-index: 2; top: 0; height: 104px; border-radius: 16px; background: rgba(246,244,255,.07); padding: 16px 18px; overflow: hidden; }
+.prog.live { background: #13284A; }
+.prog .pt { font-size: 24px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prog .ps { font-size: 20px; color: rgba(246,244,255,.55); margin-top: 6px; white-space: nowrap; overflow: hidden; }
+.prog.focus { background: #F6F4FF; color: #07060F; z-index: 4; }
+.prog.focus .ps { color: rgba(7,6,15,.6); }
