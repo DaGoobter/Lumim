@@ -358,10 +358,17 @@ final class PlayerModel {
     }
 
     /// When the credits start: the server's Outro marker if it has one, otherwise 30 seconds before the end.
-    private var creditsStart: Double? {
+    /// The server's Outro (credits) marker, when it has one.
+    private var outroStart: Double? {
         if let outro = segments.first(where: { $0.type == "Outro" }), outro.start > 0 { return outro.start }
+        return nil
+    }
+    /// When the Up Next card appears: the server's Outro marker, otherwise the last 15 seconds. Without a marker
+    /// Huefin can't know where the credits are, so the next episode only starts once this one has really ended.
+    private var creditsStart: Double? {
+        if let o = outroStart { return o }
         guard duration > 120 else { return nil }
-        return duration - 30
+        return duration - 15
     }
 
     private func loadEpisodeExtras() async {
@@ -394,13 +401,15 @@ final class PlayerModel {
             return
         }
         _ = next.id
-        if PlaybackPrefs.autoSkipCredits, isPlaying {
+        if PlaybackPrefs.autoSkipCredits, isPlaying, outroStart != nil {
             Task { await playNextEpisode() }
             return
         }
         if upNextShownAt == nil { upNextShownAt = Date() }
         guard isPlaying else { return }   // the countdown waits while paused
-        let left = Self.upNextSeconds - Int(Date().timeIntervalSince(upNextShownAt ?? Date()))
+        let left = outroStart != nil
+            ? Self.upNextSeconds - Int(Date().timeIntervalSince(upNextShownAt ?? Date()))
+            : Int((duration - currentTime).rounded(.up))   // no credits marker: count down to the real end
         upNextCountdown = max(0, left)
         if left <= 0 { Task { await playNextEpisode() } }
     }

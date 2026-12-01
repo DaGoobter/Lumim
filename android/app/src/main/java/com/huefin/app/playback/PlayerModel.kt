@@ -268,8 +268,10 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     val activeSkip: MediaSegment?
         get() = segments.firstOrNull { it.type in setOf("Intro", "Recap", "Preview", "Commercial") && position >= it.start && position < it.end - 1 }
     val skipLabel get() = when (activeSkip?.type) { "Recap" -> "Skip Recap"; "Preview" -> "Skip Preview"; "Commercial" -> "Skip Ad"; else -> "Skip Intro" }
+    private val outroStart: Double? get() = segments.firstOrNull { it.type == "Outro" }?.start?.takeIf { it > 0 }
+    // No credits marker from the server: show Up Next for the last 15 seconds, but only move on at the real end.
     private val creditsStart: Double?
-        get() = segments.firstOrNull { it.type == "Outro" }?.start ?: if (duration > 120) duration - 30 else null
+        get() = outroStart ?: if (duration > 120) duration - 15 else null
 
     fun skipSegment() { activeSkip?.let { autoSkipIn = null; seek(it.end) } }
     fun cancelAutoSkip() { activeSkip?.let { autoSkipDeclined += it.start }; autoSkipIn = null }
@@ -290,10 +292,11 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
             if (upNextCountdown != null && position < (start ?: Double.MAX_VALUE)) { upNextCountdown = null; upNextShownAt = null }
             return
         }
-        if (Prefs.autoSkipCredits && isPlaying) { scope.launch { playNext() }; return }
+        if (Prefs.autoSkipCredits && isPlaying && outroStart != null) { scope.launch { playNext() }; return }
         if (upNextShownAt == null) upNextShownAt = System.currentTimeMillis()
         if (!isPlaying) return
-        val left = 10 - ((System.currentTimeMillis() - (upNextShownAt ?: 0)) / 1000).toInt()
+        val left = if (outroStart != null) 10 - ((System.currentTimeMillis() - (upNextShownAt ?: 0)) / 1000).toInt()
+                   else kotlin.math.ceil(duration - position).toInt()
         upNextCountdown = left.coerceAtLeast(0)
         if (left <= 0) scope.launch { playNext() }
     }

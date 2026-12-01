@@ -319,10 +319,13 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
     private fun upNext() {
         val next = nextEpisode ?: return
         if (upNextDismissed || lengthMs <= 0 || !playing) return
-        val creditsAt = segments.firstOrNull { it.type == "Outro" }?.start?.times(1000)?.toLong() ?: (lengthMs - 30_000)
+        val outroAt = segments.firstOrNull { it.type == "Outro" }?.start?.takeIf { it > 0 }?.times(1000)?.toLong()
+        // No credits marker from the server: show Up Next for the last 15 seconds and move on only at the real end.
+        val creditsAt = outroAt ?: (lengthMs - 15_000)
         if (positionMs < creditsAt) { upNextIn = null; return }
-        if (Prefs.autoSkipCredits) { playNext(); return }
-        val left = 10 - ((positionMs - creditsAt) / 1000).toInt()
+        if (Prefs.autoSkipCredits && outroAt != null) { playNext(); return }
+        val left = if (outroAt != null) 10 - ((positionMs - creditsAt) / 1000).toInt()
+                   else ((lengthMs - positionMs + 999) / 1000).toInt()
         if (left <= 0) playNext() else upNextIn = left
     }
     fun dismissUpNext() { upNextDismissed = true; upNextIn = null }
