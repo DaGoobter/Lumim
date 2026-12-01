@@ -37,7 +37,7 @@ jobs:
           v="0.4.${{ github.run_number }}"
           echo "VERSION=$v" >> $GITHUB_ENV
           node -e "const f='app/appinfo.json',j=require('./'+f);j.version='$v';require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
-          sed -i "s/const VERSION = '[^']*'/const VERSION = '$v'/" app/app.js
+          sed -i "s/VERSION = '[^']*'/VERSION = '$v'/" app/app.js && grep -q "VERSION = '$v'" app/app.js
 
       - name: Package the .ipk
         run: |

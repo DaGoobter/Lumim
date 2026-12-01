@@ -236,7 +236,9 @@ const Player = (() => {
         function checkUpNext(t: number, d: number): void {
             if (item.Type !== 'Episode' || upNextShown || upNextCancelled || !d) return;
             const outro = segments.find(s => s.Type === 'Outro');
-            const at = outro ? outro.StartTicks / 1e7 : d - 25;
+            // The server's credits marker, else the last 15 s. Without a marker the next episode only starts once
+            // this one has really ended (same rule as the Apple apps).
+            const at = outro ? outro.StartTicks / 1e7 : d - 15;
             if (t < at || t > d - 2) return;
             if (nextEp === undefined) { nextEp = null; api.episodeAfter(item).then(n => { nextEp = n; }); return; }
             if (!nextEp) return;
