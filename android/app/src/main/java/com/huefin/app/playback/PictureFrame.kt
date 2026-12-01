@@ -122,3 +122,42 @@ class PictureFrame(context: Context) : FrameLayout(context) {
             abs(a.left - b.left) < 0.015f && abs(a.right - b.right) < 0.015f
     }
 }
+
+/**
+ * Finds black bars that are part of the picture (see PictureFrame) with a few snapshots early in playback, then hands
+ * the film's area (fractions of the frame) to [apply]. Shared by both players.
+ */
+class BarCropper(private val main: Handler, private val apply: (RectF) -> Unit) {
+    private val samples = mutableListOf<RectF>()
+    private var run = 0
+    var found: RectF? = null; private set
+
+    fun reset() { run++; samples.clear(); found = null }
+
+    /** [surface] and [area] (where the whole frame sits on the surface) are asked for at each snapshot. */
+    fun start(surface: () -> SurfaceView?, area: () -> RectF?, skip: () -> Boolean = { false }) {
+        val r = run
+        listOf(2500L, 6000L, 11000L, 18000L, 28000L, 45000L).forEach { delay ->
+            main.postDelayed({ if (r == run && found == null && !skip()) snap(r, surface, area) }, delay)
+        }
+    }
+
+    private fun snap(r: Int, surface: () -> SurfaceView?, area: () -> RectF?) {
+        val sv = surface() ?: return
+        val a = area() ?: return
+        PictureFrame.findPicture(sv, a, main) { pic ->
+            if (pic == null || r != run || found != null) return@findPicture
+            samples += pic
+            val n = samples.size
+            if (n >= 3 && PictureFrame.agree(samples[n - 1], samples[n - 2])) {
+                val c = PictureFrame.decide(samples)
+                found = c
+                if (c != RectF(0f, 0f, 1f, 1f)) apply(c)
+            }
+        }
+    }
+
+    val label: String get() = found?.let { c ->
+        if (c.width() >= 1f && c.height() >= 1f) "none" else "%.0f%%".format(java.util.Locale.US, (1 - c.width() * c.height()) * 100)
+    } ?: "looking (${samples.size} snapshots)"
+}
