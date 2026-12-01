@@ -71,7 +71,11 @@ class MpvBackend(context: Context) : Backend {
         override fun eventProperty(property: String) { if (property == "sub-text") subText = null }
         override fun event(eventId: Int) {
             when (eventId) {
-                MPV_EVENT_FILE_LOADED -> main.post { loaded = true; addExternalSubs() }
+                MPV_EVENT_FILE_LOADED -> main.post {
+                    loaded = true; addExternalSubs()
+                    fps = mpv.getPropertyDouble("container-fps") ?: 0.0
+                    matchFrameRate()
+                }
                 MPV_EVENT_PLAYBACK_RESTART -> main.post {
                     if (!readySent) { readySent = true; com.huefin.app.core.CrashReport.engineStarting(false); onReady() }
                 }
@@ -89,7 +93,11 @@ class MpvBackend(context: Context) : Backend {
             "vo" to "gpu-next", "gpu-context" to "android", "opengl-es" to "yes",
             "hwdec" to "mediacodec-copy", "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1",
             "ao" to "audiotrack,opensles", "audio-channels" to "auto-safe",
-            "tone-mapping" to "auto", "hdr-compute-peak" to "auto", "target-colorspace-hint" to "no",
+            // Measuring each frame's peak brightness is a per-frame GPU pass a phone can't always afford at 4K; the
+            // file's own HDR metadata is used for tone mapping instead.
+            "tone-mapping" to "auto", "hdr-compute-peak" to "no", "target-colorspace-hint" to "no",
+            // Always fit the whole picture to the screen, keeping its shape.
+            "keepaspect" to "yes", "video-unscaled" to "no", "video-zoom" to "0", "video-align-x" to "0", "video-align-y" to "0",
             "cache" to "yes", "demuxer-max-bytes" to readAheadMiB(app), "demuxer-max-back-bytes" to "50MiB", "demuxer-readahead-secs" to "60",
             // Faster start: MKV/MP4 describe their tracks in the header, so a short look is enough.
             "demuxer-lavf-probesize" to "2000000", "demuxer-lavf-analyzeduration" to "1.5", "cache-pause-wait" to "1",
@@ -133,7 +141,11 @@ class MpvBackend(context: Context) : Backend {
         } else {
             pictureMode = "accurate"
             // Profile 5's reshaping data comes from FFmpeg's own decoder, so decode it in software.
-            mpv.setPropertyString("hwdec", if (profile5) "no" else "mediacodec-copy")
+            // SDR: the decoder hands frames straight to the GPU (no copy through memory), which is what keeps 4K smooth.
+            // HDR: that shortcut squeezes frames to 8-bit with the phone's own colour conversion, so HDR still takes
+            // the copy path to keep its 10-bit colour for libplacebo.
+            val sdr = r.isEmpty() || r == "SDR"
+            mpv.setPropertyString("hwdec", when { profile5 -> "no"; sdr -> "mediacodec,mediacodec-copy"; else -> "mediacodec-copy" })
             setVo("gpu-next")
         }
         com.huefin.app.core.CrashReport.step("Engine picture: $pictureMode, hwdec ${mpv.getPropertyString("hwdec")}")
@@ -141,27 +153,55 @@ class MpvBackend(context: Context) : Backend {
     private var vo = "gpu-next"
     private fun setVo(v: String) { vo = v; if (surfaceAttached) mpv.setPropertyString("vo", v) }
 
+    private var surfaceView: SurfaceView? = null
+    private var surfaceW = 0
+    private var surfaceH = 0
+    /**
+     * Tells mpv how big the screen area is. mpv only re-fits the picture when this value changes, and a video output
+     * created before it's known guesses from the window, which can leave the picture small in the middle of the
+     * screen. So it's set before the video output starts and again whenever the view's size changes.
+     */
+    private fun setSurfaceSize(w: Int, h: Int) {
+        if (released || w <= 0 || h <= 0 || (w == surfaceW && h == surfaceH)) return
+        surfaceW = w; surfaceH = h
+        mpv.setPropertyString("android-surface-size", "${w}x$h")
+    }
+
     override fun createView(context: Context): View = SurfaceView(context).apply {
+        surfaceView = this
+        addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ -> if (surfaceAttached) setSurfaceSize(r - l, b - t) }
         holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(h: SurfaceHolder) {
                 if (released) return
+                h.surfaceFrame.let { f -> setSurfaceSize(f.width().takeIf { it > 0 } ?: width, f.height().takeIf { it > 0 } ?: height) }
                 mpv.attachSurface(h.surface)
                 surfaceAttached = true
                 mpv.setOptionString("force-window", "yes")
                 mpv.setPropertyString("vo", vo)
+                matchFrameRate()
                 pending?.invoke(); pending = null
             }
-            override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, hgt: Int) {
-                if (!released) mpv.setPropertyString("android-surface-size", "${w}x$hgt")
-            }
+            override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, hgt: Int) { setSurfaceSize(w, hgt) }
             override fun surfaceDestroyed(h: SurfaceHolder) {
                 if (released || !surfaceAttached) return
                 surfaceAttached = false
                 mpv.setPropertyString("vo", "null")
                 mpv.setOptionString("force-window", "no")
                 mpv.detachSurface()
+                surfaceW = 0; surfaceH = 0
             }
         })
+    }
+
+    /**
+     * Asks Android to run the screen at a rate the film divides into evenly (24 fps → 120 Hz or 48 Hz instead of 60 Hz),
+     * so frames are shown for equal lengths of time. Android's own player does this by itself; without it 24 fps judders.
+     */
+    private var fps = 0.0
+    private fun matchFrameRate() {
+        if (Build.VERSION.SDK_INT < 30 || fps <= 0 || !surfaceAttached) return
+        val s = surfaceView?.holder?.surface?.takeIf { it.isValid } ?: return
+        runCatching { s.setFrameRate(fps.toFloat(), android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
     }
 
     override fun prepare(url: String, startMs: Long, subtitles: List<SubtitleSource>, hls: Boolean) {
@@ -223,11 +263,24 @@ class MpvBackend(context: Context) : Backend {
     override val overlaySubtitle: String? get() = if (pictureMode == "passthrough") subText else null
     override val detail: String get() = if (pictureMode == "passthrough") "HDR passthrough" else "Accurate colour (libplacebo)"
 
+    override val droppedFrames: Long get() = if (!loaded || released) 0 else
+        ((mpv.getPropertyInt("frame-drop-count") ?: 0) + (mpv.getPropertyInt("vo-drop-frame-count") ?: 0)).toLong()
+
+    /** How the picture is being made, for problem reports: screen and video size, decoder, frame rate, drops. */
+    override fun diagnostics(): String = if (!loaded || released) "" else runCatching {
+        fun p(name: String) = mpv.getPropertyString(name) ?: "?"
+        "engine: ${p("current-vo")} · decoder ${p("hwdec-current")} · surface ${surfaceW}x$surfaceH · " +
+            "drawn ${p("osd-dimensions/w")}x${p("osd-dimensions/h")} · video ${p("video-params/w")}x${p("video-params/h")} " +
+            "${p("video-params/pixelformat")} ${p("video-params/gamma")} · ${p("container-fps")} fps on ${p("display-fps")} Hz · " +
+            "dropped ${p("frame-drop-count")} decoder / ${p("vo-drop-frame-count")} output · cache ${p("demuxer-cache-duration")} s"
+    }.getOrDefault("")
+
     override fun release() {
         if (released) return
         released = true
         com.huefin.app.core.CrashReport.engineStarting(false)
         pending = null
+        surfaceView = null
         runCatching { mpv.removeObserver(observer) }
         runCatching { if (surfaceAttached) { mpv.setPropertyString("vo", "null"); mpv.detachSurface() } }
         surfaceAttached = false

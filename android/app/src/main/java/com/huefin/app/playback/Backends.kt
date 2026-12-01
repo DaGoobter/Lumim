@@ -49,6 +49,10 @@ interface Backend {
     val overlaySubtitle: String? get() = null
     /** One line about how the picture is being drawn, for the info panel. */
     val detail: String get() = ""
+    /** Frames skipped so far because decoding or drawing fell behind (Huefin Engine only). */
+    val droppedFrames: Long get() = 0
+    /** Details for problem reports. */
+    fun diagnostics(): String = ""
 }
 
 /**

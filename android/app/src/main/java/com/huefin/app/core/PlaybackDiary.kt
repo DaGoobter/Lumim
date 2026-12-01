@@ -26,6 +26,8 @@ class PlaybackDiary(private val player: String, private val title: String) {
     private var everPlayed = false
     private var stalls = 0
     private var ended = false
+    /** Frames the player had to skip (it fell behind); many means the video looked choppy. */
+    var droppedFrames = 0L
 
     init { note("opened") }
 
@@ -47,6 +49,7 @@ class PlaybackDiary(private val player: String, private val title: String) {
             problem != null -> "error: $problem"
             !everPlayed && seconds > 1.5 -> "closed after ${seconds.toInt()} s without the picture ever starting"
             stalls >= 3 -> "$stalls stalls"
+            everPlayed && droppedFrames >= 120 -> "choppy picture ($droppedFrames frames dropped)"
             else -> null
         } ?: return
         if (!enabled || client == null) return

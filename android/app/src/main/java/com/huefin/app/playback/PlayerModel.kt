@@ -83,7 +83,11 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     init {
         backend.onEnded = { com.huefin.app.core.CrashReport.step("Video ended"); scope.launch { ended() } }
         backend.onError = { msg -> com.huefin.app.core.CrashReport.step("Playback error: $msg"); scope.launch { if (isLive) { diary.stalled(msg); reconnectLive() } else { error = msg; loading = false } } }
-        backend.onReady = { com.huefin.app.core.CrashReport.step("Video playing"); diary.playing(); scope.launch { loading = false } }
+        backend.onReady = {
+            com.huefin.app.core.CrashReport.step("Video playing"); diary.playing(); scope.launch { loading = false }
+            // A few seconds in, once the picture has settled: how it's being drawn (for problem reports).
+            scope.launch { kotlinx.coroutines.delay(5000); if (!stopped) backend.diagnostics().takeIf { it.isNotEmpty() }?.let(diary::note) }
+        }
     }
 
     fun start() {
@@ -447,6 +451,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
 
     suspend fun stop() {
         if (stopped) return
+        runCatching { diary.droppedFrames = backend.droppedFrames; backend.diagnostics().takeIf { it.isNotEmpty() }?.let(diary::note) }
         diary.end(client)
         report("Sessions/Playing/Stopped")
         stopped = true
