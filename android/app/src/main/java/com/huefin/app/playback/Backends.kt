@@ -1,7 +1,6 @@
 package com.huefin.app.playback
 
 import android.content.Context
-import android.graphics.RectF
 import android.net.Uri
 import android.view.View
 import androidx.annotation.OptIn
@@ -46,8 +45,6 @@ interface Backend {
     var onReady: () -> Unit
     /** What the server says about the video (VideoRangeType like "HDR10" or "DOVI", and the codec), before prepare. */
     fun setVideoHint(rangeType: String?, codec: String?, width: Int? = null, height: Int? = null) {}
-    /** Which file is playing (item and version), so a black-bar measurement can be remembered for it. */
-    fun setPictureKey(key: String) {}
     /** Text subtitles the app must draw itself (when the engine can't draw on the picture). */
     val overlaySubtitle: String? get() = null
     /** One line about how the picture is being drawn, for the info panel. */
@@ -92,7 +89,6 @@ class ExoBackend(context: Context) : Backend {
         .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
         .build().apply {
             addListener(object : androidx.media3.common.Player.Listener {
-                override fun onRenderedFirstFrame() { if (!cropStarted) { cropStarted = true; startCrop() } }
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == androidx.media3.common.Player.STATE_ENDED) onEnded()
                     if (state == androidx.media3.common.Player.STATE_READY) onReady()
@@ -102,38 +98,14 @@ class ExoBackend(context: Context) : Backend {
         }
     private var playerView: PlayerView? = null
 
-    // Black bars that are part of the picture (4K Blu-rays): found from snapshots, then the picture is enlarged so
-    // the film fills the screen. Subtitles are drawn over the whole screen, so they stay visible.
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
-    private var cropStarted = false
-    private var fill = false
-    private val cropper = BarCropper(main) { applyCrop() }
-    private fun startCrop() = cropper.start(
-        surface = { playerView?.videoSurfaceView as? android.view.SurfaceView },
-        area = { (playerView?.videoSurfaceView)?.let { RectF(0f, 0f, it.width.toFloat(), it.height.toFloat()) } },
-        skip = { fill })
-    private fun applyCrop() {
-        val pv = playerView ?: return
-        val frame = pv.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame) ?: return
-        val c = cropper.found
-        if (fill || c == null || frame.width == 0 || frame.height == 0) { frame.scaleX = 1f; frame.scaleY = 1f; frame.translationX = 0f; frame.translationY = 0f; return }
-        val s = minOf(pv.width / (frame.width * c.width()), pv.height / (frame.height * c.height())).coerceIn(1f, 3f)
-        frame.pivotX = frame.width / 2f; frame.pivotY = frame.height / 2f
-        frame.scaleX = s; frame.scaleY = s
-        frame.translationX = -(c.centerX() - 0.5f) * frame.width * s
-        frame.translationY = -(c.centerY() - 0.5f) * frame.height * s
-    }
-
     override fun createView(context: Context): View = PlayerView(context).apply {
         useController = false
         player = exo
         setShutterBackgroundColor(android.graphics.Color.BLACK)
         playerView = this
-        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (cropper.found != null) applyCrop() }
     }
 
     override fun prepare(url: String, startMs: Long, subtitles: List<SubtitleSource>, hls: Boolean) {
-        cropper.reset(); cropStarted = false; applyCrop()
         val subs = subtitles.map {
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(it.url)).setMimeType(it.mime).setLanguage(it.language).setLabel(it.label).build()
         }
@@ -156,7 +128,7 @@ class ExoBackend(context: Context) : Backend {
         val f = exo.videoFormat
         val v = playerView
         val surface = (v?.videoSurfaceView)?.let { "${it.width}x${it.height}" } ?: "?"
-        "view ${v?.width}x${v?.height} · picture area $surface · bars cut ${cropper.label} · video ${exo.videoSize.width}x${exo.videoSize.height} " +
+        "view ${v?.width}x${v?.height} · picture area $surface · video ${exo.videoSize.width}x${exo.videoSize.height} " +
             "${f?.sampleMimeType ?: "?"} ${f?.codecs ?: ""} · ${f?.frameRate ?: 0f} fps · dropped $droppedFrames"
     }.getOrDefault("")
     override fun setSpeed(speed: Float) = exo.setPlaybackSpeed(speed)
@@ -182,12 +154,9 @@ class ExoBackend(context: Context) : Backend {
         exo.trackSelectionParameters = b.build()
     }
     override fun setFill(fill: Boolean) {
-        this.fill = fill
         playerView?.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
-        applyCrop()
     }
-    override fun setPictureKey(key: String) { cropper.key = key }
-    override fun release() { cropper.reset(); playerView?.player = null; exo.release() }
+    override fun release() { playerView?.player = null; exo.release() }
 }
 
 /** Whether FFmpeg's audio decoders loaded on this phone (decides what the server is told Android's player can play). */

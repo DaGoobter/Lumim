@@ -12,7 +12,6 @@ import android.view.SurfaceView
 import android.view.View
 import com.huefin.app.core.DeviceProfile
 import dev.jdtech.mpv.MPVLib
-import kotlin.math.roundToInt
 
 /**
  * The Huefin Engine (mpv + libplacebo + FFmpeg): plays nearly any file straight from the original.
@@ -78,7 +77,7 @@ class MpvBackend(context: Context) : Backend {
                     matchFrameRate()
                 }
                 MPV_EVENT_PLAYBACK_RESTART -> main.post {
-                    if (!readySent) { readySent = true; com.huefin.app.core.CrashReport.engineStarting(false); onReady(); startCropScan() }
+                    if (!readySent) { readySent = true; com.huefin.app.core.CrashReport.engineStarting(false); onReady() }
                 }
                 // With keep-open, a file that finishes stays open (eof-reached), so an end here is a stop or a failure.
                 MPV_EVENT_END_FILE -> main.post {
@@ -184,7 +183,6 @@ class MpvBackend(context: Context) : Backend {
 
     override fun createView(context: Context): View = PictureFrame(context).also { f ->
         f.frameAspect = if (pictureMode == "passthrough") hintAspect else 0f
-        f.crop = cropNow
         f.fill = fill
         frame = f
         f.addView(createSurface(context), android.widget.FrameLayout.LayoutParams(
@@ -233,7 +231,6 @@ class MpvBackend(context: Context) : Backend {
         readySent = false; loaded = false; externalSubs = subtitles
         timePos = startMs / 1000.0
         val go = {
-            resetCrop()
             configurePicture()
             mpv.setPropertyString("start", if (startMs > 0) "%.3f".format(java.util.Locale.US, startMs / 1000.0) else "none")
             mpv.command(arrayOf("loadfile", url, "replace"))
@@ -289,51 +286,6 @@ class MpvBackend(context: Context) : Backend {
         frame?.fill = fill
     }
 
-    // ---- Baked-in black bars ----
-    // 4K Blu-rays store wide films (2.39:1) in a 16:9 frame with the black bars as part of the picture, so on a phone
-    // screen wider than 16:9 the film sat in a small box with black on every side. A few snapshots of the picture
-    // early on find where the film is; then the bars are cut off and the film fills the screen.
-    private var cropNow = android.graphics.RectF(0f, 0f, 1f, 1f)
-    private val cropper = BarCropper(main) { c -> applyCrop(c) }
-    override fun setPictureKey(key: String) { cropper.key = key }
-
-    private fun resetCrop() {
-        cropper.reset()
-        cropNow = android.graphics.RectF(0f, 0f, 1f, 1f)
-        frame?.crop = cropNow
-        runCatching { mpv.setPropertyString("video-crop", "") }
-    }
-
-    private fun startCropScan() = cropper.start(
-        surface = { surfaceView?.takeIf { !released && loaded && surfaceAttached } },
-        area = area@{
-            val sv = surfaceView ?: return@area null
-            if (pictureMode == "passthrough") return@area android.graphics.RectF(0f, 0f, sv.width.toFloat(), sv.height.toFloat())
-            // Where libplacebo draws the whole frame on the surface.
-            val w = mpv.getPropertyInt("osd-dimensions/w") ?: 0; val h = mpv.getPropertyInt("osd-dimensions/h") ?: 0
-            if (w <= 0 || h <= 0) return@area null
-            val k = sv.width.toFloat() / w
-            android.graphics.RectF((mpv.getPropertyInt("osd-dimensions/ml") ?: 0) * k, (mpv.getPropertyInt("osd-dimensions/mt") ?: 0) * k,
-                (w - (mpv.getPropertyInt("osd-dimensions/mr") ?: 0)) * k, (h - (mpv.getPropertyInt("osd-dimensions/mb") ?: 0)) * k)
-        },
-        skip = { fill },
-        // In HDR passthrough the snapshot always shows the whole frame, so later scenes can widen the cut; with
-        // libplacebo the cut changes what's drawn, so the first decision stands.
-        canWiden = pictureMode == "passthrough")
-
-    private fun applyCrop(c: android.graphics.RectF) {
-        cropNow = c
-        com.huefin.app.core.CrashReport.step("Engine: cut black bars to $c")
-        if (pictureMode == "passthrough") frame?.crop = c
-        else {
-            val vw = mpv.getPropertyInt("video-params/w") ?: return
-            val vh = mpv.getPropertyInt("video-params/h") ?: return
-            fun even(v: Float) = (v.roundToInt() / 2) * 2
-            val x = even(c.left * vw); val y = even(c.top * vh)
-            val w = even(c.width() * vw); val h = even(c.height() * vh)
-            mpv.setPropertyString("video-crop", "${w}x$h+$x+$y")
-        }
-    }
     override fun setVolumeBoost(percent: Int) { mpv.setPropertyInt("volume", percent.coerceIn(0, 200)) }
     /** In HDR passthrough the decoder owns the screen, so Huefin draws text subtitles itself. */
     override val overlaySubtitle: String? get() = if (pictureMode == "passthrough") subText else null
@@ -346,7 +298,7 @@ class MpvBackend(context: Context) : Backend {
     override fun diagnostics(): String = if (!loaded || released) "" else runCatching {
         fun p(name: String) = mpv.getPropertyString(name) ?: "?"
         "engine: ${p("current-vo")} · picture $pictureMode (${rangeType ?: "?"}) · decoder ${p("hwdec-current")} · " +
-            "view ${frame?.width}x${frame?.height} · surface ${surfaceW}x$surfaceH · bars cut ${cropper.label} · " +
+            "view ${frame?.width}x${frame?.height} · surface ${surfaceW}x$surfaceH · " +
             "drawn ${p("osd-dimensions/w")}x${p("osd-dimensions/h")} · video ${p("video-params/w")}x${p("video-params/h")} " +
             "${p("video-params/pixelformat")} ${p("video-params/gamma")} · ${p("container-fps")} fps on ${p("display-fps")} Hz · " +
             "dropped ${p("frame-drop-count")} decoder / ${p("vo-drop-frame-count")} output · cache ${p("demuxer-cache-duration")} s"
@@ -357,7 +309,6 @@ class MpvBackend(context: Context) : Backend {
         released = true
         com.huefin.app.core.CrashReport.engineStarting(false)
         pending = null
-        cropper.reset()
         surfaceView = null; frame = null
         runCatching { mpv.removeObserver(observer) }
         runCatching { if (surfaceAttached) { mpv.setPropertyString("vo", "null"); mpv.detachSurface() } }
