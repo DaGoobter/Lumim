@@ -1,0 +1,77 @@
+name: Launch check
+
+# Installs the iPhone app on a simulator, opens it and makes sure it's still running 25 seconds later.
+# Catches "crashes the moment you open it" before a build reaches anyone's phone.
+on:
+  push:
+    branches: [main]
+    paths: ['Lumen/**', 'project.yml', '.github/workflows/launch-check.yml']
+  workflow_dispatch:
+
+jobs:
+  launch:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          echo "Using $X"; sudo xcode-select -s "$X"
+      - name: Install tools
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Pick a simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          ios=[(k,v) for k,v in d.items() if 'iOS' in k]
+          ios.sort(key=lambda kv: [int(x) for x in kv[0].split('iOS-')[-1].split('-') if x.isdigit()])
+          for k,v in reversed(ios):
+              for dev in v:
+                  if dev['name'].startswith('iPhone'): print(dev['udid']); sys.exit()
+          ")
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+      - name: Fetch packages (retries with a clean cache)
+        run: |
+          for i in 1 2 3; do
+            if xcodebuild -resolvePackageDependencies -project Lumen.xcodeproj -scheme Lumen -derivedDataPath build -quiet; then exit 0; fi
+            rm -rf build/SourcePackages ~/Library/Caches/org.swift.swiftpm; sleep 5
+          done
+          exit 1
+      - name: Build for the simulator
+        run: |
+          xcodebuild build -project Lumen.xcodeproj -scheme Lumen -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Open it and check it stays open
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          APP=$(find build/Build/Products -name "*.app" -path "*iphonesimulator*" -maxdepth 3 | grep -v Tests | head -1)
+          BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          echo "App: $APP ($BID)"
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch --console-pty "$UDID" "$BID" > launch.log 2>&1 &
+          sleep 25
+          if xcrun simctl spawn "$UDID" launchctl list | grep -q "$BID"; then
+            echo "Still running after 25 s"
+          else
+            echo "::error::The app closed within 25 s of opening"
+            tail -60 launch.log
+            ls -t ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -5
+            f=$(ls -t ~/Library/Logs/DiagnosticReports/*Lumen* ~/Library/Logs/DiagnosticReports/*Huefin* 2>/dev/null | head -1)
+            [ -n "$f" ] && head -120 "$f"
+            exit 1
+          fi
+          xcrun simctl io "$UDID" screenshot launch.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-check
+          path: |
+            launch.log
+            launch.png
