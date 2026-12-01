@@ -184,7 +184,7 @@ class ExoBackend(context: Context) : Backend {
         playerView?.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
         applyCrop()
     }
-    override fun release() { playerView?.player = null; exo.release() }
+    override fun release() { cropper.reset(); playerView?.player = null; exo.release() }
 }
 
 /** Whether FFmpeg's audio decoders loaded on this phone (decides what the server is told Android's player can play). */

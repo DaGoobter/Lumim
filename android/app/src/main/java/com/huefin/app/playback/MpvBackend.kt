@@ -294,46 +294,33 @@ class MpvBackend(context: Context) : Backend {
     // screen wider than 16:9 the film sat in a small box with black on every side. A few snapshots of the picture
     // early on find where the film is; then the bars are cut off and the film fills the screen.
     private var cropNow = android.graphics.RectF(0f, 0f, 1f, 1f)
-    private val cropSamples = mutableListOf<android.graphics.RectF>()
-    private var cropRun = 0
+    private val cropper = BarCropper(main) { c -> applyCrop(c) }
 
     private fun resetCrop() {
-        cropRun++
-        cropSamples.clear()
+        cropper.reset()
         cropNow = android.graphics.RectF(0f, 0f, 1f, 1f)
         frame?.crop = cropNow
         runCatching { mpv.setPropertyString("video-crop", "") }
     }
 
-    private fun startCropScan() {
-        val run = cropRun
-        listOf(2500L, 6000L, 11000L, 18000L, 28000L, 45000L).forEach { delay ->
-            main.postDelayed({ if (run == cropRun) scanCrop(run) }, delay)
-        }
-    }
-
-    private fun scanCrop(run: Int) {
-        if (released || !loaded || !surfaceAttached || fill || cropSamples.size >= 6) return
-        if (cropNow != android.graphics.RectF(0f, 0f, 1f, 1f)) return   // already decided
-        val sv = surfaceView ?: return
-        // Where the whole video frame is drawn on the surface.
-        val area = if (pictureMode == "passthrough") android.graphics.RectF(0f, 0f, sv.width.toFloat(), sv.height.toFloat()) else {
+    private fun startCropScan() = cropper.start(
+        surface = { surfaceView?.takeIf { !released && loaded && surfaceAttached } },
+        area = area@{
+            val sv = surfaceView ?: return@area null
+            if (pictureMode == "passthrough") return@area android.graphics.RectF(0f, 0f, sv.width.toFloat(), sv.height.toFloat())
+            // Where libplacebo draws the whole frame on the surface.
             val w = mpv.getPropertyInt("osd-dimensions/w") ?: 0; val h = mpv.getPropertyInt("osd-dimensions/h") ?: 0
-            if (w <= 0 || h <= 0) return
-            val k = sv.width.toFloat() / w   // the surface and mpv's idea of it are the same size; guard anyway
+            if (w <= 0 || h <= 0) return@area null
+            val k = sv.width.toFloat() / w
             android.graphics.RectF((mpv.getPropertyInt("osd-dimensions/ml") ?: 0) * k, (mpv.getPropertyInt("osd-dimensions/mt") ?: 0) * k,
                 (w - (mpv.getPropertyInt("osd-dimensions/mr") ?: 0)) * k, (h - (mpv.getPropertyInt("osd-dimensions/mb") ?: 0)) * k)
-        }
-        PictureFrame.findPicture(sv, area, main) { found ->
-            if (found == null || run != cropRun || released) return@findPicture
-            cropSamples += found
-            val n = cropSamples.size
-            if (n >= 3 && PictureFrame.agree(cropSamples[n - 1], cropSamples[n - 2])) applyCrop(PictureFrame.decide(cropSamples))
-        }
-    }
+        },
+        skip = { fill },
+        // In HDR passthrough the snapshot always shows the whole frame, so later scenes can widen the cut; with
+        // libplacebo the cut changes what's drawn, so the first decision stands.
+        canWiden = pictureMode == "passthrough")
 
     private fun applyCrop(c: android.graphics.RectF) {
-        if (c == android.graphics.RectF(0f, 0f, 1f, 1f)) { cropSamples.clear(); cropRun++; return }   // no bars: stop looking
         cropNow = c
         com.huefin.app.core.CrashReport.step("Engine: cut black bars to $c")
         if (pictureMode == "passthrough") frame?.crop = c
@@ -358,7 +345,7 @@ class MpvBackend(context: Context) : Backend {
     override fun diagnostics(): String = if (!loaded || released) "" else runCatching {
         fun p(name: String) = mpv.getPropertyString(name) ?: "?"
         "engine: ${p("current-vo")} · picture $pictureMode (${rangeType ?: "?"}) · decoder ${p("hwdec-current")} · " +
-            "view ${frame?.width}x${frame?.height} · surface ${surfaceW}x$surfaceH · bars cut ${if (cropNow.height() < 1f || cropNow.width() < 1f) "%.0f%%".format(java.util.Locale.US, (1 - cropNow.height() * cropNow.width()) * 100) else "none"} · " +
+            "view ${frame?.width}x${frame?.height} · surface ${surfaceW}x$surfaceH · bars cut ${cropper.label} · " +
             "drawn ${p("osd-dimensions/w")}x${p("osd-dimensions/h")} · video ${p("video-params/w")}x${p("video-params/h")} " +
             "${p("video-params/pixelformat")} ${p("video-params/gamma")} · ${p("container-fps")} fps on ${p("display-fps")} Hz · " +
             "dropped ${p("frame-drop-count")} decoder / ${p("vo-drop-frame-count")} output · cache ${p("demuxer-cache-duration")} s"
@@ -369,6 +356,7 @@ class MpvBackend(context: Context) : Backend {
         released = true
         com.huefin.app.core.CrashReport.engineStarting(false)
         pending = null
+        cropper.reset()
         surfaceView = null; frame = null
         runCatching { mpv.removeObserver(observer) }
         runCatching { if (surfaceAttached) { mpv.setPropertyString("vo", "null"); mpv.detachSurface() } }

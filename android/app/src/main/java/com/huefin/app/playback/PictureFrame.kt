@@ -124,35 +124,58 @@ class PictureFrame(context: Context) : FrameLayout(context) {
 }
 
 /**
- * Finds black bars that are part of the picture (see PictureFrame) with a few snapshots early in playback, then hands
- * the film's area (fractions of the frame) to [apply]. Shared by both players.
+ * Finds black bars that are part of the picture (see PictureFrame) from snapshots, then hands the film's area
+ * (fractions of the frame) to [apply]. Shared by both players.
+ *
+ * Dark scenes hide where the film ends, so it keeps looking: a snapshot every few seconds until three agree, then
+ * now and then for the first several minutes, only ever widening what's shown (a bright scene reveals more film; it
+ * never cuts more). Snapshots that show nothing (all black) are skipped.
  */
 class BarCropper(private val main: Handler, private val apply: (RectF) -> Unit) {
     private val samples = mutableListOf<RectF>()
     private var run = 0
+    private var tries = 0
     var found: RectF? = null; private set
 
-    fun reset() { run++; samples.clear(); found = null }
+    fun reset() { run++; samples.clear(); found = null; tries = 0 }
 
     /** [surface] and [area] (where the whole frame sits on the surface) are asked for at each snapshot. */
-    fun start(surface: () -> SurfaceView?, area: () -> RectF?, skip: () -> Boolean = { false }) {
+    fun start(surface: () -> SurfaceView?, area: () -> RectF?, skip: () -> Boolean = { false }, canWiden: Boolean = true) {
         val r = run
-        listOf(2500L, 6000L, 11000L, 18000L, 28000L, 45000L).forEach { delay ->
-            main.postDelayed({ if (r == run && found == null && !skip()) snap(r, surface, area) }, delay)
+        fun next(delay: Long) {
+            main.postDelayed({
+                if (r != run) return@postDelayed
+                tries++
+                if (!skip() && (found == null || canWiden)) snap(r, surface, area)
+                // Every 4 s until decided, then every 20 s; stop after about 8 minutes.
+                if (tries < 120 && (found == null || canWiden)) next(if (found == null) 4000L else 20000L)
+            }, delay)
         }
+        next(2500L)
     }
 
     private fun snap(r: Int, surface: () -> SurfaceView?, area: () -> RectF?) {
         val sv = surface() ?: return
         val a = area() ?: return
         PictureFrame.findPicture(sv, a, main) { pic ->
-            if (pic == null || r != run || found != null) return@findPicture
+            if (pic == null || r != run) return@findPicture
             samples += pic
             val n = samples.size
-            if (n >= 3 && PictureFrame.agree(samples[n - 1], samples[n - 2])) {
+            val f = found
+            if (f == null) {
+                if (n >= 3 && PictureFrame.agree(samples[n - 1], samples[n - 2])) {
+                    val c = PictureFrame.decide(samples)
+                    found = c
+                    if (c != RectF(0f, 0f, 1f, 1f)) apply(c)
+                }
+            } else if (f != RectF(0f, 0f, 1f, 1f)) {
+                // Already cutting: only widen, if a brighter scene shows film outside the cut.
                 val c = PictureFrame.decide(samples)
-                found = c
-                if (c != RectF(0f, 0f, 1f, 1f)) apply(c)
+                if (c.left < f.left - 0.005f || c.top < f.top - 0.005f || c.right > f.right + 0.005f || c.bottom > f.bottom + 0.005f) {
+                    val wider = RectF(minOf(c.left, f.left), minOf(c.top, f.top), maxOf(c.right, f.right), maxOf(c.bottom, f.bottom))
+                    found = wider
+                    apply(wider)
+                }
             }
         }
     }
