@@ -123,6 +123,14 @@ class ExoBackend(context: Context) : Backend {
     override val durationMs get() = exo.duration.takeIf { it != C.TIME_UNSET } ?: 0
     override val isPlaying get() = exo.isPlaying
     override val isBuffering get() = exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING
+    override val droppedFrames: Long get() = exo.videoDecoderCounters?.droppedBufferCount?.toLong() ?: 0
+    override fun diagnostics(): String = runCatching {
+        val f = exo.videoFormat
+        val v = playerView
+        val surface = (v?.videoSurfaceView)?.let { "${it.width}x${it.height}" } ?: "?"
+        "view ${v?.width}x${v?.height} · picture area $surface · video ${exo.videoSize.width}x${exo.videoSize.height} " +
+            "${f?.sampleMimeType ?: "?"} ${f?.codecs ?: ""} · ${f?.frameRate ?: 0f} fps · dropped $droppedFrames"
+    }.getOrDefault("")
     override fun setSpeed(speed: Float) = exo.setPlaybackSpeed(speed)
 
     private fun tracksOf(type: Int): List<Track> = exo.currentTracks.groups.filter { it.type == type }.mapIndexed { gi, g ->

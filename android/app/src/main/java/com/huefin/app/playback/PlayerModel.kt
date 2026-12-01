@@ -451,10 +451,11 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
 
     suspend fun stop() {
         if (stopped) return
+        stopped = true
+        // Read before anything else so nothing below can lose it.
         runCatching { diary.droppedFrames = backend.droppedFrames; backend.diagnostics().takeIf { it.isNotEmpty() }?.let(diary::note) }
         diary.end(client)
-        report("Sessions/Playing/Stopped")
-        stopped = true
+        runCatching { report("Sessions/Playing/Stopped") }
         if (active === this) active = null
         sleepJob?.cancel(); tickJob?.cancel()
         SyncPlay.unbind(this)

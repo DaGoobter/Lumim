@@ -368,7 +368,13 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
         }
     }
     if (info) androidx.compose.material3.AlertDialog({ info = false }, confirmButton = { androidx.compose.material3.TextButton({ info = false }) { Text("Done") } },
-        title = { Text("Stream info") }, text = { Text("Engine: ${m.backend.name}\nMethod: ${m.playMethod}\nServer: ${if (AppState.route == AppState.Route.Local) "Home network" else "Remote"}") })
+        title = { Text("Stream info") }, text = {
+            val screen = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
+            Text("Engine: ${m.backend.name}\nMethod: ${m.playMethod}\nServer: ${if (AppState.route == AppState.Route.Local) "Home network" else "Remote"}" +
+                "\nBuild ${com.huefin.app.BuildConfig.VERSION_CODE} · window ${screen.widthPixels}x${screen.heightPixels}" +
+                m.backend.diagnostics().takeIf { it.isNotEmpty() }?.let { "\n\n" + it.replace(" · ", "\n") }.orEmpty(),
+                fontSize = 13.sp)
+        })
 }
 
 @Composable

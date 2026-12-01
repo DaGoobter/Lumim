@@ -295,7 +295,8 @@ class MpvBackend(context: Context) : Backend {
     /** How the picture is being made, for problem reports: screen and video size, decoder, frame rate, drops. */
     override fun diagnostics(): String = if (!loaded || released) "" else runCatching {
         fun p(name: String) = mpv.getPropertyString(name) ?: "?"
-        "engine: ${p("current-vo")} · decoder ${p("hwdec-current")} · surface ${surfaceW}x$surfaceH · " +
+        "engine: ${p("current-vo")} · picture $pictureMode (${rangeType ?: "?"}) · decoder ${p("hwdec-current")} · " +
+            "view ${frame?.width}x${frame?.height} · surface ${surfaceW}x$surfaceH · " +
             "drawn ${p("osd-dimensions/w")}x${p("osd-dimensions/h")} · video ${p("video-params/w")}x${p("video-params/h")} " +
             "${p("video-params/pixelformat")} ${p("video-params/gamma")} · ${p("container-fps")} fps on ${p("display-fps")} Hz · " +
             "dropped ${p("frame-drop-count")} decoder / ${p("vo-drop-frame-count")} output · cache ${p("demuxer-cache-duration")} s"
