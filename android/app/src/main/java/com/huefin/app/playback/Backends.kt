@@ -46,6 +46,8 @@ interface Backend {
     var onReady: () -> Unit
     /** What the server says about the video (VideoRangeType like "HDR10" or "DOVI", and the codec), before prepare. */
     fun setVideoHint(rangeType: String?, codec: String?, width: Int? = null, height: Int? = null) {}
+    /** Which file is playing (item and version), so a black-bar measurement can be remembered for it. */
+    fun setPictureKey(key: String) {}
     /** Text subtitles the app must draw itself (when the engine can't draw on the picture). */
     val overlaySubtitle: String? get() = null
     /** One line about how the picture is being drawn, for the info panel. */
@@ -184,6 +186,7 @@ class ExoBackend(context: Context) : Backend {
         playerView?.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
         applyCrop()
     }
+    override fun setPictureKey(key: String) { cropper.key = key }
     override fun release() { cropper.reset(); playerView?.player = null; exo.release() }
 }
 

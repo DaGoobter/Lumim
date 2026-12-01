@@ -136,22 +136,37 @@ class BarCropper(private val main: Handler, private val apply: (RectF) -> Unit) 
     private var run = 0
     private var tries = 0
     var found: RectF? = null; private set
+    /** Which file this is (item and version): a result is remembered per file, so the next time (and on resume)
+     *  the picture fills the screen straight away. */
+    var key: String? = null
+    private var fromMemory = false
 
-    fun reset() { run++; samples.clear(); found = null; tries = 0 }
+    fun reset() { run++; samples.clear(); found = null; tries = 0; fromMemory = false }
+
+    private fun remembered(): RectF? = key?.let { com.huefin.app.core.Prefs.string("bars.$it") }?.let { s ->
+        s.split(",").mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 }?.let { RectF(it[0], it[1], it[2], it[3]) }
+    }
+    private fun remember(c: RectF) {
+        key?.let { com.huefin.app.core.Prefs.set("bars.$it", String.format(java.util.Locale.US, "%.4f,%.4f,%.4f,%.4f", c.left, c.top, c.right, c.bottom)) }
+    }
 
     /** [surface] and [area] (where the whole frame sits on the surface) are asked for at each snapshot. */
     fun start(surface: () -> SurfaceView?, area: () -> RectF?, skip: () -> Boolean = { false }, canWiden: Boolean = true) {
         val r = run
+        remembered()?.let { c ->
+            found = c; fromMemory = true
+            if (c != RectF(0f, 0f, 1f, 1f)) apply(c) else return   // known to have no bars: nothing to do
+        }
         fun next(delay: Long) {
             main.postDelayed({
                 if (r != run) return@postDelayed
                 tries++
                 if (!skip() && (found == null || canWiden)) snap(r, surface, area)
-                // Every 4 s until decided, then every 20 s; stop after about 8 minutes.
-                if (tries < 120 && (found == null || canWiden)) next(if (found == null) 4000L else 20000L)
+                // Every 1.5 s until decided, then every 20 s; stop after about 8 minutes.
+                if (tries < 160 && (found == null || canWiden)) next(if (found == null) 1500L else 20000L)
             }, delay)
         }
-        next(2500L)
+        next(800L)
     }
 
     private fun snap(r: Int, surface: () -> SurfaceView?, area: () -> RectF?) {
@@ -166,6 +181,7 @@ class BarCropper(private val main: Handler, private val apply: (RectF) -> Unit) 
                 if (n >= 3 && PictureFrame.agree(samples[n - 1], samples[n - 2])) {
                     val c = PictureFrame.decide(samples)
                     found = c
+                    remember(c)
                     if (c != RectF(0f, 0f, 1f, 1f)) apply(c)
                 }
             } else if (f != RectF(0f, 0f, 1f, 1f)) {
@@ -174,6 +190,7 @@ class BarCropper(private val main: Handler, private val apply: (RectF) -> Unit) 
                 if (c.left < f.left - 0.005f || c.top < f.top - 0.005f || c.right > f.right + 0.005f || c.bottom > f.bottom + 0.005f) {
                     val wider = RectF(minOf(c.left, f.left), minOf(c.top, f.top), maxOf(c.right, f.right), maxOf(c.bottom, f.bottom))
                     found = wider
+                    remember(wider)
                     apply(wider)
                 }
             }
@@ -181,6 +198,7 @@ class BarCropper(private val main: Handler, private val apply: (RectF) -> Unit) 
     }
 
     val label: String get() = found?.let { c ->
-        if (c.width() >= 1f && c.height() >= 1f) "none" else "%.0f%%".format(java.util.Locale.US, (1 - c.width() * c.height()) * 100)
+        (if (c.width() >= 1f && c.height() >= 1f) "none" else "%.0f%%".format(java.util.Locale.US, (1 - c.width() * c.height()) * 100)) +
+            if (fromMemory) " (remembered)" else ""
     } ?: "looking (${samples.size} snapshots)"
 }

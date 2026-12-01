@@ -104,6 +104,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         request.localPath?.let { path ->
             playMethod = "Offline (downloaded)"
             item.mediaSources?.firstOrNull()?.videoStream?.let { v -> backend.setVideoHint(v.videoRangeType ?: v.videoRange, v.codec, v.width, v.height) }
+            backend.setPictureKey("${item.id}|${request.mediaSourceId ?: ""}")
             backend.prepare(java.io.File(path).toURI().toString(), startMs, emptyList(), path.endsWith(".m3u8"))
             return
         }
@@ -151,6 +152,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         com.huefin.app.core.CrashReport.step("Starting: $playMethod · ${src.container} · ${src.videoStream?.codec} ${src.videoStream?.videoRangeType} · audio ${src.audioStreams.joinToString { it.codec ?: "?" }}")
         diary.note("$playMethod · ${src.container} · ${src.videoStream?.codec} ${src.videoStream?.videoRangeType} · audio ${src.audioStreams.joinToString { it.codec ?: "?" }} · $url")
         streamURL = url; streamIsHls = hls; readySubs.clear(); readySubs.addAll(subs)
+        backend.setPictureKey("${item.id}|${request.mediaSourceId ?: mediaSourceId ?: ""}")
         backend.prepare(url, if (isLive) 0 else startMs, subs, hls)
         restoreSubtitleDelay()
         report("Sessions/Playing")

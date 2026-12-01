@@ -295,6 +295,7 @@ class MpvBackend(context: Context) : Backend {
     // early on find where the film is; then the bars are cut off and the film fills the screen.
     private var cropNow = android.graphics.RectF(0f, 0f, 1f, 1f)
     private val cropper = BarCropper(main) { c -> applyCrop(c) }
+    override fun setPictureKey(key: String) { cropper.key = key }
 
     private fun resetCrop() {
         cropper.reset()
