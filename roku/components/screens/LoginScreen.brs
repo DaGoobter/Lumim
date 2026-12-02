@@ -8,6 +8,9 @@ sub init()
     m.server = regRead("server")
     m.user = regRead("userName")
     m.secret = ""
+    m.httpFallback = ""
+    ' Saved from an older build as http:// on a web address: move it to https.
+    if LCase(Left(m.server, 7)) = "http://" and not isLocalHost(Mid(m.server, 8)) then m.server = "https://" + Mid(m.server, 8)
     render()
 end sub
 
@@ -54,10 +57,17 @@ sub onKeyboard()
         while Right(s, 1) = "/"
             s = Left(s, Len(s) - 1)
         end while
-        if s <> "" and Instr(1, s, "://") = 0 then s = "http://" + s
+        ' A web address goes straight to https: servers behind a proxy (Caddy, nginx) redirect plain http to it, and
+        ' the Roku drops the sign-in details when it follows that redirect.
+        if s <> "" and Instr(1, s, "://") = 0
+            if isLocalHost(s) then s = "http://" + s else s = "https://" + s
+        else if LCase(Left(s, 7)) = "http://" and not isLocalHost(Mid(s, 8))
+            s = "https://" + Mid(s, 8)
+            m.httpFallback = "http://" + Mid(s, 9)
+        end if
         m.message.text = "Checking " + s + "…"
         m.trying = s
-        startRequest(s + "/System/Info/Public", "GET", { Accept: "application/json" }, "", "info", "onInfo")
+        startRequest(s + "/System/Info/Public", "GET", invalid, "", "info", "onInfo")
     else if m.kbdFor = "user"
         m.user = text.Trim()
         m.kbdFor = "password"
@@ -78,10 +88,25 @@ sub onInfo(e as Object)
         m.message.text = "Found " + r.json.ServerName + ". Sign in with a code from your phone, or your username and password."
         render()
         m.buttons.focusButton = 1
+    else if m.httpFallback <> invalid and m.httpFallback <> ""
+        m.trying = m.httpFallback
+        m.httpFallback = ""
+        startRequest(m.trying + "/System/Info/Public", "GET", invalid, "", "info", "onInfo")
     else
         m.message.text = "Couldn't reach a Jellyfin server at " + m.trying + ". Check the address (include :8096 for a home server)."
     end if
 end sub
+
+' An IP address, "localhost", a name with no dots, or anything with a port number: a home-network address.
+function isLocalHost(hostPart as String) as Boolean
+    h = hostPart
+    i = Instr(1, h, "/")
+    if i > 0 then h = Left(h, i - 1)
+    if Instr(1, h, ":") > 0 then return true
+    if Instr(1, h, ".") = 0 then return true
+    re = CreateObject("roRegex", "^\d+\.\d+\.\d+\.\d+$", "")
+    return re.IsMatch(h)
+end function
 
 ' Quick Connect: show a code; approve it in Huefin (or Jellyfin) on your phone, signed in as you.
 sub startQuickConnect()

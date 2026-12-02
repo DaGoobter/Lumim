@@ -28,6 +28,9 @@ sub init()
     server = regRead("server")
     token = regRead("token")
     if server <> "" and token <> ""
+        ' An http:// web address (older build) would redirect to https and lose the sign-in on the way.
+        re = CreateObject("roRegex", "^http://[^/:]*[a-zA-Z][^/:]*\.[a-zA-Z]{2,}(/.*)?$", "")
+        if re.IsMatch(server) then server = "https://" + Mid(server, 8)
         m.global.server = server
         m.global.token = token
         m.global.userId = regRead("userId")
