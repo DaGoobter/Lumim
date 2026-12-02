@@ -314,26 +314,71 @@ final class EnginePlayerModel {
         return tracks[pos].index
     }
 
-    /// Starts this episode with the audio and subtitles last picked for the show.
+    /// The track in a given language: matched through the server's list when it lines up with the engine's tracks,
+    /// otherwise by the language's name in the track name ("English - Dolby Digital 5.1").
+    private func languageTrack(_ code: String, forced: Bool?, preferText: Bool = false, _ tracks: [Track], _ streams: [MediaStream]) -> Int32? {
+        guard !code.isEmpty, !tracks.isEmpty else { return nil }
+        if streams.count == tracks.count {
+            var hits = zip(tracks, streams).filter { Languages.matches($0.1.language, code) && (forced == nil || ($0.1.isForced == true) == forced!) }
+            if preferText, hits.contains(where: { !$0.1.isImageSubtitle }) { hits = hits.filter { !$0.1.isImageSubtitle } }
+            return (hits.first { $0.1.isDefault == true } ?? hits.first)?.0.index
+        }
+        let name = Languages.name(for: code).lowercased()
+        return tracks.first { t in
+            let n = t.name.lowercased()
+            return n.contains(name) && (forced == nil || n.contains("forced") == forced!)
+        }?.index
+    }
+
+    /// Starts with the audio and subtitles last picked for this show; otherwise with your languages from Settings
+    /// (Audio & Subtitles), the same on every device.
     private func applyShowMemory() {
         guard (namesReady || request.localDownload != nil), !(memoryAudioDone && memorySubDone) else { return }
-        guard let memory = ShowTrackChoice.load(seriesId: item.seriesId) else { memoryAudioDone = true; memorySubDone = true; return }
+        let memory = ShowTrackChoice.load(seriesId: item.seriesId)
+        let prefs = TrackPreferences.load()
         if !memoryAudioDone, !audioTracks.isEmpty {
             memoryAudioDone = true
-            if let a = memory.audio, let t = matchTrack(a, audioTracks, serverAudioStreams), t != audioTrack {
-                player.selectAudio(t); audioTrack = t
-            }
+            var want: Int32?
+            if let a = memory?.audio { want = matchTrack(a, audioTracks, serverAudioStreams) }
+            else if !prefs.audioLanguage.isEmpty { want = languageTrack(prefs.audioLanguage, forced: nil, audioTracks, serverAudioStreams) }
+            if let t = want, t != audioTrack { player.selectAudio(t); audioTrack = t }
         }
         if !memorySubDone {
-            guard let sp = memory.subtitle else { memorySubDone = true; return }
-            if sp.off {
-                memorySubDone = true
-                if subtitleTrack != -1 { player.selectSubtitle(-1); subtitleTrack = -1 }
-            } else if let t = matchTrack(sp, Array(subtitleTracks.dropFirst()), serverSubStreams) {
+            if let sp = memory?.subtitle {
+                if sp.off {
+                    memorySubDone = true
+                    if subtitleTrack != -1 { player.selectSubtitle(-1); subtitleTrack = -1 }
+                } else if let t = matchTrack(sp, Array(subtitleTracks.dropFirst()), serverSubStreams) {
+                    memorySubDone = true
+                    if t != subtitleTrack { player.selectSubtitle(t); subtitleTrack = t }
+                } else if currentTime > 20 {
+                    memorySubDone = true   // outside subtitle files have had time to show up; give up
+                }
+                return
+            }
+            let subs = Array(subtitleTracks.dropFirst())
+            let lang = prefs.subtitleLanguage
+            // The language of the sound that's playing (for "When audio isn't my language").
+            var audioLang: String?
+            if serverAudioStreams.count == audioTracks.count, let pos = audioTracks.firstIndex(where: { $0.index == audioTrack }) {
+                audioLang = serverAudioStreams[pos].language
+            }
+            let forcedT = languageTrack(lang, forced: true, preferText: true, subs, serverSubStreams)
+            let fullT = languageTrack(lang, forced: false, preferText: true, subs, serverSubStreams)
+            let want: Int32?
+            switch prefs.subtitleMode {
+            case .off: want = -1
+            case .forced: want = forcedT
+            case .always: want = fullT ?? forcedT
+            case .foreignAudio: want = Languages.matches(audioLang, lang) ? forcedT : (fullT ?? forcedT)
+            }
+            if let t = want {
                 memorySubDone = true
                 if t != subtitleTrack { player.selectSubtitle(t); subtitleTrack = t }
-            } else if currentTime > 20 {
-                memorySubDone = true   // outside subtitle files have had time to show up; give up
+            } else if (namesReady && serverSubStreams.count == subs.count) || currentTime > 20 {
+                memorySubDone = true
+                // Nothing in your language: no subtitles rather than whatever the file turns on by itself.
+                if prefs.subtitleMode != .always, subtitleTrack != -1 { player.selectSubtitle(-1); subtitleTrack = -1 }
             }
         }
     }

@@ -180,3 +180,47 @@ extension TrackPreferences {
         return choice
     }
 }
+
+/// Your audio and subtitle language choices live on your Jellyfin account (the same settings Jellyfin's own apps
+/// use), so choosing them once on any Huefin app applies on every device you sign in to.
+enum TrackPrefsSync {
+    private static let toServer: [SubtitleMode: String] = [.off: "None", .forced: "OnlyForced", .always: "Always", .foreignAudio: "Smart"]
+
+    /// Our code for whatever ISO 639 spelling the server uses ("fra" → "fre", "en" → "eng").
+    static func code(_ raw: String?) -> String? {
+        guard let r = raw?.lowercased(), !r.isEmpty else { return nil }
+        return Languages.all.first { $0.code == r || $0.aliases.contains(r) }?.code ?? r
+    }
+
+    /// The account's choices, or nil when they've never been set (then this device's own choices stay).
+    static func pull(client: JellyfinClient) async -> TrackPreferences? {
+        guard let uid = client.userId,
+              let data = try? await client.send("Users/\(uid)", method: "GET"),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let cfg = obj["Configuration"] as? [String: Any] else { return nil }
+        let audio = code(cfg["AudioLanguagePreference"] as? String)
+        let sub = code(cfg["SubtitleLanguagePreference"] as? String)
+        let mode = toServer.first { $0.value == (cfg["SubtitleMode"] as? String) }?.key
+        guard audio != nil || sub != nil || mode != nil else { return nil }
+        var p = TrackPreferences.load()
+        p.audioLanguage = audio ?? ""
+        if let sub { p.subtitleLanguage = sub }
+        if let mode { p.subtitleMode = mode }
+        return p
+    }
+
+    static func push(_ p: TrackPreferences, client: JellyfinClient) async {
+        guard let uid = client.userId,
+              let data = try? await client.send("Users/\(uid)", method: "GET"),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var cfg = obj["Configuration"] as? [String: Any] else { return }
+        cfg["AudioLanguagePreference"] = p.audioLanguage
+        cfg["PlayDefaultAudioTrack"] = p.audioLanguage.isEmpty
+        cfg["SubtitleLanguagePreference"] = p.subtitleLanguage
+        cfg["SubtitleMode"] = toServer[p.subtitleMode] ?? "Default"
+        // Jellyfin 10.9+, then the older address.
+        if (try? await client.send("Users/Configuration", query: ["userId": uid], body: cfg)) == nil {
+            _ = try? await client.send("Users/\(uid)/Configuration", body: cfg)
+        }
+    }
+}

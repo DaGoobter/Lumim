@@ -126,6 +126,7 @@ fun HuefinRoot() {
     LaunchedEffect(AppState.client) {
         val c = AppState.client ?: return@LaunchedEffect
         ServerDefaults.apply()
+        com.huefin.app.core.TrackPrefsSync.pull()   // audio & subtitle languages chosen on any of your devices
         SessionSocket.connect(c)
     }
     LaunchedEffect(AppRouter.pending, AppState.client) {

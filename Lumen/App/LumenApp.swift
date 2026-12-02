@@ -60,6 +60,7 @@ struct LumenApp: App {
             // Requests: connect from (or share with) your other devices as soon as you're signed in.
             .task(id: app.session?.key) {
                 guard let s = app.session, let c = app.client else { return }
+                await app.syncTrackPrefs()   // audio & subtitle languages chosen on any of your devices
                 await Seerr.shared.activate(accountKey: s.key, jellyfinURL: s.serverURL, client: c)
             }
                 .tint(Color.accentColor)

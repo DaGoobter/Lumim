@@ -42,9 +42,27 @@ function settingsScreen(): Page {
         body.appendChild(row('DTS sound', autoLabel('audio.dts', Device.dtsDefault()), () => choose('DTS sound', onOff, Store.get('audio.dts', 'auto'), v => Store.set('audio.dts', v))));
         body.appendChild(row('Dolby TrueHD (Blu-ray Atmos)', autoLabel('audio.truehd', Device.trueHdDefault()), () => choose('Dolby TrueHD', onOff, Store.get('audio.truehd', 'auto'), v => Store.set('audio.truehd', v))));
         body.appendChild(h('div', { class: 'note' }, 'When a sound format is off, the server converts just the sound (to Dolby Digital Plus); the picture stays untouched. TrueHD needs a soundbar or receiver connected by eARC.'));
-        body.appendChild(row('Subtitles', { default: 'As set on the server', off: 'Off', always: 'Always on' }[Prefs.subs()] || '', () => choose('Subtitles', [
-            { label: 'As set on the server', value: 'default', sub: 'Your Jellyfin profile’s language and subtitle choices' }, { label: 'Off', value: 'off' }, { label: 'Always on', value: 'always' },
-        ], Prefs.subs(), v => Store.set('subs.mode', v))));
+        // Languages: saved on your Jellyfin account, so they're the same on every device.
+        const langNote = h('div', { class: 'note' }, 'Used for everything you play, on every device you sign in to. Change tracks in the player any time.');
+        const langRows = h('div', null, row('Audio language', '…', () => undefined));
+        body.appendChild(langRows);
+        TrackLangs.load().then(() => {
+            clear(langRows);
+            const saveLang = (change: { [k: string]: any }) => {
+                Store.set('subs.mode', 'default');   // the account's choice decides (an older setting on this TV did before)
+                TrackLangs.save(change).then(() => render()).catch(() => toast("Couldn't save that to your account."));
+            };
+            const langs = LANGUAGES.map(l => ({ label: l[1], value: l[0] }));
+            langRows.appendChild(row('Audio language', TrackLangs.audio() ? TrackLangs.name(TrackLangs.audio()) : 'File default', () => choose('Audio language',
+                [{ label: 'File default', value: '' }].concat(langs), TrackLangs.audio(), v => saveLang({ AudioLanguagePreference: v, PlayDefaultAudioTrack: !v }))));
+            const modeName = (SUB_MODES.filter(m => m[0] === TrackLangs.mode())[0] || ['', 'Jellyfin default'])[1];
+            langRows.appendChild(row('Subtitles', modeName, () => choose('Subtitles', SUB_MODES.map(m => ({ label: m[1], value: m[0] })), TrackLangs.mode(),
+                v => saveLang({ SubtitleMode: v }))));
+            langRows.appendChild(row('Subtitle language', TrackLangs.subtitle() ? TrackLangs.name(TrackLangs.subtitle()) : 'Any', () => choose('Subtitle language',
+                langs, TrackLangs.subtitle(), v => saveLang({ SubtitleLanguagePreference: v }))));
+            if (keep >= 0) { const items = body.querySelectorAll('.f'); if (items[keep]) Nav.focus(items[keep] as HTMLElement, { noScroll: true }); }
+        }).catch(() => { clear(langRows); langRows.appendChild(h('div', { class: 'note' }, "Couldn't load your language choices.")); });
+        body.appendChild(langNote);
         body.appendChild(row('Subtitle size', { 38: 'Small', 46: 'Medium', 56: 'Large', 66: 'Extra large' }[Prefs.subSize()] || 'Medium', () => choose('Subtitle size', [
             { label: 'Small', value: 38 }, { label: 'Medium', value: 46 }, { label: 'Large', value: 56 }, { label: 'Extra large', value: 66 }], Prefs.subSize(), v => Store.set('subs.size', v))));
         body.appendChild(row('Skip intros and recaps', { ask: 'Show a Skip button', auto: 'Skip automatically', off: 'Off' }[Prefs.skipIntro()] || '', () => choose('Skip intros and recaps', [

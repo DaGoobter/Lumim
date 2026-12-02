@@ -260,7 +260,24 @@ struct TVSettingsView: View {
                         .font(.sora(.caption)).foregroundStyle(.secondary)
                 }
             }
-            Section("Subtitles") {
+            Section {
+                Picker("Audio language", selection: Binding(get: { app.trackPrefs.audioLanguage }, set: { app.trackPrefs.audioLanguage = $0 })) {
+                    Text("File default").tag("")
+                    ForEach(Languages.all, id: \.code) { Text($0.name).tag($0.code) }
+                }
+                Picker("Subtitles", selection: Binding(get: { app.trackPrefs.subtitleMode }, set: { app.trackPrefs.subtitleMode = $0 })) {
+                    ForEach(SubtitleMode.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Subtitle language", selection: Binding(get: { app.trackPrefs.subtitleLanguage }, set: { app.trackPrefs.subtitleLanguage = $0 })) {
+                    ForEach(Languages.all, id: \.code) { Text($0.name).tag($0.code) }
+                }
+            } header: {
+                Text("Audio & Subtitles")
+            } footer: {
+                Text("Used for everything you play, on every device you sign in to. Change tracks in the player for one show and Huefin remembers that show's choice.")
+                    .font(.sora(.caption)).foregroundStyle(.secondary)
+            }
+            Section("Subtitle look") {
                 Picker("Size", selection: $subSize) { ForEach(SubtitleStyle.sizes, id: \.id) { Text($0.name).tag($0.id) } }
                 Picker("Color", selection: $subColor) { ForEach(SubtitleStyle.colors, id: \.id) { Text($0.name).tag($0.id) } }
                 Picker("Background", selection: $subBackground) { ForEach(SubtitleStyle.backgrounds, id: \.id) { Text($0.name).tag($0.id) } }

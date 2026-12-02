@@ -102,8 +102,23 @@ final class AppState {
 
     /// Switch to the server's local address when on the same network (faster, no internet round-trip).
     var preferLocal: Bool = true
-    /// Default audio/subtitle choices.
-    var trackPrefs = TrackPreferences.load()
+    /// Default audio/subtitle choices. Saved here and on your Jellyfin account, so every device starts the same way.
+    var trackPrefs = TrackPreferences.load() {
+        didSet {
+            guard trackPrefs != oldValue else { return }
+            trackPrefs.save()
+            if !adoptingServerPrefs, let c = client { let p = trackPrefs; Task { await TrackPrefsSync.push(p, client: c) } }
+        }
+    }
+    @ObservationIgnored private var adoptingServerPrefs = false
+
+    /// Takes the language choices saved on your Jellyfin account (made on any of your devices).
+    func syncTrackPrefs() async {
+        guard let c = client, let p = await TrackPrefsSync.pull(client: c) else { return }
+        adoptingServerPrefs = true
+        trackPrefs = p
+        adoptingServerPrefs = false
+    }
 
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var routeTask: Task<Void, Never>?

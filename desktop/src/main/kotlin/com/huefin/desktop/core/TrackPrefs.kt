@@ -24,6 +24,9 @@ object TrackPrefs {
     var subtitleMode: SubtitleMode get() = SubtitleMode.entries.firstOrNull { it.key == Prefs.string("track.subtitleMode") } ?: SubtitleMode.Forced
         set(v) = Prefs.set("track.subtitleMode", v.key)
 
+    /** Our code for another spelling of a language ("fra", "en"). */
+    fun codeFor(raw: String): String? = aliases.entries.firstOrNull { raw in it.value }?.key
+
     fun name(code: String) = languages.firstOrNull { it.first == code }?.second ?: code.uppercase()
 
     private fun matches(t: Track, code: String): Boolean {

@@ -37,6 +37,7 @@ show.Studios = [{ Name: 'Netflix', Id: 'st9' }];
 const channels = ['KXAS NBC', 'WFAA ABC', 'KDFW FOX', 'PBS Kids', 'Cartoon Network'].map((n, k) => ({ Id: 'c' + k, Name: n, Type: 'TvChannel', ChannelNumber: String(4 + k),
   ImageTags: { Primary: 'cp' + k }, MediaSources: [src('c' + k, { Container: 'webm' })] }));
 const all = movies.concat([show], seasons, episodes, channels);
+let userConfig = { AudioLanguagePreference: '', SubtitleLanguagePreference: '', SubtitleMode: 'Default', PlayDefaultAudioTrack: true, HidePlayedInLatest: true };
 let shared = { CustomPrefs: { seerrAddress: 'http://localhost:5055', seerrSession: 'connect.sid=good' } };
 const byId = id => all.find(i => i.Id === id);
 const views = [{ Id: 'lib1', Name: 'Movies', Type: 'CollectionFolder', CollectionType: 'movies', ImageTags: { Primary: 'v1' } },
@@ -59,6 +60,8 @@ function api(req, res) {
     if (p === 'QuickConnect/Initiate') return json({ Code: '482913', Secret: 'sec' });
     if (p === 'QuickConnect/Connect') return json({ Authenticated: false });
     if (p === 'Users/Me') return json({ Id: 'u1', Name: 'Trae' });
+    if (p === 'Users/u1') return json({ Id: 'u1', Name: 'Trae', Configuration: userConfig });
+    if (p === 'Users/Configuration' && req.method === 'POST') { userConfig = JSON.parse(body || '{}'); res.writeHead(204); return res.end(); }
     if (p === 'UserViews') return json({ Items: views });
     if (p === 'UserItems/Resume') return json({ Items: [movies[0], episodes[2]] });
     if (p === 'Shows/NextUp') return json({ Items: [episodes[3]] });

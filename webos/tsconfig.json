@@ -28,6 +28,7 @@
     "src/screens/library.ts",
     "src/screens/detail.ts",
     "src/screens/search.ts",
+    "src/langs.ts",
     "src/seerr.ts",
     "src/screens/studios.ts",
     "src/screens/livetv.ts",

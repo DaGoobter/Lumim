@@ -148,11 +148,11 @@ fun SettingsScreen(nav: NavHostController) {
         }
         item {
             FormSection("Audio & Subtitles", "Applied automatically when something starts playing; change tracks anytime from the player. Picture-based subtitles are only used when you pick them yourself.") {
-                FormPicker("Audio language", TrackPrefs.audioLanguage, listOf("" to "File default") + TrackPrefs.languages) { TrackPrefs.audioLanguage = it; tick++ }
+                FormPicker("Audio language", TrackPrefs.audioLanguage, listOf("" to "File default") + TrackPrefs.languages) { TrackPrefs.audioLanguage = it; tick++; com.huefin.desktop.core.TrackPrefsSync.push() }
                 FormDivider()
-                FormPicker("Subtitles", TrackPrefs.subtitleMode, SubtitleMode.entries.map { it to it.label }) { TrackPrefs.subtitleMode = it; tick++ }
+                FormPicker("Subtitles", TrackPrefs.subtitleMode, SubtitleMode.entries.map { it to it.label }) { TrackPrefs.subtitleMode = it; tick++; com.huefin.desktop.core.TrackPrefsSync.push() }
                 FormDivider()
-                FormPicker("Subtitle language", TrackPrefs.subtitleLanguage, TrackPrefs.languages) { TrackPrefs.subtitleLanguage = it; tick++ }
+                FormPicker("Subtitle language", TrackPrefs.subtitleLanguage, TrackPrefs.languages) { TrackPrefs.subtitleLanguage = it; tick++; com.huefin.desktop.core.TrackPrefsSync.push() }
             }
         }
         item {

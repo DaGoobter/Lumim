@@ -144,6 +144,7 @@ private fun MainScaffold() {
     LaunchedEffect(AppState.client) {
         val c = AppState.client ?: return@LaunchedEffect
         com.huefin.desktop.core.ServerDefaults.apply()
+        com.huefin.desktop.core.TrackPrefsSync.pull()   // audio & subtitle languages chosen on any of your devices
         com.huefin.desktop.core.SessionSocket.connect(c)
     }
     if (profiles) { ProfilePickerDialog(atLaunch = launchLocked) { profiles = false; launchLocked = false }; return }
