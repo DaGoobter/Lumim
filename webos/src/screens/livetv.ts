@@ -1,3 +1,15 @@
+/** The channel list, shared by the guide and the player (▲ ▼ change channel while watching). */
+const LiveChannels = (() => {
+    let cache: Item[] | null = null, at = 0, forUser = '';
+    function set(list: Item[]): void { cache = list; at = Date.now(); forUser = api.server + '|' + api.userId; }
+    function list(): Promise<Item[]> {
+        if (cache && forUser === api.server + '|' + api.userId && Date.now() - at < 5 * 60000) return Promise.resolve(cache);
+        return api.get('LiveTv/Channels', { userId: api.userId, addCurrentProgram: true, enableImageTypes: 'Primary', limit: 1000 })
+            .then(r => { set((r && r.Items) || []); return cache!; });
+    }
+    return { list, set };
+})();
+
 // Live TV: the guide for the next three hours, one row per channel. OK on a channel or on what's on now plays it;
 // a later programme shows when it starts. The guide refreshes itself every few minutes while it's open.
 
@@ -28,6 +40,7 @@ function liveTvScreen(): Page {
             loading = false;
             loadedAt = Date.now();
             const channels: Item[] = (ch && ch.Items) || [];
+            LiveChannels.set(channels);
             const byChannel: { [id: string]: Item[] } = {};
             for (const p of ((pr && pr.Items) || []) as Item[]) (byChannel[p.ChannelId || ''] = byChannel[p.ChannelId || ''] || []).push(p);
             const keep = Nav.top() === screen ? Nav.current() : null;

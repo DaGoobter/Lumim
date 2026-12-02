@@ -59,6 +59,28 @@ const Player = (() => {
         subsEl.style.fontSize = Prefs.subSize() + 'px';
         if (isLive) { timeline.classList.add('hidden'); }
 
+        // ---- Live TV: ▲ ▼ (or CH+ CH−) change channel, like any TV ----
+        let chTimer = 0;
+        let chTarget: Item | null = null;
+        function changeChannel(step: number): void {
+            LiveChannels.list().then(list => {
+                if (closed || !list.length) return;
+                const from = chTarget || item;
+                const i = list.findIndex(c => c.Id === from.Id);
+                chTarget = list[((i < 0 ? 0 : i + step) % list.length + list.length) % list.length];
+                const t = chTarget;
+                toast((t.ChannelNumber ? t.ChannelNumber + '  ' : '') + (t.Name || '') + (t.CurrentProgram && t.CurrentProgram.Name ? '  ·  ' + t.CurrentProgram.Name : ''), 1500);
+                clearTimeout(chTimer);
+                // Wait for the presses to stop, then tune (pressing ▲ three times goes three channels up).
+                chTimer = window.setTimeout(() => {
+                    if (closed || !chTarget || chTarget.Id === item.Id) { chTarget = null; return; }
+                    const next = chTarget;
+                    close(true);   // this channel's player leaves; the new one takes its place
+                    Player.open(next, 0);
+                }, 700);
+            }).catch(() => undefined);
+        }
+
         // ---- Choosing and loading the stream ----
 
         function streams(type: string): MediaStream[] { return ((src && src.MediaStreams) || []).filter(s => s.Type === type); }
@@ -429,6 +451,13 @@ const Player = (() => {
                 case Key.RED: pickAudio(); return true;
                 case Key.GREEN: pickSubs(); return true;
             }
+            if (isLive && (code === Key.CH_UP || code === Key.CH_DOWN)) { changeChannel(code === Key.CH_UP ? 1 : -1); return true; }
+            if (isLive && !onButton) {
+                if (code === Key.UP) { changeChannel(1); return true; }
+                if (code === Key.DOWN) { changeChannel(-1); return true; }
+                // OK brings up the buttons (sound, subtitles, info); a second OK pauses.
+                if ((code === Key.OK || code === Key.SPACE) && chrome.classList.contains('off')) { showChrome(); openControls(); return true; }
+            }
             if (onButton) {
                 if (code === Key.UP && controls.contains(cur!)) { closeControls(); showChrome(); return true; }
                 if ((code === Key.LEFT || code === Key.RIGHT) && !controls.contains(cur!)) { nudge(code === Key.LEFT ? -1 : 1); return true; }
@@ -451,7 +480,7 @@ const Player = (() => {
             if (closed) return;
             closed = true;
             reportStop(now());
-            clearInterval(tick); clearInterval(reportTimer); clearTimeout(hideTimer); clearTimeout(seekTimer);
+            clearInterval(tick); clearInterval(reportTimer); clearTimeout(hideTimer); clearTimeout(seekTimer); clearTimeout(chTimer);
             try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* */ }
             if (active && active.screen === screen) active = null;
             if (fromPlayer && Nav.top() === screen) Nav.pop();

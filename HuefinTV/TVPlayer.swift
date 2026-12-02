@@ -385,6 +385,43 @@ final class PlayerModel {
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
+    // MARK: Live TV: swipe or click up / down to change channel, like any TV
+
+    @ObservationIgnored private var channelList: [BaseItem] = []
+    @ObservationIgnored private var channelTarget: BaseItem?
+    @ObservationIgnored private var channelTask: Task<Void, Never>?
+    /// "7 · PBS Kids · Curious George", shown over the picture while changing channel.
+    var channelBanner: String?
+
+    /// Up = the next channel in the guide (higher number), down = the one before. Presses in a row add up, and
+    /// it tunes once they stop.
+    func changeChannel(_ step: Int) {
+        guard isLive, let client else { return }
+        Task {
+            if channelList.isEmpty { channelList = (try? await client.liveChannels()) ?? [] }
+            let n = channelList.count
+            guard n > 0 else { return }
+            let from = channelTarget ?? item
+            let i = channelList.firstIndex { $0.id == from.id } ?? 0
+            let target = channelList[((i + step) % n + n) % n]
+            channelTarget = target
+            channelBanner = [target.channelNumber, target.name, target.currentProgram?.name].compactMap { $0 }.joined(separator: "  ·  ")
+            trace("channel \(step > 0 ? "up" : "down") → \(target.name ?? "")")
+            channelTask?.cancel()
+            channelTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(800))
+                guard let self, !Task.isCancelled else { return }
+                self.channelTarget = nil
+                if target.id != self.item.id {
+                    await self.report("Sessions/Playing/Stopped", force: true)
+                    await self.load(target, startTicks: 0)
+                }
+                try? await Task.sleep(for: .seconds(2.5))
+                if !Task.isCancelled { self.channelBanner = nil }
+            }
+        }
+    }
+
     func playNext() async {
         guard let next = nextEpisode else { return }
         await report("Sessions/Playing/Stopped", force: true)
@@ -545,6 +582,23 @@ struct TVPlayerView: UIViewControllerRepresentable {
         host.onCantShow = { [weak model] in model?.trace("couldn't put the player back on screen; stopping"); model?.close() }
         vc.player = model.player
         vc.appliesPreferredDisplayCriteriaAutomatically = true   // match frame rate and HDR / Dolby Vision
+        if model.isLive {
+            // Live TV: up and down change channel (clicks on the remote's edge, swipes, or an HDMI TV remote's arrows).
+            // Apple's info panel normally opens with a swipe down, so it's left out for channels.
+            vc.playbackControlsIncludeInfoViews = false
+            let c = context.coordinator
+            c.model = model
+            for (press, sel) in [(UIPress.PressType.upArrow, #selector(Coordinator.channelUp)), (.downArrow, #selector(Coordinator.channelDown))] {
+                let tap = UITapGestureRecognizer(target: c, action: sel)
+                tap.allowedPressTypes = [NSNumber(value: press.rawValue)]
+                vc.view.addGestureRecognizer(tap)
+            }
+            for (dir, sel) in [(UISwipeGestureRecognizer.Direction.up, #selector(Coordinator.channelUp)), (.down, #selector(Coordinator.channelDown))] {
+                let swipe = UISwipeGestureRecognizer(target: c, action: sel)
+                swipe.direction = dir
+                vc.view.addGestureRecognizer(swipe)
+            }
+        }
         model.onActionsChanged = { [weak vc] in
             guard let vc else { return }
             Task { @MainActor in update(vc) }
@@ -571,7 +625,12 @@ struct TVPlayerView: UIViewControllerRepresentable {
         else if !model.isLoading { host.showPlayerIfReady() }
     }
 
-    final class Coordinator { var host: UIViewController? }
+    final class Coordinator: NSObject {
+        var host: UIViewController?
+        weak var model: PlayerModel?
+        @MainActor @objc func channelUp() { model?.changeChannel(1) }
+        @MainActor @objc func channelDown() { model?.changeChannel(-1) }
+    }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     @MainActor private func update(_ vc: AVPlayerViewController) {
@@ -683,6 +742,19 @@ struct TVDrawnSubtitles: View {
         ZStack {
             EngineSubtitleView(subtitle: model.drawnSubtitle, aspect: model.videoAspect)
             PlayerOverlayNotices()
+            if let banner = model.channelBanner {
+                VStack {
+                    HStack {
+                        Text(banner).font(.sora(.title3).weight(.bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 28).padding(.vertical, 16)
+                            .background(.black.opacity(0.6), in: Capsule())
+                        Spacer()
+                    }
+                    Spacer()
+                }
+                .padding(.top, 60).padding(.leading, 80)
+                .transition(.opacity)
+            }
         }
     }
 }
