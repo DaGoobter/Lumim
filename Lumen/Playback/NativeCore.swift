@@ -902,6 +902,18 @@ final class NativeCore: NSObject, EngineCore {
         lock.lock(); defer { lock.unlock() }
         return lastQueuedVideo - now
     }
+    /// Whether the picture side is as far ahead as it can get while the clock is stopped. When Huefin decodes the
+    /// pictures itself (4K Dolby Vision on Apple TV), the screen only takes a few finished pictures at a time while
+    /// paused, about 0.2 s: waiting for 0.3 s there never finished, and every start and resume sat for the 5 s
+    /// safety limit.
+    private func pictureReadyToStart() -> Bool {
+        let ahead = pictureAhead()
+        if ahead >= 0.3 { return true }
+        statsLock.lock(); let decoded = decodesPictures; statsLock.unlock()
+        guard decoded, ahead >= 0.1 else { return false }
+        lock.lock(); let held = videoWaiting && !videoQ.isEmpty; lock.unlock()
+        return held || !layer.isReadyForMoreMediaData
+    }
     private func queuedVideoBytes() -> Int { lock.lock(); defer { lock.unlock() }; return videoBytes }
 
     /// Notes for the problem report (reconnects and the like), delivered on the main thread.
@@ -1577,7 +1589,7 @@ final class NativeCore: NSObject, EngineCore {
             // Never wait more than 1.5 s extra for it.
             let soundReady = audioStreamIndex < 0 || audioRenderer.hasSufficientMediaDataForReliablePlaybackStart
                 || waited > 1.5 + (fastLink ? 0.5 : 1.5)
-            let pictureReady = atEnd || waited > 5 || pictureAhead() >= 0.3
+            let pictureReady = atEnd || waited > 5 || pictureReadyToStart()
             if (fastLink || ahead >= 1.5 || atEnd) && soundReady && pictureReady {
                 if waited > 0.6 { onNote?(String(format: "started after %.2f s (sound %.2f s ahead, picture %.2f s ahead)", waited, ahead, pictureAhead())) }
                 phase = .playing
@@ -1612,7 +1624,7 @@ final class NativeCore: NSObject, EngineCore {
             // Resume after a stall once there's a safe cushion: 1 s when data is pouring in again, 2.5 s otherwise.
             let waited = max(0.05, CACurrentMediaTime() - startWall)
             let soundReady = audioStreamIndex < 0 || audioRenderer.hasSufficientMediaDataForReliablePlaybackStart || waited > 3
-            let pictureReady = atEnd || waited > 5 || pictureAhead() >= 0.3
+            let pictureReady = atEnd || waited > 5 || pictureReadyToStart()
             if (ahead >= 2.5 || atEnd || (ahead >= 1 && ahead / waited >= 2.5)) && soundReady && pictureReady {
                 phase = .playing
                 if !userPaused { startClock(at: sync.currentTime().seconds) }
