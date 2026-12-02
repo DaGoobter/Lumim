@@ -35,8 +35,10 @@ sub onParams()
 end sub
 
 function bitrate() as Integer
-    b = regRead("bitrate", "120000000")
-    return b.ToInt()
+    b = regRead("bitrate", "120000000").ToInt()
+    ' Roku sticks that can't show 4K also can't keep up with huge streams.
+    if Instr(1, CreateObject("roDeviceInfo").GetVideoMode(), "2160") = 0 and b > 40000000 then b = 40000000
+    return b
 end function
 
 sub load()

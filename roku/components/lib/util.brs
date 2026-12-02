@@ -208,6 +208,32 @@ function deviceProfile(maxBitrate as Integer) as Object
     ac = audio.Join(",")
     tvc = "h264"
     if video.Count() > 2 and video[2] = "hevc" then tvc = "hevc,h264"
+    ' Converted sound: AAC always works; Dolby only when this Roku (or what it's plugged into) can play it.
+    tac = ["aac"]
+    for each c in ["ac3", "eac3"]
+        r = di.CanDecodeAudio({ Codec: c })
+        if r <> invalid and r.Result = true then tac.Push(c)
+    end for
+    ' The biggest picture this Roku shows: 4K models get 4K, the rest (Express and friends) 1080p.
+    uhd = Instr(1, di.GetVideoMode(), "2160") > 0
+    maxW = "1920"
+    maxH = "1080"
+    level = "42"
+    if uhd
+        maxW = "3840"
+        maxH = "2160"
+        level = "51"
+    end if
+    if not uhd and maxBitrate > 40000000 then maxBitrate = 40000000
+    size = [
+        { Condition: "LessThanEqual", Property: "Width", Value: maxW, IsRequired: true },
+        { Condition: "LessThanEqual", Property: "Height", Value: maxH, IsRequired: true }
+    ]
+    h264 = [
+        { Condition: "LessThanEqual", Property: "VideoLevel", Value: level, IsRequired: false },
+        { Condition: "LessThanEqual", Property: "VideoBitDepth", Value: "8", IsRequired: false }
+    ]
+    h264.Append(size)
     return {
         Name: "Huefin for Roku",
         MaxStreamingBitrate: maxBitrate, MaxStaticBitrate: 200000000, MusicStreamingTranscodingBitrate: 192000,
@@ -217,15 +243,15 @@ function deviceProfile(maxBitrate as Integer) as Object
             { Container: "mp3,aac,m4a,flac,wav", Type: "Audio" }
         ],
         TranscodingProfiles: [
-            { Container: "ts", Type: "Video", VideoCodec: tvc, AudioCodec: "aac,ac3,eac3", Context: "Streaming", Protocol: "hls", MaxAudioChannels: "6", MinSegments: "1", BreakOnNonKeyFrames: true },
+            { Container: "ts", Type: "Video", VideoCodec: tvc, AudioCodec: tac.Join(","), Context: "Streaming", Protocol: "hls", MaxAudioChannels: "6", MinSegments: "1", BreakOnNonKeyFrames: true },
             { Container: "mp3", Type: "Audio", AudioCodec: "mp3", Context: "Streaming", Protocol: "http", MaxAudioChannels: "2" }
         ],
         ContainerProfiles: [],
         CodecProfiles: [
-            { Type: "Video", Codec: "h264", Conditions: [
-                { Condition: "LessThanEqual", Property: "VideoLevel", Value: "51", IsRequired: false },
-                { Condition: "LessThanEqual", Property: "VideoBitDepth", Value: "8", IsRequired: false }
-            ] }
+            { Type: "Video", Codec: "h264", Conditions: h264 },
+            { Type: "Video", Codec: "hevc", Conditions: size },
+            { Type: "Video", Codec: "vp9", Conditions: size },
+            { Type: "Video", Codec: "av1", Conditions: size }
         ],
         SubtitleProfiles: [
             { Format: "srt", Method: "External" }, { Format: "subrip", Method: "External" },
