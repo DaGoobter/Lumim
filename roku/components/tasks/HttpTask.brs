@@ -1,8 +1,8 @@
 sub init()
-    m.top.functionName = "run"
+    m.top.functionName = "doRequest"
 end sub
 
-sub run()
+sub doRequest()
     req = m.top.request
     resp = { code: 0, json: invalid, text: "", cookie: "", tag: req.tag }
     xfer = CreateObject("roUrlTransfer")

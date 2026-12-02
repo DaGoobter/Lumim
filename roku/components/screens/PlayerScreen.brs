@@ -135,10 +135,10 @@ end sub
 
 sub report(path as String)
     if m.item = invalid then return
-    pos = 0&
-    if m.video.position > 0 then pos = Int(m.video.position) * 10000000&
-    if m.isLive then pos = 0&
-    body = { ItemId: m.item.Id, PositionTicks: pos, IsPaused: m.video.state = "paused", PlayMethod: m.method, CanSeek: not m.isLive }
+    ticks = 0&
+    if m.video.position > 0 then ticks = Int(m.video.position) * 10000000&
+    if m.isLive then ticks = 0&
+    body = { ItemId: m.item.Id, PositionTicks: ticks, IsPaused: m.video.state = "paused", PlayMethod: m.method, CanSeek: not m.isLive }
     if m.src <> invalid then body.MediaSourceId = m.src.Id
     if m.playSessionId <> invalid then body.PlaySessionId = m.playSessionId
     if m.liveStreamId <> invalid then body.LiveStreamId = m.liveStreamId
