@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Settings: who's signed in, streaming quality, and signing out. -->
+<component name="SettingsScreen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" />
+    <field id="action" type="assocarray" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
+  <script type="text/brightscript" uri="SettingsScreen.brs" />
+  <children>
+    <Label text="Settings" translation="[50,40]" color="0xF6F4FFFF" font="font:LargeBoldSystemFont" />
+    <ButtonGroup id="buttons" translation="[50,150]" minWidth="900" buttonHeight="80" />
+    <Label id="version" translation="[50,900]" color="0x8D88A3FF" font="font:SmallSystemFont" />
+  </children>
+</component>

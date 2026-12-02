@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A movie, show or episode: picture, what it's about, Play / Resume, and for shows every season's episodes. -->
+<component name="DetailScreen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" onChange="onParams" />
+    <field id="action" type="assocarray" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
+  <script type="text/brightscript" uri="DetailScreen.brs" />
+  <children>
+    <Poster id="backdrop" width="1620" height="1080" loadDisplayMode="scaleToZoom" opacity="0.38" />
+    <Rectangle width="1620" height="1080" color="0x07060F80" />
+    <Label id="title" translation="[70,110]" width="1300" color="0xF6F4FFFF" font="font:LargeBoldSystemFont" wrap="true" maxLines="2" />
+    <Label id="meta" translation="[70,230]" width="1300" color="0xB9B4D6FF" font="font:SmallSystemFont" />
+    <Label id="overview" translation="[70,290]" width="1100" color="0xE6E3F5FF" font="font:SmallSystemFont" wrap="true" maxLines="5" />
+    <ButtonGroup id="buttons" translation="[70,500]" layoutDirection="horiz" minWidth="300" buttonHeight="76" />
+    <RowList id="episodes" translation="[70,640]" itemComponentName="CardItem" numRows="1" itemSize="[1500,400]" rowItemSize="[[400,299]]"
+             rowItemSpacing="[[28,0]]" showRowLabel="[true]" rowLabelColor="0xF6F4FFFF" rowLabelFont="font:MediumBoldSystemFont"
+             focusBitmapUri="pkg:/images/focus.9.png" rowFocusAnimationStyle="floatingFocus" visible="false" />
+  </children>
+</component>

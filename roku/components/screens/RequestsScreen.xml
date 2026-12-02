@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Requests (Seerr / Jellyseerr): connected through your Jellyfin account, like your other Huefin devices. -->
+<component name="RequestsScreen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" />
+    <field id="action" type="assocarray" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
+  <script type="text/brightscript" uri="RequestsScreen.brs" />
+  <children>
+    <Label text="Requests" translation="[50,40]" color="0xF6F4FFFF" font="font:LargeBoldSystemFont" />
+    <Label id="status" translation="[50,104]" width="1500" wrap="true" color="0xB9B4D6FF" font="font:SmallSystemFont" text="Connecting…" />
+    <ButtonGroup id="buttons" translation="[50,190]" layoutDirection="horiz" minWidth="300" buttonHeight="72" />
+    <RowList id="rows" translation="[50,300]" itemComponentName="CardItem" numRows="2" itemSize="[1560,470]" rowItemSize="[[220,404]]"
+             rowItemSpacing="[[24,0]]" itemSpacing="[0,20]" showRowLabel="[true]" rowLabelColor="0xF6F4FFFF" rowLabelFont="font:MediumBoldSystemFont"
+             focusBitmapUri="pkg:/images/focus.9.png" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" visible="false" />
+  </children>
+</component>

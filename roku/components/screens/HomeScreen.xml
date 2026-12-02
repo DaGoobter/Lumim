@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Home: Continue Watching, Next Up, and what's new in each library. -->
+<component name="HomeScreen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" onChange="onParams" />
+    <field id="action" type="assocarray" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
+  <script type="text/brightscript" uri="HomeScreen.brs" />
+  <children>
+    <Label id="status" translation="[50,40]" width="1500" color="0xB9B4D6FF" font="font:MediumSystemFont" text="Loading…" />
+    <RowList id="rows" translation="[50,40]" itemComponentName="CardItem" numRows="3" itemSize="[1560,420]"
+             rowItemSpacing="[[28,0]]" itemSpacing="[0,24]" showRowLabel="[true]" rowLabelColor="0xF6F4FFFF" rowLabelFont="font:MediumBoldSystemFont"
+             rowLabelOffset="[[0,10]]" focusBitmapUri="pkg:/images/focus.9.png" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" />
+  </children>
+</component>

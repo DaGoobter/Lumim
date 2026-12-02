@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The whole app: a menu down the left (Home, Library, Live TV, Search, Requests, Settings) and the screens. -->
+<component name="MainScene" extends="Scene">
+  <interface>
+    <field id="launchItem" type="string" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
+  <script type="text/brightscript" uri="MainScene.brs" />
+  <children>
+    <Rectangle id="bg" width="1920" height="1080" color="0x07060FFF" />
+    <Group id="content" />
+    <Group id="rail">
+      <Rectangle width="300" height="1080" color="0x0E0C1EFF" />
+      <Poster uri="pkg:/images/mark.png" width="96" height="96" translation="[102,56]" />
+      <LabelList id="menu" translation="[34,230]" itemSize="[232,76]" itemSpacing="[0,6]"
+                 color="0xB9B4D6FF" focusedColor="0x07060FFF" focusBitmapUri="pkg:/images/fill.9.png"
+                 focusFootprintBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="floatingFocus"
+                 font="font:MediumBoldSystemFont" focusedFont="font:MediumBoldSystemFont" />
+    </Group>
+    <Group id="toastBox" visible="false" translation="[460,960]">
+      <Rectangle id="toastBg" width="1000" height="72" color="0x141230F0" />
+      <Label id="toastText" width="1000" height="72" horizAlign="center" vertAlign="center" color="0xF6F4FFFF" font="font:SmallBoldSystemFont" />
+    </Group>
+    <Timer id="toastTimer" duration="3" />
+  </children>
+</component>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Signing in: the server's address, then a code to approve on your phone (Quick Connect) or username and password. -->
+<component name="LoginScreen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" />
+    <field id="action" type="assocarray" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
+  <script type="text/brightscript" uri="LoginScreen.brs" />
+  <children>
+    <Poster uri="pkg:/images/mark.png" width="140" height="140" translation="[890,90]" />
+    <Label id="heading" text="Welcome to Huefin" width="1920" horizAlign="center" translation="[0,260]" color="0xF6F4FFFF" font="font:LargeBoldSystemFont" />
+    <Label id="message" width="1200" wrap="true" horizAlign="center" translation="[360,340]" color="0xB9B4D6FF" font="font:MediumSystemFont"
+           text="Sign in to your Jellyfin server." />
+    <Label id="code" width="1920" horizAlign="center" translation="[0,440]" color="0x3DA9FFFF" font="font:LargeBoldSystemFont" visible="false" />
+    <ButtonGroup id="buttons" translation="[660,560]" minWidth="600" />
+    <Timer id="poll" duration="3" repeat="true" />
+  </children>
+</component>

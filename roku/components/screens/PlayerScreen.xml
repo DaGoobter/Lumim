@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Playing a movie, episode or live channel with Roku's own player. Live TV: up / down change channel. -->
+<component name="PlayerScreen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" onChange="onParams" />
+    <field id="action" type="assocarray" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
+  <script type="text/brightscript" uri="PlayerScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x000000FF" />
+    <Video id="video" width="1920" height="1080" enableUI="true" />
+    <Group id="banner" visible="false" translation="[80,60]">
+      <Rectangle id="bannerBg" width="900" height="90" color="0x000000A0" />
+      <Label id="bannerText" translation="[30,0]" width="860" height="90" vertAlign="center" color="0xFFFFFFFF" font="font:MediumBoldSystemFont" />
+    </Group>
+    <Label id="status" width="1920" height="1080" horizAlign="center" vertAlign="center" color="0xB9B4D6FF" font="font:MediumSystemFont" text="Starting…" />
+    <Timer id="progress" duration="10" repeat="true" />
+    <Timer id="tune" duration="0.8" />
+    <Timer id="bannerTimer" duration="3" />
+  </children>
+</component>

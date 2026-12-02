@@ -1,0 +1,47 @@
+name: Build Roku app
+
+on:
+  push:
+    branches: [main]
+    paths: ['roku/**', '.github/workflows/roku.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Version (0.4.<run number>)
+        run: |
+          echo "BUILD=${{ github.run_number }}" >> $GITHUB_ENV
+          sed -i "s/^build_version=.*/build_version=${{ github.run_number }}/" roku/manifest
+          sed -i "s/appVersion: \"0.4.1\"/appVersion: \"0.4.${{ github.run_number }}\"/" roku/source/main.brs
+
+      - name: Check the code (BrighterScript, Roku's language checker) and package it
+        run: |
+          npm install -g brighterscript@0.69
+          bsc --rootDir roku --stagingDir build/staging --createPackage --outFile build/Huefin-roku.zip \
+              --files "manifest" "source/**/*" "components/**/*" "images/**/*"
+          ls -la build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: huefin-roku
+          path: build/Huefin-roku.zip
+          retention-days: 30
+
+      - name: Publish to the "roku-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view roku-latest >/dev/null 2>&1 || gh release create roku-latest --title "Huefin for Roku (latest beta)" --notes "Newest Roku build. Upload Huefin-roku.zip to your Roku beta app in the Roku Developer Dashboard (see roku/README.md)." --prerelease
+          gh release upload roku-latest build/Huefin-roku.zip --clobber

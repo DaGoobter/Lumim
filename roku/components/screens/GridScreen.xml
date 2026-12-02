@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A grid of posters (a library, folder or collection), loading more as you scroll. -->
+<component name="GridScreen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" onChange="onParams" />
+    <field id="action" type="assocarray" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
+  <script type="text/brightscript" uri="GridScreen.brs" />
+  <children>
+    <Label id="title" translation="[50,40]" width="1500" color="0xF6F4FFFF" font="font:LargeBoldSystemFont" />
+    <Label id="count" translation="[50,100]" color="0xB9B4D6FF" font="font:SmallSystemFont" />
+    <MarkupGrid id="grid" translation="[50,160]" itemComponentName="CardItem" numColumns="6" numRows="2" itemSize="[230,419]"
+                itemSpacing="[26,30]" focusBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="fixedFocusWrap" />
+    <Label id="empty" translation="[50,300]" color="0xB9B4D6FF" font="font:MediumSystemFont" visible="false" text="Nothing here." />
+  </children>
+</component>
