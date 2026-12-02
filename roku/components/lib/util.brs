@@ -48,7 +48,7 @@ end function
 
 function authHeader() as String
     g = m.global
-    h = "MediaBrowser Client=""Huefin"", Device=""" + deviceName().Replace("""", "") + """, DeviceId=""" + deviceId() + """, Version=""" + g.appVersion + """"
+    h = "MediaBrowser Client=""Huefin"", Device=""" + deviceName().EncodeUriComponent() + """, DeviceId=""" + deviceId() + """, Version=""" + g.appVersion + """"
     if g.token <> "" then h = h + ", Token=""" + g.token + """"
     return h
 end function
@@ -60,7 +60,11 @@ end function
 ' Starts a request; handler is the name of a sub that receives the event (e.getData() is the response).
 function startRequest(url as String, method as String, headers as Object, body as String, tag as String, handler as String) as Object
     t = CreateObject("roSGNode", "HttpTask")
-    req = { url: url, method: method, headers: headers, tag: tag }
+    req = { url: url, method: method, tag: tag, auth: "", cookie: "" }
+    if headers <> invalid
+        if headers.DoesExist("Authorization") then req.auth = headers.Lookup("Authorization")
+        if headers.DoesExist("Cookie") then req.cookie = headers.Lookup("Cookie")
+    end if
     if body <> "" then req.body = body
     t.request = req
     t.observeField("response", handler)
@@ -72,7 +76,7 @@ function startRequest(url as String, method as String, headers as Object, body a
 end function
 
 function jfHeaders() as Object
-    return { "Authorization": authHeader(), "X-Emby-Authorization": authHeader(), "Accept": "application/json" }
+    return { "Authorization": authHeader() }
 end function
 
 function jfGet(path as String, q as Object, tag as String, handler as String) as Object

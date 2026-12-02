@@ -98,8 +98,10 @@ sub onQcStart(e as Object)
         m.code.visible = true
         m.message.text = "On your phone, open Huefin (or Jellyfin) → Settings → Quick Connect, and enter this code:"
         m.poll.control = "start"
-    else
+    else if r.code = 401 or r.code = 403
         m.message.text = "Quick Connect is off on this server (Dashboard → General → Quick Connect). Use your username and password instead."
+    else
+        m.message.text = "Couldn't get a code (" + r.code.ToStr() + "). Use your username and password instead."
     end if
 end sub
 

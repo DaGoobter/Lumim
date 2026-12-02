@@ -13,11 +13,10 @@ sub doRequest()
     xfer.InitClientCertificates()
     xfer.EnableEncodings(true)
     xfer.RetainBodyOnError(true)
-    if req.headers <> invalid
-        for each k in req.headers
-            xfer.AddHeader(k, req.headers[k])
-        end for
-    end if
+    ' Headers arrive as plain text fields (an object nested inside the request didn't reliably reach this task).
+    xfer.AddHeader("Accept", "application/json")
+    if req.auth <> invalid and req.auth <> "" then xfer.AddHeader("Authorization", req.auth)
+    if req.cookie <> invalid and req.cookie <> "" then xfer.AddHeader("Cookie", req.cookie)
     method = "GET"
     if req.method <> invalid and req.method <> "" then method = req.method
     xfer.SetRequest(method)
