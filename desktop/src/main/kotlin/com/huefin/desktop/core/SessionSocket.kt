@@ -38,7 +38,8 @@ object SessionSocket {
         runCatching { c.send("Sessions/Capabilities/Full", body = buildJsonObject {
             put("PlayableMediaTypes", buildJsonArray { add(JsonPrimitive("Video")); add(JsonPrimitive("Audio")) })
             put("SupportsMediaControl", true)
-            put("SupportedCommands", buildJsonArray { listOf("DisplayMessage", "Play", "Pause", "Seek", "Stop", "PlayPause", "SetVolume").forEach { add(JsonPrimitive(it)) } })
+            // Only Jellyfin's own command names: an unknown one ("Pause", "Seek") made it refuse the lot.
+            put("SupportedCommands", buildJsonArray { listOf("DisplayMessage", "Play", "PlayState", "PlayNext", "SetVolume").forEach { add(JsonPrimitive(it)) } })
         }) }
         val wsUrl = c.url("socket", mapOf("ApiKey" to c.accessToken, "deviceId" to JellyfinClient.deviceId)).replaceFirst("http", "ws")
         socket = JellyfinClient.http.newWebSocket(Request.Builder().url(wsUrl).build(), object : WebSocketListener() {

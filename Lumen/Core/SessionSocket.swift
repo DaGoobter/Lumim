@@ -34,16 +34,27 @@ final class SessionSocket {
 
     var isConnected: Bool { socket != nil }
 
+    @ObservationIgnored private var connecting = false
+
     func connect(_ client: JellyfinClient) async {
         if socket != nil, self.client === client { return }
+        guard !connecting else { return }   // two callers at once used to open two lines and close one at once
+        connecting = true
+        defer { connecting = false }
         disconnect()
         self.client = client
-        // Tell the server this device can be controlled and can show messages.
-        _ = try? await client.send("Sessions/Capabilities/Full", body: [
+        // Tell the server this device can be controlled and can show messages. Only Jellyfin's own command names:
+        // one it doesn't know ("Pause", "Seek") made it turn the whole thing down, and the remote never saw this
+        // device as controllable. (Play, pause, seek and stop always come through as Playstate messages anyway.)
+        let caps: [String: Any] = [
             "PlayableMediaTypes": ["Video", "Audio"],
             "SupportsMediaControl": true,
-            "SupportedCommands": ["DisplayMessage", "Play", "Pause", "Seek", "Stop", "PlayPause", "SetVolume", "SendString"],
-        ])
+            "SupportedCommands": ["DisplayMessage", "Play", "PlayState", "PlayNext", "SetVolume", "SendString"],
+        ]
+        if (try? await client.send("Sessions/Capabilities/Full", body: caps)) == nil {
+            var minimal = caps; minimal["SupportedCommands"] = ["DisplayMessage"]
+            _ = try? await client.send("Sessions/Capabilities/Full", body: minimal)
+        }
         guard var comps = URLComponents(url: client.baseURL.appendingPathComponent("socket"), resolvingAgainstBaseURL: false)
         else { return }
         comps.scheme = comps.scheme == "https" ? "wss" : "ws"
