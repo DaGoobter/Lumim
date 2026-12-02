@@ -55,9 +55,9 @@ sub show(it as Object)
     m.overview.text = ov
     bd = ""
     if it.BackdropImageTags <> invalid and it.BackdropImageTags.Count() > 0
-        bd = imageUrl(it.Id, "Backdrop", 1280)
+        bd = imageUrl(it.Id, "Backdrop", 1920)
     else if it.ParentBackdropItemId <> invalid
-        bd = imageUrl(it.ParentBackdropItemId, "Backdrop", 1280)
+        bd = imageUrl(it.ParentBackdropItemId, "Backdrop", 1920)
     end if
     m.backdrop.uri = bd
     if it.Type = "Series"

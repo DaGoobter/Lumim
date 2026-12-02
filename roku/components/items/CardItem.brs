@@ -23,6 +23,9 @@ sub onSize()
     m.frame.height = artH
     m.art.width = w
     m.art.height = artH
+    ' Decode the picture at the size it's shown, so the Roku shrinks it smoothly instead of skipping pixels.
+    m.art.loadWidth = w
+    m.art.loadHeight = artH
     m.fallback.width = w - 20
     m.fallback.height = artH
     m.fallback.translation = [10, 0]
