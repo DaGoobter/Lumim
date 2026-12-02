@@ -30,7 +30,7 @@ jobs:
         run: |
           npm install -g brighterscript@0.69
           bsc --rootDir roku --stagingDir build/staging --createPackage --outFile build/Huefin-roku.zip \
-              --files "manifest" "source/**/*" "components/**/*" "images/**/*"
+              --files "manifest" "source/**/*" "components/**/*" "images/**/*" "fonts/**/*"
           ls -la build
 
       - uses: actions/upload-artifact@v4

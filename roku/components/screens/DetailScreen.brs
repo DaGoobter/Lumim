@@ -130,7 +130,7 @@ sub onEpisodes(e as Object)
     end for
     sizes = []
     for i = 1 to root.getChildCount()
-        sizes.Push([400, 299])
+        sizes.Push([340, 253])
     end for
     m.episodes.rowItemSize = sizes
     m.episodes.content = root

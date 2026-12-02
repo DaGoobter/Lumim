@@ -9,11 +9,11 @@
   <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
   <script type="text/brightscript" uri="SearchScreen.brs" />
   <children>
-    <Label text="Search" translation="[50,40]" color="0xF6F4FFFF" font="font:LargeBoldSystemFont" />
-    <MiniKeyboard id="kb" translation="[50,130]" />
-    <Label id="hint" translation="[640,140]" width="900" wrap="true" color="0xB9B4D6FF" font="font:MediumSystemFont" text="Type to find movies, shows, episodes and channels." />
-    <MarkupGrid id="grid" translation="[640,130]" itemComponentName="CardItem" numColumns="4" numRows="2" itemSize="[220,404]"
-                itemSpacing="[22,26]" focusBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="fixedFocusWrap" />
+    <Label text="Search" translation="[60,60]" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="44" /></Label>
+    <MiniKeyboard id="kb" translation="[60,150]" />
+    <Label id="hint" translation="[660,160]" width="800" wrap="true" color="0xB9B4D6FF" text="Type to find movies, shows, episodes and channels."><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="28" /></Label>
+    <MarkupGrid id="grid" translation="[660,150]" itemComponentName="CardItem" numColumns="4" numRows="2" itemSize="[190,345]"
+                itemSpacing="[20,28]" focusBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="fixedFocusWrap" />
     <Timer id="wait" duration="0.6" />
   </children>
 </component>

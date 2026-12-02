@@ -9,12 +9,12 @@
   <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
   <script type="text/brightscript" uri="LiveTvScreen.brs" />
   <children>
-    <Label text="Live TV" translation="[50,40]" color="0xF6F4FFFF" font="font:LargeBoldSystemFont" />
-    <Label id="hint" translation="[50,104]" width="1500" color="0xB9B4D6FF" font="font:SmallSystemFont"
-           text="OK plays a channel. While watching, up and down change channel." />
-    <MarkupGrid id="grid" translation="[50,170]" itemComponentName="CardItem" numColumns="5" numRows="3" itemSize="[290,262]"
-                itemSpacing="[22,24]" focusBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="fixedFocusWrap" />
-    <Label id="status" translation="[50,300]" width="1500" wrap="true" color="0xB9B4D6FF" font="font:MediumSystemFont" text="Loading channels…" />
+    <Label text="Live TV" translation="[60,60]" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="44" /></Label>
+    <Label id="hint" translation="[60,118]" width="1400" color="0xB9B4D6FF"
+           text="OK plays a channel. While watching, up and down change channel."><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="22" /></Label>
+    <MarkupGrid id="grid" translation="[60,176]" itemComponentName="CardItem" numColumns="5" numRows="3" itemSize="[262,232]"
+                itemSpacing="[22,26]" focusBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="fixedFocusWrap" />
+    <Label id="status" translation="[60,300]" width="1400" wrap="true" color="0xB9B4D6FF" text="Loading channels…"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="28" /></Label>
     <Timer id="refresh" duration="300" repeat="true" />
   </children>
 </component>

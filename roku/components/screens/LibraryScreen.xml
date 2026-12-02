@@ -9,8 +9,8 @@
   <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
   <script type="text/brightscript" uri="LibraryScreen.brs" />
   <children>
-    <Label text="Library" translation="[50,40]" color="0xF6F4FFFF" font="font:LargeBoldSystemFont" />
-    <MarkupGrid id="grid" translation="[50,130]" itemComponentName="CardItem" numColumns="3" numRows="3" itemSize="[480,344]"
-                itemSpacing="[30,30]" focusBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="fixedFocusWrap" />
+    <Label text="Library" translation="[60,60]" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="44" /></Label>
+    <MarkupGrid id="grid" translation="[60,150]" itemComponentName="CardItem" numColumns="3" numRows="2" itemSize="[450,315]"
+                itemSpacing="[30,34]" focusBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="fixedFocusWrap" />
   </children>
 </component>

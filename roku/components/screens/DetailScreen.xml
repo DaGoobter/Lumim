@@ -11,12 +11,12 @@
   <children>
     <Poster id="backdrop" width="1620" height="1080" loadDisplayMode="scaleToZoom" opacity="0.38" />
     <Rectangle width="1620" height="1080" color="0x07060F80" />
-    <Label id="title" translation="[70,110]" width="1300" color="0xF6F4FFFF" font="font:LargeBoldSystemFont" wrap="true" maxLines="2" />
-    <Label id="meta" translation="[70,230]" width="1300" color="0xB9B4D6FF" font="font:SmallSystemFont" />
-    <Label id="overview" translation="[70,290]" width="1100" color="0xE6E3F5FF" font="font:SmallSystemFont" wrap="true" maxLines="5" />
-    <ButtonGroup id="buttons" translation="[70,500]" layoutDirection="horiz" minWidth="300" buttonHeight="76" />
-    <RowList id="episodes" translation="[70,640]" itemComponentName="CardItem" numRows="1" itemSize="[1500,400]" rowItemSize="[[400,299]]"
-             rowItemSpacing="[[28,0]]" showRowLabel="[true]" rowLabelColor="0xF6F4FFFF" rowLabelFont="font:MediumBoldSystemFont"
-             focusBitmapUri="pkg:/images/focus.9.png" rowFocusAnimationStyle="floatingFocus" visible="false" />
+    <Label id="title" translation="[70,110]" width="1300" color="0xF6F4FFFF" wrap="true" maxLines="2"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="44" /></Label>
+    <Label id="meta" translation="[70,230]" width="1300" color="0xB9B4D6FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="22" /></Label>
+    <Label id="overview" translation="[70,290]" width="1100" color="0xE6E3F5FF" wrap="true" maxLines="5"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="22" /></Label>
+    <ButtonGroup id="buttons" translation="[70,510]" layoutDirection="horiz" minWidth="280" buttonHeight="68" textColor="0xF6F4FFFF" focusedTextColor="0x07060FFF" focusBitmapUri="pkg:/images/fill.9.png" focusFootprintBitmapUri="pkg:/images/focus.9.png" iconUri="" focusedIconUri=""><Font role="textFont" uri="pkg:/fonts/Sora-SemiBold.ttf" size="24" /><Font role="focusedTextFont" uri="pkg:/fonts/Sora-Bold.ttf" size="24" /></ButtonGroup>
+    <RowList id="episodes" translation="[70,640]" itemComponentName="CardItem" numRows="1" itemSize="[1440,340]" rowItemSize="[[340,253]]"
+             rowItemSpacing="[[28,0]]" showRowLabel="[true]" rowLabelColor="0xF6F4FFFF"
+             focusBitmapUri="pkg:/images/focus.9.png" rowFocusAnimationStyle="floatingFocus" visible="false"><Font role="rowLabelFont" uri="pkg:/fonts/Sora-Bold.ttf" size="30" /></RowList>
   </children>
 </component>

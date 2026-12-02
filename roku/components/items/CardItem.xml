@@ -9,12 +9,12 @@
   </interface>
   <script type="text/brightscript" uri="CardItem.brs" />
   <children>
-    <Rectangle id="frame" color="#1A1733" />
-    <Label id="fallback" color="#B9B4D6" horizAlign="center" vertAlign="center" wrap="true" font="font:SmallBoldSystemFont" />
+    <Rectangle id="frame" color="0x1A1733FF" />
+    <Label id="fallback" color="0xB9B4D6FF" horizAlign="center" vertAlign="center" wrap="true"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="22" /></Label>
     <Poster id="art" loadDisplayMode="scaleToZoom" />
-    <Rectangle id="barBg" color="#FFFFFF40" visible="false" />
-    <Rectangle id="bar" color="#3DA9FF" visible="false" />
-    <Label id="title" color="#F6F4FF" font="font:SmallBoldSystemFont" />
-    <Label id="sub" color="#B9B4D6" font="font:SmallestSystemFont" />
+    <Rectangle id="barBg" color="0xFFFFFF40" visible="false" />
+    <Rectangle id="bar" color="0x3DA9FFFF" visible="false" />
+    <Label id="title" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="22" /></Label>
+    <Label id="sub" color="0xB9B4D6FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="18" /></Label>
   </children>
 </component>

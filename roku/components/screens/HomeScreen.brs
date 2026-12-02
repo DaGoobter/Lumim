@@ -96,11 +96,11 @@ sub addRow(root as Object, sizes as Object, heights as Object, title as String, 
         row.appendChild(makeItemNode(it, wide))
     end for
     if wide
-        sizes.Push([400, 299])
-        heights.Push(370)
+        sizes.Push([340, 253])
+        heights.Push(326)
     else
-        sizes.Push([230, 419])
-        heights.Push(490)
+        sizes.Push([200, 362])
+        heights.Push(436)
     end if
 end sub
 

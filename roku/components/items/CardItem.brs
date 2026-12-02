@@ -6,13 +6,19 @@ sub init()
     m.bar = m.top.findNode("bar")
     m.barBg = m.top.findNode("barBg")
     m.fallback = m.top.findNode("fallback")
+    m.art.observeField("loadStatus", "onArt")
+end sub
+
+' The name stands in for the picture only until (or unless) the picture loads.
+sub onArt()
+    m.fallback.visible = m.art.loadStatus <> "ready"
 end sub
 
 sub onSize()
     w = m.top.width
     h = m.top.height
     if w <= 0 or h <= 0 then return
-    artH = h - 74
+    artH = h - 62
     m.frame.width = w
     m.frame.height = artH
     m.art.width = w
@@ -26,9 +32,9 @@ sub onSize()
     m.bar.height = 6
     m.bar.translation = [12, artH - 16]
     m.title.width = w
-    m.title.translation = [0, artH + 10]
+    m.title.translation = [0, artH + 8]
     m.sub.width = w
-    m.sub.translation = [0, artH + 42]
+    m.sub.translation = [0, artH + 36]
     onContent()
 end sub
 
@@ -36,6 +42,7 @@ sub onContent()
     c = m.top.itemContent
     if c = invalid then return
     if c.hasField("fit") and c.fit = true then m.art.loadDisplayMode = "scaleToFit" else m.art.loadDisplayMode = "scaleToZoom"
+    m.fallback.visible = true
     m.art.uri = c.HDPosterUrl
     m.title.text = c.title
     m.sub.text = c.ShortDescriptionLine1

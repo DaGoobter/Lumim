@@ -13,9 +13,9 @@
     <Video id="video" width="1920" height="1080" enableUI="true" />
     <Group id="banner" visible="false" translation="[80,60]">
       <Rectangle id="bannerBg" width="900" height="90" color="0x000000A0" />
-      <Label id="bannerText" translation="[30,0]" width="860" height="90" vertAlign="center" color="0xFFFFFFFF" font="font:MediumBoldSystemFont" />
+      <Label id="bannerText" translation="[30,0]" width="860" height="90" vertAlign="center" color="0xFFFFFFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="30" /></Label>
     </Group>
-    <Label id="status" width="1920" height="1080" horizAlign="center" vertAlign="center" color="0xB9B4D6FF" font="font:MediumSystemFont" text="Starting…" />
+    <Label id="status" width="1920" height="1080" horizAlign="center" vertAlign="center" color="0xB9B4D6FF" text="Starting…"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="28" /></Label>
     <Timer id="progress" duration="10" repeat="true" />
     <Timer id="tune" duration="0.8" />
     <Timer id="bannerTimer" duration="3" />
