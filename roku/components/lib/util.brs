@@ -75,6 +75,20 @@ function startRequest(url as String, method as String, headers as Object, body a
     return t
 end function
 
+' A problem report into the server's log folder (upload_Huefin_….log), like the other Huefin apps' reports.
+sub sendReport(title as String, why as String, lines as Object)
+    info = CreateObject("roDeviceInfo")
+    text = "Huefin problem report · Roku (" + info.GetModelDisplayName() + ", " + info.GetModel() + ", Roku OS " + info.GetOSVersion().major + "." + info.GetOSVersion().minor + ") · build " + m.global.appVersion + chr(10)
+    text = text + "Title: " + title + chr(10) + "What went wrong: " + why + chr(10) + chr(10) + lines.Join(chr(10)) + chr(10)
+    re = CreateObject("roRegex", "(api_key|apikey|token)=[^&\s]*", "i")
+    text = re.ReplaceAll(text, "\1=…")
+    t = CreateObject("roSGNode", "HttpTask")
+    t.request = { url: jfUrl("ClientLog/Document"), method: "POST", tag: "report", auth: authHeader(), cookie: "", body: text, contentType: "text/plain" }
+    t.control = "RUN"
+    if m.liveTasks = invalid then m.liveTasks = []
+    m.liveTasks.Push(t)
+end sub
+
 function jfHeaders() as Object
     return { "Authorization": authHeader() }
 end function

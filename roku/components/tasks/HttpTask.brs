@@ -26,7 +26,9 @@ sub doRequest()
     else
         body = ""
         if req.body <> invalid then body = req.body
-        xfer.AddHeader("Content-Type", "application/json")
+        ct = "application/json"
+        if req.contentType <> invalid and req.contentType <> "" then ct = req.contentType
+        xfer.AddHeader("Content-Type", ct)
         started = xfer.AsyncPostFromString(body)
     end if
     if not started

@@ -10,7 +10,7 @@
   <script type="text/brightscript" uri="HomeScreen.brs" />
   <children>
     <Label id="status" translation="[60,60]" width="1500" color="0xB9B4D6FF" text="Loading…"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="28" /></Label>
-    <RowList id="rows" translation="[60,56]" itemComponentName="CardItem" numRows="3" itemSize="[1460,400]"
+    <RowList id="rows" translation="[60,96]" itemComponentName="CardItem" numRows="3" itemSize="[1420,400]"
              rowItemSpacing="[[28,0]]" itemSpacing="[0,24]" showRowLabel="[true]" rowLabelColor="0xF6F4FFFF"
              rowLabelOffset="[[0,10]]" focusBitmapUri="pkg:/images/focus.9.png" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus"><Font role="rowLabelFont" uri="pkg:/fonts/Sora-Bold.ttf" size="30" /></RowList>
   </children>

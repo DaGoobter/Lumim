@@ -15,6 +15,11 @@ sub init()
     m.started = false
     m.closing = false
     m.forceConvert = false
+    m.diary = []
+end sub
+
+sub note(s as String)
+    m.diary.Push(s)
 end sub
 
 sub onTakeFocus()
@@ -103,6 +108,9 @@ sub onInfo(e as Object)
         end for
     end if
     if tracks.Count() > 0 then c.SubtitleTracks = tracks
+    note(m.method + " · " + c.streamFormat + " · " + c.url)
+    if src.TranscodeReasons <> invalid then note("server converts because: " + FormatJson(src.TranscodeReasons))
+    note("container " + LCase(src.Container + "") + " · bitrate " + bitrate().ToStr())
     m.video.content = c
     m.video.control = "play"
     m.video.setFocus(true)
@@ -126,6 +134,9 @@ sub onState()
         stopAndLeave()
     else if st = "error"
         msg = m.video.errorMsg
+        note("Roku player error " + m.video.errorCode.ToStr() + ": " + msg)
+        if m.video.errorStr <> invalid then note("detail: " + m.video.errorStr)
+        if m.video.errorInfo <> invalid then note("info: " + FormatJson(m.video.errorInfo))
         if m.method = "DirectPlay" and not m.forceConvert
             ' The Roku couldn't play the original file: ask the server to convert it instead.
             toast("The Roku couldn't play the original file; the server is converting it.")
@@ -133,8 +144,9 @@ sub onState()
             if m.video.position > 1 then m.startTicks = Int(m.video.position) * 10000000&
             load()
         else
-            info = ""
-            if m.video.errorInfo <> invalid and m.video.errorInfo.clip_id <> invalid then info = ""
+            name = m.item.Name
+            if name = invalid then name = ""
+            sendReport(name, "Roku couldn't play it", m.diary)
             fail("This title stopped playing (" + msg + ", code " + m.video.errorCode.ToStr() + ").")
         end if
     end if

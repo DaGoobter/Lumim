@@ -10,9 +10,9 @@
     <Rectangle id="bg" width="1920" height="1080" color="0x07060FFF" />
     <Group id="content" />
     <Group id="rail">
-      <Rectangle width="300" height="1080" color="0x0E0C1EFF" />
-      <Poster uri="pkg:/images/mark.png" width="80" height="80" translation="[110,70]" />
-      <LabelList id="menu" translation="[36,220]" itemSize="[228,64]" itemSpacing="[0,8]"
+      <Rectangle width="340" height="1080" color="0x0E0C1EFF" />
+      <Poster uri="pkg:/images/mark.png" width="80" height="80" translation="[150,80]" />
+      <LabelList id="menu" translation="[96,230]" itemSize="[210,64]" itemSpacing="[0,8]"
                  color="0xB9B4D6FF" focusedColor="0x07060FFF" focusBitmapUri="pkg:/images/fill.9.png"
                  focusFootprintBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="floatingFocus"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="26" /><Font role="focusedFont" uri="pkg:/fonts/Sora-Bold.ttf" size="26" /></LabelList>
     </Group>

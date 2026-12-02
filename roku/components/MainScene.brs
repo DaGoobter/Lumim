@@ -87,7 +87,7 @@ end sub
 sub push(s as Object, full as Boolean)
     if m.stack.Count() > 0 then m.stack[m.stack.Count() - 1].visible = false
     s.addFields({ fullScreen: full })
-    if full then s.translation = [0, 0] else s.translation = [300, 0]
+    if full then s.translation = [0, 0] else s.translation = [340, 0]
     m.rail.visible = not full
     m.content.appendChild(s)
     m.stack.Push(s)
