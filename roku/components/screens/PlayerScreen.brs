@@ -84,6 +84,11 @@ sub onInfo(e as Object)
         return
     end if
     if m.isLive then c.live = true
+    ' Over https (your server's web address) Roku's player only plays when told which certificates to trust; and it
+    ' sends Huefin's sign-in with every request, the same as the official Jellyfin app does.
+    c.setCertificatesFile("common:/certs/ca-bundle.crt")
+    c.InitClientCertificates()
+    c.AddHeader("Authorization", authHeader())
     ' Text subtitles from the server, picked in Roku's own captions menu (★ → Accessibility).
     tracks = []
     if src.MediaStreams <> invalid
@@ -128,7 +133,9 @@ sub onState()
             if m.video.position > 1 then m.startTicks = Int(m.video.position) * 10000000&
             load()
         else
-            fail("This title stopped playing (" + msg + ").")
+            info = ""
+            if m.video.errorInfo <> invalid and m.video.errorInfo.clip_id <> invalid then info = ""
+            fail("This title stopped playing (" + msg + ", code " + m.video.errorCode.ToStr() + ").")
         end if
     end if
 end sub
