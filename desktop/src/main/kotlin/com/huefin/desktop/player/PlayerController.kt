@@ -322,7 +322,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
 
     private fun upNext() {
         val next = nextEpisode ?: return
-        if (upNextDismissed || lengthMs <= 0 || !playing) return
+        if (upNextDismissed || sleepAtEnd || lengthMs <= 0 || !playing) return
         val outroAt = segments.firstOrNull { it.type == "Outro" }?.start?.takeIf { it > 0 }?.times(1000)?.toLong()
         // No credits marker from the server: show Up Next for the last 15 seconds and move on only at the real end.
         val creditsAt = outroAt ?: (lengthMs - 15_000)
@@ -353,8 +353,30 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
         if (switching) return
         report("Sessions/Playing/Stopped", true)
         if (isLive) { scope.launch { reload() }; return }
+        if (sleepAtEnd) { sleepAtEnd = false; close(); return }   // sleep timer: stop at the end of this one
         if (nextEpisode != null && !upNextDismissed) autoNext() else if (nextEpisode != null) playNext() else close()
     }
+
+    // MARK: Sleep timer
+
+    /** When the sleep timer goes off (epoch ms), or null. */
+    var sleepAt by mutableStateOf<Long?>(null); private set
+    /** Stop at the end of this episode or film instead of moving on. */
+    var sleepAtEnd by mutableStateOf(false); private set
+    private var sleepJob: Job? = null
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepJob?.cancel(); sleepAtEnd = false
+        if (minutes == null || minutes <= 0) { sleepAt = null; return }
+        sleepAt = System.currentTimeMillis() + minutes * 60_000L
+        sleepJob = scope.launch {
+            delay(minutes * 60_000L)
+            sleepAt = null
+            // A live channel is closed (stream and server tuner released); anything else pauses where it is.
+            if (isLive) close() else { mp?.set("pause", "yes"); playing = false; report("Sessions/Playing/Progress", true) }
+        }
+    }
+    fun setSleepAtEnd() { sleepJob?.cancel(); sleepAt = null; sleepAtEnd = true; upNextIn = null }
 
     // MARK: Are you still watching?
 
@@ -463,7 +485,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
         if (active === this) active = null
         SyncPlay.unbind(this)
         report("Sessions/Playing/Stopped", true)
-        ticker?.cancel(); stillWatchingJob?.cancel()
+        ticker?.cancel(); stillWatchingJob?.cancel(); sleepJob?.cancel()
         val p = mp; mp = null
         val c = client; val ps = playSessionId; val live = liveStreamId
         if (!hwnd.isCompleted) hwnd.cancel()

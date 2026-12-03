@@ -183,6 +183,7 @@ private fun PlayerControls(p: PlayerController) {
                         Text(p.method, style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText)
                         if (p.pictureInfo.isNotEmpty()) Text(p.pictureInfo, style = MaterialTheme.typography.labelSmall, color = HueNight.secondaryText)
                     }
+                    SleepMenu(p, now) { menuOpen = it }
                     TrackMenu(p) { menuOpen = it }
                     IconButton({ Nav.toggleFullscreen() }) { Icon(Icons.Filled.Fullscreen, "Full screen (F)") }
                 }
@@ -244,6 +245,29 @@ private fun StillWatchingCard(p: PlayerController, secondsLeft: Int, modifier: M
             SoftButton({ p.stopWatching() }) { Text("Stop") }
         }
         Text("Enter to continue · Esc to stop", style = MaterialTheme.typography.labelSmall, color = HueNight.secondaryText)
+    }
+}
+
+/** Sleep timer: pause after a while (a live channel closes), or stop at the end of this episode. */
+@Composable
+private fun SleepMenu(p: PlayerController, now: Long, onOpen: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    fun pick(action: () -> Unit) { action(); open = false; onOpen(false) }
+    val endLabel = "End of this ${if (p.item.type == "Episode") "episode" else "video"}"
+    Box {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            p.sleepAt?.let { at -> Text("Sleep in ${((at - now) / 60_000 + 1).coerceAtLeast(1)} min", style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText) }
+            if (p.sleepAtEnd) Text("Stops at the end", style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText)
+            IconButton({ open = true; onOpen(true) }) {
+                Icon(Icons.Filled.Bedtime, "Sleep timer", tint = if (p.sleepAt != null || p.sleepAtEnd) Hue.sun else Color.White)
+            }
+        }
+        DropdownMenu(open, { open = false; onOpen(false) }) {
+            Text("Sleep timer", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText)
+            DropdownMenuItem({ Text((if (p.sleepAt == null && !p.sleepAtEnd) "✓  " else "     ") + "Off") }, { pick { p.setSleepTimer(null) } })
+            listOf(15, 30, 45, 60, 90).forEach { n -> DropdownMenuItem({ Text("     $n minutes") }, { pick { p.setSleepTimer(n) } }) }
+            if (!p.isLive) DropdownMenuItem({ Text((if (p.sleepAtEnd) "✓  " else "     ") + endLabel) }, { pick { p.setSleepAtEnd() } })
+        }
     }
 }
 

@@ -452,7 +452,12 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         sleepJob?.cancel(); sleepAtEnd = false
         if (minutes == null || minutes <= 0) { sleepAt = null; return }
         sleepAt = System.currentTimeMillis() + minutes * 60_000L
-        sleepJob = scope.launch { delay(minutes * 60_000L); backend.pause(); sleepAt = null }
+        sleepJob = scope.launch {
+            delay(minutes * 60_000L)
+            sleepAt = null
+            // A live channel is closed (stream and server tuner released); anything else pauses where it is.
+            if (isLive) onClose() else { backend.pause(); isPlaying = false }
+        }
     }
     fun setSleepAtEnd() { sleepJob?.cancel(); sleepAt = null; sleepAtEnd = true }
 
