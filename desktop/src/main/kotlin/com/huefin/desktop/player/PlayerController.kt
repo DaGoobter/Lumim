@@ -235,6 +235,8 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
                 ?: c.playbackInfo(target.id, if (target.isLiveChannel) AppState.playbackBitrate.coerceAtMost(40_000_000) else AppState.playbackBitrate, profile(), ticks)
         } catch (e: Exception) { error = e.message ?: "Couldn't start playback."; loading = false; return }
         val src = info.mediaSources.firstOrNull() ?: run { error = "Nothing playable in this item."; loading = false; return }
+        // Closed while the server was answering: don't leave the live stream it just opened running.
+        if (closed || mp == null) { src.liveStreamId?.let { c.closeLiveStream(it) }; return }
         playSessionId = info.playSessionId; mediaSourceId = src.id; liveStreamId = src.liveStreamId
         val url = when {
             target.isLiveChannel -> { method = "Live stream"
@@ -288,7 +290,15 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
     }
     private var tracksApplied = false
 
-    private suspend fun reload() { if (!closed) { delay(1500); load(item, 0) } }
+    /** A live channel dropped: close its stream on the server (and its conversion) before asking for a fresh one. */
+    private suspend fun reload() {
+        if (closed) return
+        val c = client; val ps = playSessionId; val live = liveStreamId
+        playSessionId = null; liveStreamId = null
+        ps?.let { c?.stopEncoding(it) }; live?.let { c?.closeLiveStream(it) }
+        delay(1500)
+        if (!closed) load(item, 0)
+    }
 
     private fun report(path: String, force: Boolean = false) {
         val c = client ?: return

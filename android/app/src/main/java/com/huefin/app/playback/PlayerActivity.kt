@@ -116,19 +116,7 @@ class PlayerActivity : ComponentActivity() {
                     fold.orientation == FoldingFeature.Orientation.HORIZONTAL) fold.bounds.top else null
             }
         }
-        lifecycleScope.launch {
-            val engine = EngineDecider.useEngine(request, AppState.client, AppState.playbackBitrate) && SyncPlay.groupId == null
-            val backend: Backend = if (engine) runCatching { MpvBackend(this@PlayerActivity) }.onFailure {
-                com.huefin.app.core.CrashReport.engineStarting(false)
-                com.huefin.app.core.CrashReport.note("The Huefin Engine couldn't load, so Android's player was used.", it)
-            }.getOrNull() ?: ExoBackend(this@PlayerActivity) else ExoBackend(this@PlayerActivity)
-            com.huefin.app.core.CrashReport.step("Player: ${backend.name} (engine wanted: $engine)")
-            val m = PlayerModel(request, backend)
-            m.onClose = { finish() }
-            model = m
-            m.start()
-            SyncPlay.playerOpened(m)
-        }
+        lifecycleScope.launch { startModel(request) }
         setContent {
             HuefinTheme(dark = true) {
                 val m = model
@@ -138,6 +126,38 @@ class PlayerActivity : ComponentActivity() {
         }
         if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(true)
             .setAspectRatio(Rational(16, 9)).build())
+    }
+
+    private fun startModel(request: PlaybackRequest) {
+        val engine = EngineDecider.useEngine(request, AppState.client, AppState.playbackBitrate) && SyncPlay.groupId == null
+        val backend: Backend = if (engine) runCatching { MpvBackend(this@PlayerActivity) }.onFailure {
+            com.huefin.app.core.CrashReport.engineStarting(false)
+            com.huefin.app.core.CrashReport.note("The Huefin Engine couldn't load, so Android's player was used.", it)
+        }.getOrNull() ?: ExoBackend(this@PlayerActivity) else ExoBackend(this@PlayerActivity)
+        com.huefin.app.core.CrashReport.step("Player: ${backend.name} (engine wanted: $engine)")
+        val m = PlayerModel(request, backend)
+        m.onClose = { finish() }
+        model = m
+        m.start()
+        SyncPlay.playerOpened(m)
+    }
+
+    /**
+     * Something else was picked while the player is still open (another channel while this one is in picture in
+     * picture, for example). The player only exists once, so the old stream is stopped completely (player released,
+     * server told, live stream closed) before the new one starts.
+     */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        val request = Player.pending ?: return
+        Player.pending = null
+        com.huefin.app.core.CrashReport.step("Player reused: ${request.item.type} ${request.item.id.take(8)}")
+        val old = model
+        model = null
+        lifecycleScope.launch {
+            old?.stop()
+            startModel(request)
+        }
     }
 
     // Any touch, key, remote button or mouse use counts as someone watching ("Are you still watching?").

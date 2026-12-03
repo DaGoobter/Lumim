@@ -117,6 +117,8 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         } catch (e: Exception) { error = e.message ?: "Couldn't start playback."; loading = false; return }
         val src = info.mediaSources.firstOrNull { it.id == request.mediaSourceId } ?: info.mediaSources.firstOrNull()
             ?: run { error = "Nothing playable in this item."; loading = false; return }
+        // Closed while the server was answering: don't leave the live stream it just opened running.
+        if (stopped) { src.liveStreamId?.let { c.closeLiveStream(it) }; return }
         mediaSourceId = src.id; playSessionId = info.playSessionId; liveStreamId = src.liveStreamId
         src.videoStream?.let { v -> backend.setVideoHint(v.videoRangeType ?: v.videoRange, v.codec, v.width, v.height) }
         val subs = mutableListOf<SubtitleSource>()
@@ -496,6 +498,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         if (reconnects.size >= 4) { error = "The channel keeps dropping. Try again in a moment."; return }
         reconnects += now
         liveStatus = "Reconnecting…"
+        playSessionId?.let { client?.stopEncoding(it) }
         liveStreamId?.let { client?.closeLiveStream(it) }
         delay(1500)
         load(0)
@@ -503,15 +506,15 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
 
     // MARK: Server reporting
 
-    private suspend fun report(path: String) {
-        val ticks = backend.positionMs * 10_000
+    private suspend fun report(path: String, at: Long? = null, paused: Boolean? = null) {
+        val ticks = at ?: (backend.positionMs * 10_000)
         if (request.localPath != null) {
             if (!path.endsWith("Playing") && ticks > 0) DownloadManager.recordOfflineProgress(item.id, ticks)
             return
         }
         val c = client ?: return
         c.reportPlayback(path, buildJsonObject {
-            put("ItemId", item.id); put("PositionTicks", ticks); put("IsPaused", !backend.isPlaying)
+            put("ItemId", item.id); put("PositionTicks", ticks); put("IsPaused", paused ?: !backend.isPlaying)
             put("PlayMethod", reportedMethod); put("CanSeek", !isLive)
             mediaSourceId?.let { put("MediaSourceId", it) }
             playSessionId?.let { put("PlaySessionId", it) }
@@ -524,14 +527,18 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         stopped = true
         // Read before anything else so nothing below can lose it.
         runCatching { diary.droppedFrames = backend.droppedFrames; backend.diagnostics().takeIf { it.isNotEmpty() }?.let(diary::note) }
-        diary.end(client)
-        runCatching { report("Sessions/Playing/Stopped") }
+        val at = runCatching { backend.positionMs * 10_000 }.getOrDefault(0L)
+        val paused = runCatching { !backend.isPlaying }.getOrDefault(true)
         if (active === this) active = null
         sleepJob?.cancel(); tickJob?.cancel(); stillWatchingJob?.cancel()
         SyncPlay.unbind(this)
+        // Let go of the player first, so it stops asking the server for the stream (a live channel's playlist
+        // kept being fetched while the messages below went out), then tell the server and close its live stream.
+        backend.release()
+        diary.end(client)
+        runCatching { report("Sessions/Playing/Stopped", at, paused) }
         playSessionId?.let { client?.stopEncoding(it) }
         liveStreamId?.let { client?.closeLiveStream(it) }
-        backend.release()
         if (item.type == "Episode") DownloadManager.runSmart(force = true)
         scope.cancel()
     }
