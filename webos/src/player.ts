@@ -46,6 +46,18 @@ const StillWatching = {
     },
 };
 
+/** The sleep timer: stops playback after a while, or at the end of what's playing. It carries over to the next episode. */
+const Sleep = {
+    at: 0,             // when to stop (ms), 0 = off
+    atEnd: false,      // stop when this episode / video ends
+    clear(): void { Sleep.at = 0; Sleep.atEnd = false; },
+    label(): string {
+        if (Sleep.atEnd) return 'Sleep · end';
+        if (Sleep.at) return 'Sleep · ' + Math.max(1, Math.ceil((Sleep.at - Date.now()) / 60000)) + ' min';
+        return 'Sleep timer';
+    },
+};
+
 const Player = (() => {
     let active: ReturnType<typeof build> | null = null;
 
@@ -119,8 +131,7 @@ const Player = (() => {
                 chTimer = window.setTimeout(() => {
                     if (closed || !chTarget || chTarget.Id === item.Id) { chTarget = null; return; }
                     const next = chTarget;
-                    close(true);   // this channel's player leaves; the new one takes its place
-                    Player.open(next, 0);
+                    Player.open(next, 0);   // the new channel's player takes this one's place (this one closes)
                 }, 700);
             }).catch(() => undefined);
         }
@@ -272,6 +283,7 @@ const Player = (() => {
             drawSubs(t);
             checkSegments(t);
             checkUpNext(t, d);
+            if (Sleep.at && Date.now() >= Sleep.at) { Sleep.clear(); toast('Sleep timer: playback stopped.', 6000); close(true); return; }
             // Live TV left on for hours with nobody pressing anything: ask before keeping the tuner busy.
             if (isLive && started && !stillCancel && Activity.idleMs() > StillWatching.LIVE_MS) askStill(() => undefined);
         }
@@ -307,7 +319,7 @@ const Player = (() => {
 
         // Up Next: near the end of an episode (or when the credits start), offer the next one.
         function checkUpNext(t: number, d: number): void {
-            if (item.Type !== 'Episode' || upNextShown || upNextCancelled || !d) return;
+            if (item.Type !== 'Episode' || upNextShown || upNextCancelled || Sleep.atEnd || !d) return;
             const outro = segments.find(s => s.Type === 'Outro');
             // The server's credits marker, else the last 15 s. Without a marker the next episode only starts once
             // this one has really ended (same rule as the Apple apps).
@@ -371,6 +383,7 @@ const Player = (() => {
             if (audios.length) items.push(button('Audio', pickAudio, { icon: '♪' }));
             items.push(button('Subtitles', pickSubs, { icon: '▤' }));
             if (item.Type === 'Episode') items.push(button('Next Episode', () => api.episodeAfter(item).then(n => { if (n) Player.open(n, resumeTicks(n)); else toast('This is the last episode.'); }), { icon: '⏭' }));
+            items.push(button(Sleep.label(), pickSleep, { icon: '☾' }));
             items.push(button('Info', toggleInfo, { icon: 'ⓘ' }));
             items.push(button('From Start', () => { seekTo(0); closeControls(); }, { icon: '↺' }));
             items.forEach(b => controls.appendChild(b));
@@ -378,6 +391,17 @@ const Player = (() => {
             Nav.focus(items[0]);
         }
         function closeControls(): void { const c = Nav.current(); controlsOpen = false; if (c && controls.contains(c)) Nav.blur(); clear(controls); }
+
+        function pickSleep(): void {
+            const set = (min: number) => { Sleep.clear(); if (min) { Sleep.at = Date.now() + min * 60000; toast('Playback stops in ' + min + ' minutes.'); } openControls(); };
+            const opts: MenuOption[] = [{ label: 'Off', on: !Sleep.at && !Sleep.atEnd, action: () => set(0) }];
+            for (const m of [15, 30, 45, 60, 90]) opts.push({ label: m + ' minutes', action: () => set(m) });
+            if (!isLive) opts.push({
+                label: 'End of this ' + (item.Type === 'Episode' ? 'episode' : 'video'), on: Sleep.atEnd,
+                action: () => { Sleep.clear(); Sleep.atEnd = true; toast('Playback stops when this ' + (item.Type === 'Episode' ? 'episode' : 'video') + ' ends.'); openControls(); },
+            });
+            menu('Sleep timer' + (Sleep.at ? ' · ' + Sleep.label().replace('Sleep · ', '') + ' left' : ''), opts);
+        }
 
         function label(s: MediaStream): string {
             return s.DisplayTitle || [s.Language, s.Codec && s.Codec.toUpperCase(), s.Channels ? s.Channels + 'ch' : null].filter(Boolean).join(' ');
@@ -475,6 +499,7 @@ const Player = (() => {
         video.addEventListener('ended', () => {
             reportStop(duration || now());
             started = false;   // reported; closing doesn't report it again
+            if (Sleep.atEnd) { Sleep.clear(); toast('Sleep timer: playback stopped.', 6000); close(true); return; }
             if (item.Type === 'Episode' && Prefs.autoNext() && !upNextCancelled) {
                 (nextEp !== undefined && nextEp !== null ? Promise.resolve(nextEp) : api.episodeAfter(item)).then(n => {
                     if (closed) return;
@@ -545,6 +570,7 @@ const Player = (() => {
             if (playSession && method !== 'DirectPlay') api.stopEncoding(playSession);
             if (src && src.LiveStreamId) api.closeLiveStream(src.LiveStreamId);
             if (active && active.screen === screen) active = null;
+            if (!active) Sleep.clear();   // leaving the player (not moving on to the next episode) ends the timer
             if (fromPlayer && Nav.top() === screen) Nav.pop();
         }
 
