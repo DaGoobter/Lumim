@@ -68,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -139,6 +140,11 @@ class PlayerActivity : ComponentActivity() {
             .setAspectRatio(Rational(16, 9)).build())
     }
 
+    // Any touch, key, remote button or mouse use counts as someone watching ("Are you still watching?").
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean { model?.userActivity(); return super.dispatchTouchEvent(ev) }
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean { model?.userActivity(); return super.dispatchKeyEvent(event) }
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean { model?.userActivity(); return super.dispatchGenericMotionEvent(ev) }
+
     private fun enterPip() {
         runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
     }
@@ -198,7 +204,12 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, on
                 color = Color.White, fontSize = if (inPip) 11.sp else 20.sp, fontWeight = FontWeight.SemiBold,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = if (inPip) 13.sp else 26.sp)
         }
-        if (inPip) return@BoxWithConstraints
+        if (inPip) {
+            if (m.stillWatchingIn != null) Text("Are you still watching?", Modifier.align(Alignment.Center)
+                .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            return@BoxWithConstraints
+        }
 
         if (m.loading && m.error == null || m.liveStatus != null) {
             Column(Modifier.align(if (hingeDp != null) Alignment.TopCenter else Alignment.Center).padding(top = if (hingeDp != null) (hingeDp / 2 - 20.dp).coerceAtLeast(0.dp) else 0.dp),
@@ -241,6 +252,23 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, on
         SkipAndUpNext(m, visible, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 20.dp, bottom = if (visible) 110.dp else 40.dp))
     }
     if (showSync) WatchTogetherDialog(m) { showSync = false }
+    if (!inPip) m.stillWatchingIn?.let { left -> StillWatchingDialog(m, left) }
+}
+
+/** After a few episodes in a row (or hours of live TV) with nobody touching anything. Stops by itself after a minute. */
+@Composable
+private fun StillWatchingDialog(m: PlayerModel, secondsLeft: Int) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    // The TV remote lands on Continue straight away.
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { m.keepWatching() },
+        confirmButton = { TextButton({ m.keepWatching() }, Modifier.focusRequester(focus)) { Text("Continue") } },
+        dismissButton = { TextButton({ m.stopWatching() }) { Text("Stop") } },
+        title = { Text("Are you still watching?") },
+        text = { Text(if (m.isLive) "${m.item.displayTitle} has been on for a while. Playback stops in $secondsLeft s."
+                      else "Playback stops in $secondsLeft s.") },
+    )
 }
 
 private fun syncLabel(d: Double): String {

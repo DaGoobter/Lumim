@@ -122,11 +122,20 @@ private fun PlayerControls(p: PlayerController) {
     val show = !p.playing || menuOpen || now - lastMove < 3000 || p.loading
     val hidden = Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR)
     // Almost-clear (not fully clear) so Windows still sends the mouse here rather than to the video underneath.
+    // Where the mouse really is: Compose also sends "moves" when the screen changes under a still mouse.
+    var lastPointer by remember { mutableStateOf<Offset?>(null) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.004f))
-        .onPointerEvent(PointerEventType.Move) { lastMove = System.currentTimeMillis() }
+        .onPointerEvent(PointerEventType.Move) { e ->
+            lastMove = System.currentTimeMillis()
+            val at = e.changes.firstOrNull()?.position
+            if (at != null && lastPointer != null && at != lastPointer) p.userActivity()
+            lastPointer = at
+        }
+        .onPointerEvent(PointerEventType.Press) { p.userActivity() }
+        .onPointerEvent(PointerEventType.Scroll) { p.userActivity() }
         .pointerHoverIcon(if (show) PointerIcon.Default else PointerIcon(java.awt.Toolkit.getDefaultToolkit().createCustomCursor(
             java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB), java.awt.Point(0, 0), "none")))
-        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { Nav.toggleFullscreen() }, onTap = { p.togglePlay(); lastMove = System.currentTimeMillis() }) }) {
+        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { Nav.toggleFullscreen() }, onTap = { if (p.stillWatchingIn == null) p.togglePlay(); lastMove = System.currentTimeMillis() }) }) {
         if (p.item.isAudio && !p.loading && p.error == null) {
             RemoteImage(AppState.client?.albumArtURL(p.item, 800), Modifier.align(Alignment.Center).size(420.dp).clip(RoundedCornerShape(24.dp)))
         }
@@ -218,6 +227,23 @@ private fun PlayerControls(p: PlayerController) {
                 }
             }
         }
+        p.stillWatchingIn?.let { left -> StillWatchingCard(p, left, Modifier.align(Alignment.Center)) }
+    }
+}
+
+/** After a few episodes in a row (or hours of live TV) with nobody touching anything. Stops by itself after a minute. */
+@Composable
+private fun StillWatchingCard(p: PlayerController, secondsLeft: Int, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(22.dp)).background(HueNight.card).padding(28.dp).widthIn(max = 440.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Are you still watching?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(if (p.isLive) "${p.item.displayTitle} has been on for a while. Playback stops in $secondsLeft s."
+             else "Playback stops in $secondsLeft s.", color = HueNight.secondaryText)
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHue(Hue.coral) { HueButton({ p.keepWatching() }) { Text("Continue") } }
+            SoftButton({ p.stopWatching() }) { Text("Stop") }
+        }
+        Text("Enter to continue · Esc to stop", style = MaterialTheme.typography.labelSmall, color = HueNight.secondaryText)
     }
 }
 

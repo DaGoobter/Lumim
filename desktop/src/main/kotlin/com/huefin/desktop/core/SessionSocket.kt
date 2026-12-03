@@ -77,6 +77,8 @@ object SessionSocket {
         val cmd = d.str("Command")
         val ticks = d.long("SeekPositionTicks")
         val p = PlayerModel.active
+        // Someone pressing buttons on a remote control counts as watching.
+        if (cmd in setOf("Pause", "Unpause", "PlayPause", "Seek")) p?.userActivity()
         if (p != null) when (cmd) {
             "Pause" -> p.syncPause(); "Unpause" -> p.syncPlay()
             "PlayPause" -> if (p.isPlaying) p.syncPause() else p.syncPlay()

@@ -199,6 +199,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         val now = System.currentTimeMillis()
         if (now - lastReport > 10_000 && !loading) { lastReport = now; report("Sessions/Playing/Progress") }
         updateAutoSkip(); updateUpNext()
+        updateStillWatching(now)
         applyTrackPrefs()
         applyWantedSubtitle()
     }
@@ -292,19 +293,80 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
             if (upNextCountdown != null && position < (start ?: Double.MAX_VALUE)) { upNextCountdown = null; upNextShownAt = null }
             return
         }
-        if (Prefs.autoSkipCredits && isPlaying && outroStart != null) { scope.launch { playNext() }; return }
+        if (Prefs.autoSkipCredits && isPlaying && outroStart != null) { scope.launch { autoNext() }; return }
         if (upNextShownAt == null) upNextShownAt = System.currentTimeMillis()
         if (!isPlaying) return
         val left = if (outroStart != null) 10 - ((System.currentTimeMillis() - (upNextShownAt ?: 0)) / 1000).toInt()
                    else kotlin.math.ceil(duration - position).toInt()
         upNextCountdown = left.coerceAtLeast(0)
-        if (left <= 0) scope.launch { playNext() }
+        if (left <= 0) scope.launch { autoNext() }
     }
 
     fun dismissUpNext() { upNextDismissed = true; upNextCountdown = null }
     fun disableAutoNext() = dismissUpNext()
 
-    suspend fun playNext() { nextEpisode?.let { switchItem(it, 0) } }
+    private var advancing = false
+    suspend fun playNext() {
+        val next = nextEpisode ?: return
+        if (advancing) return
+        advancing = true
+        try { switchItem(next, 0) } finally { advancing = false }
+    }
+
+    /** Up Next moving on by itself (countdown, credits skip, end of the episode). */
+    private suspend fun autoNext() {
+        if (advancing || nextEpisode == null || stopped) return
+        autoplayedInARow++
+        if (autoplayedInARow >= STILL_WATCHING_EPISODES) askWhenReady = true
+        playNext()
+    }
+
+    // MARK: Are you still watching?
+
+    /** Episodes started by Up Next on its own since the last touch, key or remote press. */
+    private var autoplayedInARow = 0
+    private var lastInputAt = System.currentTimeMillis()
+    private var askWhenReady = false
+    private var stillWatchingJob: Job? = null
+    /** Seconds left to answer "Are you still watching?" (null when not asking). */
+    var stillWatchingIn by mutableStateOf<Int?>(null); private set
+
+    /** Any touch, key, remote or mouse input while the player is open. */
+    fun userActivity() {
+        if (stillWatchingIn != null) return   // answered with the buttons
+        autoplayedInARow = 0; askWhenReady = false
+        lastInputAt = System.currentTimeMillis()
+    }
+
+    private fun updateStillWatching(now: Long) {
+        if (stillWatchingIn != null || loading || error != null) return
+        if (askWhenReady || (isLive && now - lastInputAt >= STILL_WATCHING_LIVE_MS)) { askWhenReady = false; askStillWatching() }
+    }
+
+    private fun askStillWatching() {
+        if (stopped || stillWatchingIn != null) return
+        com.huefin.app.core.CrashReport.step("Asking: are you still watching?")
+        // A video waits for the answer; a live channel keeps playing so it doesn't fall behind.
+        if (!isLive && backend.isPlaying) { backend.pause(); isPlaying = false }
+        stillWatchingIn = STILL_WATCHING_SECONDS
+        stillWatchingJob = scope.launch {
+            for (left in STILL_WATCHING_SECONDS downTo 1) { stillWatchingIn = left; delay(1000) }
+            com.huefin.app.core.CrashReport.step("No answer: stopping playback")
+            stillWatchingIn = null
+            onClose()
+        }
+    }
+
+    fun keepWatching() {
+        stillWatchingJob?.cancel(); stillWatchingIn = null
+        autoplayedInARow = 0; lastInputAt = System.currentTimeMillis()
+        if (!isLive && !backend.isPlaying) { backend.play(); isPlaying = true }
+    }
+
+    fun stopWatching() {
+        stillWatchingJob?.cancel(); stillWatchingIn = null
+        onClose()
+    }
 
     /** Swap what's playing without closing the player (next episode, Watch Together). */
     suspend fun switchItem(next: BaseItem, startTicks: Long) {
@@ -322,7 +384,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
 
     private suspend fun ended() {
         if (sleepAtEnd) { sleepAtEnd = false; backend.pause(); return }
-        if (nextEpisode != null && !upNextDismissed && !SyncPlay.controls(this)) playNext()
+        if (nextEpisode != null && !upNextDismissed && !SyncPlay.controls(this)) autoNext()
         else if (!isLive) onClose()
     }
 
@@ -460,7 +522,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         diary.end(client)
         runCatching { report("Sessions/Playing/Stopped") }
         if (active === this) active = null
-        sleepJob?.cancel(); tickJob?.cancel()
+        sleepJob?.cancel(); tickJob?.cancel(); stillWatchingJob?.cancel()
         SyncPlay.unbind(this)
         playSessionId?.let { client?.stopEncoding(it) }
         liveStreamId?.let { client?.closeLiveStream(it) }
@@ -472,5 +534,9 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     companion object {
         /** The player on screen right now (for family remote control and Watch Together). */
         @Volatile var active: PlayerModel? = null
+        /** Ask after this many episodes in a row start by themselves, or after this long on a live channel, with no input. */
+        const val STILL_WATCHING_EPISODES = 3
+        const val STILL_WATCHING_LIVE_MS = 3 * 60 * 60 * 1000L
+        const val STILL_WATCHING_SECONDS = 60
     }
 }

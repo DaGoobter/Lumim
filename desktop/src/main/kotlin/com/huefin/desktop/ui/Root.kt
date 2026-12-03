@@ -97,6 +97,12 @@ object Nav {
     /** Keyboard in the player: space/K pause, ←/→ 10 s, J/L 10 s, ↑/↓ volume, F full screen, M mute, S skip, Esc close. */
     fun playerKey(k: Key): Boolean {
         val p = player ?: return false
+        p.userActivity()
+        // "Are you still watching?" on screen: Enter or Space carries on, Esc stops.
+        if (p.stillWatchingIn != null) {
+            when (k) { Key.Enter, Key.NumPadEnter, Key.Spacebar -> p.keepWatching(); Key.Escape -> p.stopWatching(); else -> return false }
+            return true
+        }
         when (k) {
             Key.Spacebar, Key.K -> p.togglePlay()
             Key.DirectionLeft, Key.J -> p.seekBy(-10)
