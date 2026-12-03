@@ -138,6 +138,14 @@ class Client {
         const path = what === 'start' ? 'Sessions/Playing' : what === 'progress' ? 'Sessions/Playing/Progress' : 'Sessions/Playing/Stopped';
         return this.send(path, body).catch(() => null);
     }
+    /** Tells the server to stop converting for this playback (otherwise it keeps going for a while after we leave). */
+    stopEncoding(playSessionId: string): Promise<any> {
+        return this.send('Videos/ActiveEncodings', undefined, 'DELETE', { deviceId: deviceId(), playSessionId }).catch(() => null);
+    }
+    /** Releases a Live TV tuner/stream the server opened for us. */
+    closeLiveStream(liveStreamId: string): Promise<any> {
+        return this.send('LiveTv/LiveStreams/Close', undefined, 'POST', { liveStreamId }).catch(() => null);
+    }
     capabilities(): Promise<any> {
         return this.send('Sessions/Capabilities/Full', {
             PlayableMediaTypes: ['Video', 'Audio'], SupportsMediaControl: true, SupportsPersistentIdentifier: true,

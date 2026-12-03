@@ -6,12 +6,55 @@
 
 interface Cue { start: number; end: number; text: string; }
 
+/** When someone last pressed a remote key, and how many episodes have played by themselves since then. */
+const Activity = (() => {
+    let at = Date.now();
+    let autoplays = 0;
+    function poke(): void { at = Date.now(); autoplays = 0; }
+    document.addEventListener('keydown', poke, true);
+    document.addEventListener('click', poke, true);        // Magic Remote pointer
+    document.addEventListener('mousewheel', poke, true);
+    return { poke, idleMs: () => Date.now() - at, autoplays: () => autoplays, autoplayed: () => { autoplays++; } };
+})();
+
+/** "Are you still watching?" after 3 episodes in a row or 3 hours of Live TV with no remote input. */
+const StillWatching = {
+    EPISODES: 3,
+    LIVE_MS: 3 * 3600000,
+    ANSWER_SEC: 60,
+    /** Shows the question; no answer in 60 s counts as Stop. Returns a function that takes it away without answering. */
+    ask(onContinue: () => void, onStop: () => void): () => void {
+        let done = false, left = StillWatching.ANSWER_SEC;
+        const count = h('div', { class: 'dim', style: { fontSize: '24px', marginTop: '30px' } });
+        const tickText = () => { count.textContent = 'Stopping in ' + left + ' s'; };
+        let close: () => void = () => undefined;
+        const timer = window.setInterval(() => { left--; tickText(); if (left <= 0) finish(false); }, 1000);
+        function finish(go: boolean): void {
+            if (done) return;
+            done = true; clearInterval(timer); close();
+            if (go) onContinue(); else onStop();
+        }
+        tickText();
+        const el = h('div', { class: 'overlay' }, h('div', { class: 'stillbox' },
+            h('div', { class: 'q' }, 'Are you still watching?'),
+            h('div', { class: 'buttons' },
+                button('Continue', () => finish(true), { primary: true, icon: '▶' }),
+                button('Stop', () => finish(false), { icon: '■' })),
+            count));
+        close = Nav.openModal(el, () => finish(true));   // Back = someone's there, carry on
+        return () => { if (done) return; done = true; clearInterval(timer); close(); };
+    },
+};
+
 const Player = (() => {
     let active: ReturnType<typeof build> | null = null;
 
     function open(item: Item, startTicks: number, mediaSourceId?: string): void {
-        if (active) active.close(false);
+        const prev = active;
         active = build(item, startTicks, mediaSourceId);
+        // The next episode (or channel) takes the old player's place, so Back goes where you came from.
+        if (prev && Nav.top() === prev.screen) { prev.close(false); Nav.replace(active.screen); return; }
+        if (prev) prev.close(false);
         Nav.push(active.screen);
     }
 
@@ -54,6 +97,7 @@ const Player = (() => {
         let loadRun = 0;
         let tracksChosen = false;
         let pictureSubsSkipped = false;
+        let stillCancel: (() => void) | null = null;
         const isLive = item.Type === 'TvChannel';
 
         subsEl.style.fontSize = Prefs.subSize() + 'px';
@@ -228,6 +272,12 @@ const Player = (() => {
             drawSubs(t);
             checkSegments(t);
             checkUpNext(t, d);
+            // Live TV left on for hours with nobody pressing anything: ask before keeping the tuner busy.
+            if (isLive && started && !stillCancel && Activity.idleMs() > StillWatching.LIVE_MS) askStill(() => undefined);
+        }
+
+        function askStill(onContinue: () => void): void {
+            stillCancel = StillWatching.ask(() => { stillCancel = null; Activity.poke(); onContinue(); }, () => { stillCancel = null; close(true); });
         }
 
         function renderSegments(): void {
@@ -371,6 +421,7 @@ const Player = (() => {
 
         function restartAt(sec: number): void {
             reportStop(sec);
+            if (playSession && method !== 'DirectPlay') api.stopEncoding(playSession);
             started = false;
             load(sec);
         }
@@ -423,8 +474,15 @@ const Player = (() => {
         video.addEventListener('pause', () => { showChrome(); report('progress'); });
         video.addEventListener('ended', () => {
             reportStop(duration || now());
+            started = false;   // reported; closing doesn't report it again
             if (item.Type === 'Episode' && Prefs.autoNext() && !upNextCancelled) {
-                (nextEp !== undefined && nextEp !== null ? Promise.resolve(nextEp) : api.episodeAfter(item)).then(n => { if (n) Player.open(n, resumeTicks(n)); else close(true); });
+                (nextEp !== undefined && nextEp !== null ? Promise.resolve(nextEp) : api.episodeAfter(item)).then(n => {
+                    if (closed) return;
+                    if (!n) { close(true); return; }
+                    // Episodes keep playing by themselves; after a few with no remote input, check someone's still there.
+                    if (Activity.autoplays() >= StillWatching.EPISODES) askStill(() => Player.open(n, resumeTicks(n)));
+                    else { Player.open(n, resumeTicks(n)); Activity.autoplayed(); }
+                });
             } else close(true);
         });
         video.addEventListener('error', () => {
@@ -481,7 +539,11 @@ const Player = (() => {
             closed = true;
             reportStop(now());
             clearInterval(tick); clearInterval(reportTimer); clearTimeout(hideTimer); clearTimeout(seekTimer); clearTimeout(chTimer);
+            if (stillCancel) { stillCancel(); stillCancel = null; }
             try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* */ }
+            // Let the server stop converting and release the Live TV tuner straight away.
+            if (playSession && method !== 'DirectPlay') api.stopEncoding(playSession);
+            if (src && src.LiveStreamId) api.closeLiveStream(src.LiveStreamId);
             if (active && active.screen === screen) active = null;
             if (fromPlayer && Nav.top() === screen) Nav.pop();
         }

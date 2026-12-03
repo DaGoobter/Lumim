@@ -189,6 +189,11 @@ html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hid
 .player .info { position: absolute; left: 80px; top: 180px; width: 900px; padding: 34px 40px; border-radius: 26px; background: rgba(20,18,48,.92);
   font-size: 24px; line-height: 1.6; }
 .player .info b { color: #3DA9FF; font-weight: 600; }
+.stillbox { position: absolute; left: 460px; top: 330px; width: 1000px; padding: 60px; border-radius: 34px; background: #141230;
+  text-align: center; box-shadow: 0 30px 90px rgba(0,0,0,.7); }
+.stillbox .q { font-size: 48px; font-weight: 800; margin-bottom: 44px; }
+.stillbox .buttons { white-space: nowrap; }
+.stillbox .btn { margin: 0 14px; }
 .player .upnext { position: absolute; right: 80px; bottom: 210px; width: 520px; padding: 26px; border-radius: 24px; background: rgba(20,18,48,.94); }
 
 /* ---- Misc ---- */

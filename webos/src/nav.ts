@@ -170,6 +170,13 @@ const Nav = (() => {
         if (!s.keep) { if (s.destroy) s.destroy(); if (s.el.parentNode) s.el.parentNode.removeChild(s.el); }
         show(top()!);
     }
+    /** Swaps the top screen for another (the next episode replacing this one), without showing what's underneath. */
+    function replace(s: Page): void {
+        closeModal();
+        const old = stack.pop();
+        if (old) { hide(old); if (!old.keep) { if (old.destroy) old.destroy(); if (old.el.parentNode) old.el.parentNode.removeChild(old.el); } }
+        stack.push(s); show(s);
+    }
     function reset(s: Page): void {
         while (stack.length) { const x = stack.pop()!; if (x.destroy) x.destroy(); if (x.el.parentNode) x.el.parentNode.removeChild(x.el); }
         closeModal();
@@ -271,5 +278,5 @@ const Nav = (() => {
         document.addEventListener('webkitvisibilitychange', () => { const t = top(); if (!document.hidden && t && t.onShow) t.onShow(); }, false);
     }
 
-    return { init, push, pop, reset, setRoot, focus, blur, start, move, back, openModal, closeModal, top, current: () => current, depth: () => stack.length, exitApp, hasModal: () => !!modal };
+    return { init, push, pop, replace, reset, setRoot, focus, blur, start, move, back, openModal, closeModal, top, current: () => current, depth: () => stack.length, exitApp, hasModal: () => !!modal };
 })();

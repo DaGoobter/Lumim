@@ -87,6 +87,7 @@ function api(req, res) {
       const it = byId(m[1]); const b = JSON.parse(body || '{}');
       const s = JSON.parse(JSON.stringify(it.MediaSources[0]));
       if (!b.EnableDirectPlay) { s.SupportsDirectPlay = false; s.TranscodingUrl = '/videos/' + it.Id + '/master.m3u8?StartTimeTicks=' + b.StartTimeTicks + '&MediaSourceId=' + s.Id; s.TranscodeReasons = ['VideoCodecNotSupported']; }
+      if (it.Type === 'TvChannel') s.LiveStreamId = 'ls_' + it.Id + '_' + Date.now();
       if (b.SubtitleStreamIndex === 4) { s.TranscodingUrl = '/Videos/' + it.Id + '/stream.webm?static=true&burn=4'; s.SupportsDirectStream = false; s.TranscodeReasons = ['SubtitleCodecNotSupported']; }
       return json({ MediaSources: [s], PlaySessionId: 'ps' + Date.now() });
     }
