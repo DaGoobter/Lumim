@@ -43,7 +43,10 @@ const songs = ['Opening', 'Second Song', 'Middle Eight', 'Closing Time'].map((n,
 const playlists = [{ Id: 'pl1', Name: 'Movie Night', Type: 'Playlist', ImageTags: { Primary: 'ppl1' }, ChildCount: 3 },
   { Id: 'pl2', Name: 'Road Trip', Type: 'Playlist', MediaType: 'Audio', ImageTags: { Primary: 'ppl2' }, ChildCount: 4 }];
 const playlistItems = { pl1: [movies[1], episodes[0], movies[2]], pl2: songs };
-const all = movies.concat([show], seasons, episodes, channels, [album], songs, playlists);
+const recordings = [{ Id: 'r1', Name: 'Evening News', Type: 'Recording', ChannelName: 'KXAS NBC', StartDate: new Date(Date.now() - 86400000).toISOString(), RunTimeTicks: 30 * T, MediaSources: [src('r1')] },
+  { Id: 'r2', Name: 'Nature Hour', Type: 'Recording', Status: 'InProgress', ChannelName: 'PBS Kids', StartDate: new Date().toISOString(), RunTimeTicks: 30 * T, MediaSources: [src('r2')] }];
+let timers = [];
+const all = movies.concat(recordings, [show], seasons, episodes, channels, [album], songs, playlists);
 let userConfig = { AudioLanguagePreference: '', SubtitleLanguagePreference: '', SubtitleMode: 'Default', PlayDefaultAudioTrack: true, HidePlayedInLatest: true };
 let shared = { CustomPrefs: { seerrAddress: 'http://localhost:5055', seerrSession: 'connect.sid=good' } };
 const byId = id => all.find(i => i.Id === id);
@@ -122,11 +125,17 @@ function api(req, res) {
         return fs.createReadStream(VIDEO, { start, end }).pipe(res); }
       res.writeHead(200, { 'Content-Type': 'video/webm', 'Content-Length': stat.size, 'Accept-Ranges': 'bytes' }); return fs.createReadStream(VIDEO).pipe(res);
     }
+    if (p === 'LiveTv/Recordings') return json({ Items: recordings, TotalRecordCount: recordings.length });
+    if (p === 'LiveTv/Timers/Defaults') return json({ ProgramId: q.programId, PrePaddingSeconds: 60, PostPaddingSeconds: 120, ChannelId: 'c0' });
+    if (p === 'LiveTv/Timers' && req.method === 'POST') { const b = JSON.parse(body || '{}'); timers.push({ Id: 't' + timers.length + Date.now(), ProgramId: b.ProgramId, Name: 'Recorded show', ChannelName: 'KXAS NBC', StartDate: new Date(Date.now() + 3600000).toISOString(), Status: 'New' }); res.writeHead(204); return res.end(); }
+    if (p === 'LiveTv/Timers') return json({ Items: timers, TotalRecordCount: timers.length });
+    if ((m = /^LiveTv\/Timers\/(\w+)$/.exec(p)) && req.method === 'DELETE') { timers = timers.filter(t => t.Id !== m[1]); res.writeHead(204); return res.end(); }
+    if (p === 'LiveTv/SeriesTimers' && req.method === 'POST') { res.writeHead(204); return res.end(); }
     if (p === 'LiveTv/Channels') return json({ Items: channels.map((c, k) => Object.assign({}, c, { CurrentProgram: { Id: 'cur' + k, Name: 'Now on ' + c.Name } })) });
     if (p === 'LiveTv/Programs') {
       const items = []; const t0 = new Date(); t0.setMinutes(t0.getMinutes() < 30 ? 0 : 30, 0, 0);
       channels.forEach((c, k) => { let t = t0.getTime() - 15 * 60000 * (k % 3); let n = 0; while (t < t0.getTime() + 3.5 * 3600000) { const len = [30, 60, 90][(k + n) % 3] * 60000;
-        items.push({ Id: 'pg' + k + '_' + n, Name: ['Evening News', 'Nature Hour', 'Movie of the Week', 'Cartoons', 'Late Show'][(k + n) % 5], ChannelId: c.Id, StartDate: new Date(t).toISOString(), EndDate: new Date(t + len).toISOString() }); t += len; n++; } });
+        items.push({ Id: 'pg' + k + '_' + n, IsSeries: n % 2 === 0, Name: ['Evening News', 'Nature Hour', 'Movie of the Week', 'Cartoons', 'Late Show'][(k + n) % 5], ChannelId: c.Id, StartDate: new Date(t).toISOString(), EndDate: new Date(t + len).toISOString() }); t += len; n++; } });
       return json({ Items: items });
     }
     if (p === 'DisplayPreferences/huefin-requests') { if (req.method === 'POST') { shared = JSON.parse(body || '{}'); res.writeHead(204); return res.end(); } return json(shared); }

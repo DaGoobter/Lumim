@@ -14,6 +14,7 @@ interface Item {
     Chapters?: { StartPositionTicks: number; Name?: string }[]; Trickplay?: any; Taglines?: string[];
     PremiereDate?: string; EndDate?: string; Status?: string; AlbumArtist?: string; Artists?: string[]; AlbumId?: string;
     ChannelNumber?: string; CurrentProgram?: Item; StartDate?: string; ChannelId?: string; ChannelName?: string;
+    TimerId?: string; SeriesTimerId?: string; IsSeries?: boolean; Album?: string; AlbumPrimaryImageTag?: string;
 }
 interface MediaStream {
     Type: string; Index: number; Codec?: string; Language?: string; Title?: string; DisplayTitle?: string; IsDefault?: boolean;

@@ -43,6 +43,8 @@ function shellScreen(): Page {
             return inside || tabEls[current];
         },
         onShow: () => { const t = tabs[current] && tabs[current].screen; if (t && t.onShow) t.onShow(); },
+        // Keys a tab handles itself (the red button in the Live TV guide records).
+        onKey: (code, e) => { const t = tabs[current] && tabs[current].screen; return !!(t && t.onKey && t.onKey(code, e)); },
         // Back inside a tab goes to the tab bar first, then Home, then leaves the app.
         onBack: () => {
             const cur = Nav.current();

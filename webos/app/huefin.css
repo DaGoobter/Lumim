@@ -250,3 +250,4 @@ html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hid
 .trow .len { right: 28px; color: rgba(246,244,255,.6); }
 .trow.focus { background: #F6F4FF; color: #07060F; }
 .trow.focus .n, .trow.focus .ar, .trow.focus .len { color: rgba(7,6,15,.6); }
+.prog .rec { color: #FF4D6D; margin-right: 10px; }
