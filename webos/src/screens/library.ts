@@ -96,7 +96,11 @@ function gridScreen(parent: Item): Page {
             if (first) clear(grid);
             items = items.concat(res.Items);
             for (const i of res.Items) {
-                const card = i.Type === 'Episode' || i.Type === 'Video' || i.Type === 'TvChannel' ? landCard(i) : posterCard(i);
+                const card = i.Type === 'Audio' ? trackRow(i, i.IndexNumber || items.indexOf(i) + 1, () => {
+                    // A song in an album: the album plays on from it (⏮ ⏭ in the player).
+                    const songs = items.filter(x => x.Type === 'Audio');
+                    Player.open(i, 0, undefined, { items: songs, index: songs.indexOf(i), name: parent.Name });
+                }) : i.Type === 'Episode' || i.Type === 'Video' || i.Type === 'TvChannel' ? landCard(i) : posterCard(i);
                 // Nearing the end of what's loaded: fetch the next batch.
                 (card as any).onfocused = () => { if (items.indexOf(i) > items.length - 18) more(); };
                 grid.appendChild(card);

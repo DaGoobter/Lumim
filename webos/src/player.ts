@@ -121,6 +121,98 @@ const Player = (() => {
         const isLive = item.Type === 'TvChannel';
         const isAudio = item.Type === 'Audio' || item.MediaType === 'Audio';
 
+        // ---- Music: a now-playing screen (artwork, song, artist, album, progress, ⏮ ▶ ⏭) and lyrics ----
+        const npPos = h('i'), npT1 = h('span'), npT2 = h('span', { class: 'r' });
+        const npButtons = h('div', { class: 'np-buttons' });
+        const lyrLines = h('div', { class: 'lyr-lines' });
+        const lyrBox = h('div', { class: 'np-lyrics hidden' }, lyrLines);
+        const np = h('div', { class: 'np' });
+        let lyrics: { t: number; text: string }[] = [];
+        let lyricsSynced = false, lyricAt = -2, lyricY = 0;
+        let lyricsOpen = Store.get<boolean>('lyrics.open', true);
+        if (isAudio) {
+            const art = item.ImageTags && item.ImageTags.Primary ? api.image(item.Id, 'Primary', item.ImageTags.Primary, 800)
+                : (item.AlbumId && item.AlbumPrimaryImageTag ? api.image(item.AlbumId, 'Primary', item.AlbumPrimaryImageTag, 800) : null);
+            const artist = (item.Artists && item.Artists.length ? item.Artists.join(', ') : item.AlbumArtist) || '';
+            np.appendChild(h('div', { class: 'np-bg', style: art ? { backgroundImage: 'url("' + art + '")' } : null }));
+            np.appendChild(h('div', { class: 'np-shade' }));
+            np.appendChild(h('div', { class: 'np-art' }, img(art, '♪')));
+            np.appendChild(lyrBox);
+            np.appendChild(h('div', { class: 'np-info' },
+                q && q.name ? h('div', { class: 'np-from' }, 'Playing from ' + q.name + '  ·  ' + (q.index + 1) + ' of ' + q.items.length) : null,
+                h('div', { class: 'np-title' }, item.Name || ''),
+                artist ? h('div', { class: 'np-artist' }, artist) : null,
+                item.Album ? h('div', { class: 'np-album' }, item.Album + (item.ProductionYear ? ' · ' + item.ProductionYear : '')) : null,
+                h('div', { class: 'np-bar' }, npPos), h('div', { class: 'np-times' }, npT1, npT2), npButtons));
+            el.classList.add('audio');
+            el.insertBefore(np, chrome);
+        }
+
+        function audioButtons(): void {
+            if (!isAudio) return;
+            const cur = Nav.current();
+            const keep = cur && npButtons.contains(cur) ? cur.getAttribute('data-k') : null;
+            clear(npButtons);
+            const add = (k: string, b: HTMLElement) => { b.setAttribute('data-k', k); npButtons.appendChild(b); };
+            if (q && q.index > 0) add('prev', button('', () => playQueueAt(q.index - 1), { icon: '⏮', iconOnly: true }));
+            else add('prev', button('', () => seekTo(0), { icon: '⏮', iconOnly: true }));
+            add('play', button('', togglePause, { icon: video.paused ? '▶' : '❚❚', iconOnly: true, primary: true }));
+            if (q && q.index < q.items.length - 1) add('next', button('', () => playQueueAt(q.index + 1), { icon: '⏭', iconOnly: true }));
+            if (lyrics.length) add('lyrics', button(lyricsOpen ? 'Hide Lyrics' : 'Lyrics', toggleLyrics, { icon: '❝' }));
+            add('sleep', button(Sleep.label(), pickSleep, { icon: '☾' }));
+            if (keep && !Nav.hasModal() && Nav.top() === screen) {
+                const again = npButtons.querySelector('[data-k="' + keep + '"]') as HTMLElement;
+                Nav.focus(again || npButtons.querySelector('[data-k="play"]') as HTMLElement);
+            }
+        }
+
+        /** GET Audio/{id}/Lyrics: timed lines follow the song, plain ones you read with ▲ ▼. None (404): no Lyrics button. */
+        function loadLyrics(): void {
+            api.get('Audio/' + item.Id + '/Lyrics').then((r: any) => {
+                if (closed) return;
+                const lines = ((r && r.Lyrics) || []) as { Text?: string; Start?: number }[];
+                lyrics = lines.filter(l => typeof l.Text === 'string').map(l => ({ t: typeof l.Start === 'number' ? l.Start / 1e7 : -1, text: l.Text || '' }));
+                if (!lyrics.some(l => !!l.text.trim())) lyrics = [];
+                lyricsSynced = lyrics.length > 0 && lyrics.filter(l => l.t >= 0).length >= lyrics.length / 2;
+                clear(lyrLines);
+                lyrics.forEach(l => lyrLines.appendChild(h('div', { class: 'lyr' + (lyricsSynced ? '' : ' plain') }, l.text || ' ')));
+                showLyrics();
+                audioButtons();
+            }).catch(() => undefined);
+        }
+        function showLyrics(): void {
+            const on = lyricsOpen && lyrics.length > 0;
+            lyrBox.classList.toggle('hidden', !on);
+            np.classList.toggle('with-lyrics', on);
+            lyricAt = -2;
+            if (on && !lyricsSynced) setLyricY(0);
+        }
+        function toggleLyrics(): void { lyricsOpen = !lyricsOpen; Store.set('lyrics.open', lyricsOpen); showLyrics(); audioButtons(); }
+        function setLyricY(y: number): void {
+            const max = Math.max(0, lyrLines.offsetHeight - lyrBox.offsetHeight + 40);
+            lyricY = Math.max(-max, Math.min(0, y));
+            lyrLines.style.transform = lyrLines.style.webkitTransform = 'translateY(' + lyricY + 'px)';
+        }
+        function scrollLyrics(dir: number): void { if (lyrics.length && lyricsOpen && !lyricsSynced) setLyricY(lyricY - dir * 180); }
+        function renderAudio(t: number, d: number): void {
+            npPos.style.width = (d ? Math.min(100, t / d * 100) : 0) + '%';
+            npT1.textContent = clockText(t);
+            npT2.textContent = d ? '-' + clockText(Math.max(0, d - t)) : '';
+            if (!lyricsSynced || !lyricsOpen || !lyrics.length) return;
+            // The line being sung, kept in the middle of the box.
+            let k = -1;
+            for (let i = 0; i < lyrics.length; i++) if (lyrics[i].t >= 0 && lyrics[i].t <= t + 0.2) k = i;
+            if (k === lyricAt) return;
+            lyricAt = k;
+            const els = lyrLines.children;
+            for (let i = 0; i < els.length; i++) (els[i] as HTMLElement).className = 'lyr' + (i === k ? ' on' : i < k ? ' past' : '');
+            const line = els[Math.max(0, k)] as HTMLElement | undefined;
+            if (line) {
+                lyricY = Math.min(0, lyrBox.offsetHeight / 2 - line.offsetTop - line.offsetHeight / 2);
+                lyrLines.style.transform = lyrLines.style.webkitTransform = 'translateY(' + lyricY + 'px)';
+            }
+        }
+
         // ---- What comes next: the next in the playlist/album, else a show's next episode ----
         function findNext(): Promise<Item | null> {
             if (q) return Promise.resolve(q.items[q.index + 1] || null);
@@ -325,6 +417,7 @@ const Player = (() => {
             tRight.textContent = isLive ? 'Live' : '-' + clockText(Math.max(0, d - t)) + '   ·   ends ' + timeOfDay(new Date(Date.now() + Math.max(0, d - t) * 1000));
             clock.textContent = timeOfDay();
             drawSubs(t);
+            if (isAudio) renderAudio(t, d);
             checkSegments(t);
             checkUpNext(t, d);
             if (Sleep.at && Date.now() >= Sleep.at) { Sleep.clear(); toast('Sleep timer: playback stopped.', 6000); close(true); return; }
@@ -488,12 +581,14 @@ const Player = (() => {
         function closeControls(): void { const c = Nav.current(); controlsOpen = false; if (c && controls.contains(c)) Nav.blur(); clear(controls); }
 
         function pickSleep(): void {
-            const set = (min: number) => { Sleep.clear(); if (min) { Sleep.at = Date.now() + min * 60000; toast('Playback stops in ' + min + ' minutes.'); } openControls(); };
+            const after = () => { if (isAudio) audioButtons(); else openControls(); };
+            const what = isAudio ? 'song' : item.Type === 'Episode' ? 'episode' : 'video';
+            const set = (min: number) => { Sleep.clear(); if (min) { Sleep.at = Date.now() + min * 60000; toast('Playback stops in ' + min + ' minutes.'); } after(); };
             const opts: MenuOption[] = [{ label: 'Off', on: !Sleep.at && !Sleep.atEnd, action: () => set(0) }];
             for (const m of [15, 30, 45, 60, 90]) opts.push({ label: m + ' minutes', action: () => set(m) });
             if (!isLive) opts.push({
-                label: 'End of this ' + (item.Type === 'Episode' ? 'episode' : 'video'), on: Sleep.atEnd,
-                action: () => { Sleep.clear(); Sleep.atEnd = true; toast('Playback stops when this ' + (item.Type === 'Episode' ? 'episode' : 'video') + ' ends.'); openControls(); },
+                label: 'End of this ' + what, on: Sleep.atEnd,
+                action: () => { Sleep.clear(); Sleep.atEnd = true; toast('Playback stops when this ' + what + ' ends.'); after(); },
             });
             menu('Sleep timer' + (Sleep.at ? ' · ' + Sleep.label().replace('Sleep · ', '') + ' left' : ''), opts);
         }
@@ -590,7 +685,8 @@ const Player = (() => {
         });
         video.addEventListener('waiting', () => spinner.classList.remove('hidden'));
         video.addEventListener('canplay', () => spinner.classList.add('hidden'));
-        video.addEventListener('pause', () => { showChrome(); report('progress'); });
+        video.addEventListener('pause', () => { showChrome(); report('progress'); audioButtons(); });
+        video.addEventListener('play', () => audioButtons());
         video.addEventListener('ended', () => {
             reportStop(duration || now());
             started = false;   // reported; closing doesn't report it again
@@ -628,11 +724,16 @@ const Player = (() => {
                 case Key.REWIND: nudge(-1); return true;
                 case Key.FF: nudge(1); return true;
                 case Key.INFO: toggleInfo(); return true;
-                case Key.RED: pickAudio(); return true;
-                case Key.GREEN: pickSubs(); return true;
+                case Key.RED: if (!isAudio) pickAudio(); return true;
+                case Key.GREEN: if (!isAudio) pickSubs(); return true;
             }
             if (isLive && (code === Key.CH_UP || code === Key.CH_DOWN)) { changeChannel(code === Key.CH_UP ? 1 : -1); return true; }
             if (q && (code === Key.CH_UP || code === Key.CH_DOWN)) { playQueueAt(q.index + (code === Key.CH_UP ? 1 : -1)); return true; }
+            // Music: ◀ ▶ and OK use the buttons; ▲ ▼ scroll plain lyrics.
+            if (isAudio) {
+                if (code === Key.UP || code === Key.DOWN) { scrollLyrics(code === Key.UP ? -1 : 1); return true; }
+                return false;
+            }
             if (isLive && !onButton) {
                 if (code === Key.UP) { changeChannel(1); return true; }
                 if (code === Key.DOWN) { changeChannel(-1); return true; }
@@ -675,7 +776,7 @@ const Player = (() => {
 
         const screen: Page = {
             el,
-            start: () => null,
+            start: () => isAudio ? npButtons.querySelector('[data-k="play"]') as HTMLElement : null,
             onKey: (code) => onKey(code),
             onBack: () => {
                 if (!infoBox.classList.contains('hidden')) { infoBox.classList.add('hidden'); return true; }
@@ -695,7 +796,8 @@ const Player = (() => {
             if (d) seekTo((e.clientX - r.left) / r.width * d);
         });
         api.segments(item.Id).then(s => { segments = s; renderSegments(); });
-        if (!isLive) loadTrickplay();
+        if (!isLive && !isAudio) loadTrickplay();
+        if (isAudio) { audioButtons(); loadLyrics(); }
         load(startSec);
         if (!isLive) SyncPlay.playerOpened(sync);
 

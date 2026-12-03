@@ -125,6 +125,8 @@ function api(req, res) {
         return fs.createReadStream(VIDEO, { start, end }).pipe(res); }
       res.writeHead(200, { 'Content-Type': 'video/webm', 'Content-Length': stat.size, 'Accept-Ranges': 'bytes' }); return fs.createReadStream(VIDEO).pipe(res);
     }
+    if (p === 'Audio/a0/Lyrics') return json({ Metadata: {}, Lyrics: ['Here comes the opening line', 'Second line of the song', '', 'A line after a pause', 'Chorus, everybody', 'Chorus again', 'The last line'].map((t, k) => ({ Text: t, Start: (2 + k * 4) * T })) });
+    if (p === 'Audio/a1/Lyrics') return json({ Metadata: {}, Lyrics: Array.from({ length: 30 }, (_, k) => ({ Text: 'Plain lyric line number ' + (k + 1) })) });
     if (p === 'LiveTv/Recordings') return json({ Items: recordings, TotalRecordCount: recordings.length });
     if (p === 'LiveTv/Timers/Defaults') return json({ ProgramId: q.programId, PrePaddingSeconds: 60, PostPaddingSeconds: 120, ChannelId: 'c0' });
     if (p === 'LiveTv/Timers' && req.method === 'POST') { const b = JSON.parse(body || '{}'); timers.push({ Id: 't' + timers.length + Date.now(), ProgramId: b.ProgramId, Name: 'Recorded show', ChannelName: 'KXAS NBC', StartDate: new Date(Date.now() + 3600000).toISOString(), Status: 'New' }); res.writeHead(204); return res.end(); }
