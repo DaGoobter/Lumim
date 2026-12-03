@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Version (scripts/version.sh: same number on every app built from this commit)
+      - name: "Version (scripts/version.sh: same number on every app built from this commit)"
         run: |
           v=$(scripts/version.sh); IFS=. read -r major minor build <<< "$v"
           echo "BUILD=${{ github.run_number }}" >> $GITHUB_ENV
