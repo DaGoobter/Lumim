@@ -482,7 +482,10 @@ end sub
 
 ' Swap what's playing without leaving the player.
 sub switchTo(it as Object, ticks as Dynamic)
+    wasLive = m.isLive
     endPlayback()
+    ' Live TV: a brand-new player for the new channel, so nothing keeps asking for the old channel's stream.
+    if wasLive then freshVideo()
     closeOptions()
     m.chrome.visible = false
     m.item = it
@@ -527,9 +530,26 @@ sub endPlayback()
     m.video.control = "stop"
 end sub
 
+' Drops the player (and whatever it was loading) and puts a new one in its place.
+sub freshVideo()
+    old = m.video
+    old.unobserveField("state")
+    old.control = "stop"
+    old.content = invalid
+    m.videoHolder.removeChild(old)
+    v = m.videoHolder.createChild("Video")
+    v.width = 1920
+    v.height = 1080
+    v.enableUI = false
+    m.video = v
+    watchVideo()
+end sub
+
 sub stopAndLeave()
     if m.closing then return
     endPlayback()
+    m.video.unobserveField("state")
+    m.video.content = invalid
     m.closing = true
     m.tick.control = "stop"
     m.chromeTimer.control = "stop"
