@@ -62,6 +62,9 @@ sub init()
     m.seekTarget = -1.0
     m.seekAcc = 0
     m.seekSince = 0
+    ' Sleep timer: when to stop (seconds on m.clock, -1 = off), or at the end of this title.
+    m.sleepAt = -1
+    m.sleepAtEnd = false
 end sub
 
 function nowSecs() as Integer
@@ -302,6 +305,11 @@ end sub
 
 ' The end of a title: the next episode starts by itself (after three in a row nobody touched the remote, we ask first).
 sub onFinished()
+    if m.sleepAtEnd
+        m.sleepAtEnd = false
+        stopAndLeave()
+        return
+    end if
     if nextItem() <> invalid
         autoNext()
     else
@@ -414,8 +422,37 @@ sub onTick()
         askStillWatching("live")
         return
     end if
+    if m.sleepAt >= 0 and t >= m.sleepAt
+        m.sleepAt = -1
+        sleepNow()
+        return
+    end if
     if m.chrome.visible then renderChrome()
 end sub
+
+' The sleep timer ran out: a film or episode pauses (and keeps its place); Live TV stops and closes the channel.
+sub sleepNow()
+    if m.isLive
+        toast("Sleep timer: Live TV stopped.")
+        stopAndLeave()
+        return
+    end if
+    if m.video.state = "playing" or m.video.state = "buffering" then m.video.control = "pause"
+    showChrome(5)
+    toast("Sleep timer: paused.")
+end sub
+
+function sleepLabel() as String
+    if m.sleepAtEnd
+        if m.item.Type = "Episode" then return "Sleep timer: end of this episode"
+        return "Sleep timer: end of this video"
+    end if
+    if m.sleepAt < 0 then return "Sleep timer: off"
+    mins = Int((m.sleepAt - nowSecs() + 59) / 60)
+    if mins < 1 then mins = 1
+    if mins = 1 then return "Sleep timer: 1 minute left"
+    return "Sleep timer: " + mins.ToStr() + " minutes left"
+end function
 
 sub askStillWatching(reason as String)
     m.asking = true
@@ -588,6 +625,8 @@ sub openOptions()
         labels.Push("Play from the beginning")
         acts.Push("begin")
     end if
+    labels.Push(sleepLabel())
+    acts.Push("sleep")
     n = nextItem()
     if n <> invalid
         if n.Type = "Episode" then labels.Push("Next episode: " + episodeLabel(n)) else labels.Push("Next: " + titleText(n))
@@ -654,6 +693,30 @@ sub onOption()
             k = k + 1
         end for
         showOptionList("Sound", labels, acts)
+    else if a = "sleep"
+        labels = ["Off", "15 minutes", "30 minutes", "45 minutes", "60 minutes", "90 minutes"]
+        acts = ["slp:0", "slp:15", "slp:30", "slp:45", "slp:60", "slp:90"]
+        if not m.isLive
+            if m.item.Type = "Episode" then labels.Push("End of this episode") else labels.Push("End of this video")
+            acts.Push("slp:end")
+        end if
+        showOptionList("Sleep timer", labels, acts)
+    else if a = "slp:end"
+        m.sleepAt = -1
+        m.sleepAtEnd = true
+        closeOptions()
+        toast("Huefin stops at the end of this one.")
+    else if Left(a, 4) = "slp:"
+        mins = Mid(a, 5).ToInt()
+        m.sleepAtEnd = false
+        if mins > 0
+            m.sleepAt = nowSecs() + mins * 60
+            toast("Sleep timer: " + mins.ToStr() + " minutes.")
+        else
+            m.sleepAt = -1
+            toast("Sleep timer off.")
+        end if
+        closeOptions()
     else if a = "begin"
         closeOptions()
         seekTo(0)
