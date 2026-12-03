@@ -28,6 +28,14 @@ sub init()
     m.upNext = m.top.findNode("upNext")
     m.upNextName = m.top.findNode("upNextName")
     m.upNextCount = m.top.findNode("upNextCount")
+    m.thumbBox = m.top.findNode("thumbBox")
+    m.thumbFrame = m.top.findNode("thumbFrame")
+    m.thumbBg = m.top.findNode("thumbBg")
+    m.thumbClip = m.top.findNode("thumbClip")
+    m.thumbSheet = m.top.findNode("thumbSheet")
+    m.thumbSheet.observeField("loadStatus", "onThumbLoaded")
+    m.trick = invalid
+    m.thumbCell = 0
     m.progress = m.top.findNode("progress")
     m.tune = m.top.findNode("tune")
     m.bannerTimer = m.top.findNode("bannerTimer")
@@ -143,7 +151,12 @@ sub startItem()
     m.upNextFired = false
     m.upNextLeft = -1.0
     load()
-    if not m.isLive then jfGet("MediaSegments/" + m.item.Id, invalid, "seg:" + m.item.Id, "onSegments")
+    m.trick = invalid
+    m.thumbBox.visible = false
+    if not m.isLive
+        jfGet("MediaSegments/" + m.item.Id, invalid, "seg:" + m.item.Id, "onSegments")
+        jfGet("Users/" + m.global.userId + "/Items/" + m.item.Id, { fields: "Trickplay" }, "trick:" + m.item.Id, "onTrickInfo")
+    end if
     if m.item.Type = "Episode" and m.item.SeriesId <> invalid and m.queue = invalid
         jfGet("Shows/" + m.item.SeriesId + "/Episodes", { userId: m.global.userId, startItemId: m.item.Id, limit: 2, fields: "Overview" }, "next:" + m.item.Id, "onNextEp")
     end if
@@ -198,6 +211,91 @@ sub onSegments(e as Object)
     end for
     m.segments = list
     m.segsDrawn = false
+end sub
+
+' Trickplay: { mediaSourceId: { width: { Width, Height, TileWidth, TileHeight, ThumbnailCount, Interval } } }.
+' The smallest size is plenty for a 320-wide picture and kinder to the Roku's memory.
+sub onTrickInfo(e as Object)
+    r = e.getData()
+    if m.item = invalid or r.tag <> "trick:" + m.item.Id then return
+    if r.code <> 200 or r.json = invalid or r.json.Trickplay = invalid then return
+    best = invalid
+    bestSource = ""
+    for each sid in r.json.Trickplay
+        sizes = r.json.Trickplay[sid]
+        if type(sizes) = "roAssociativeArray"
+            for each w in sizes
+                t = sizes[w]
+                ok = type(t) = "roAssociativeArray" and t.Width <> invalid and t.Height <> invalid and t.TileWidth <> invalid and t.TileHeight <> invalid and t.Interval <> invalid
+                if ok and t.Width > 0 and t.Height > 0 and t.TileWidth > 0 and t.TileHeight > 0 and t.Interval > 0
+                    if best = invalid or t.Width < best.Width
+                        best = t
+                        bestSource = sid
+                    end if
+                end if
+            end for
+        end if
+    end for
+    if best = invalid then return
+    m.trick = { width: best.Width, height: best.Height, cols: best.TileWidth, rows: best.TileHeight, interval: best.Interval, count: best.ThumbnailCount, sourceId: bestSource }
+    dispW = 320
+    dispH = Int(best.Height * dispW / best.Width)
+    m.trick.dispW = dispW
+    m.trick.dispH = dispH
+    m.thumbFrame.width = dispW + 8
+    m.thumbFrame.height = dispH + 8
+    m.thumbBg.width = dispW
+    m.thumbBg.height = dispH
+    m.thumbClip.clippingRect = [0, 0, dispW, dispH]
+end sub
+
+sub showThumb(sec as Dynamic)
+    tp = m.trick
+    if tp = invalid
+        m.thumbBox.visible = false
+        return
+    end if
+    frame = Int(sec * 1000 / tp.interval)
+    if tp.count <> invalid and tp.count > 0 and frame > tp.count - 1 then frame = tp.count - 1
+    if frame < 0 then frame = 0
+    per = tp.cols * tp.rows
+    tile = Int(frame / per)
+    m.thumbCell = frame - tile * per
+    url = m.global.server + "/Videos/" + m.item.Id + "/Trickplay/" + tp.width.ToStr() + "/" + tile.ToStr() + ".jpg" + qs({ mediaSourceId: tp.sourceId, ApiKey: m.global.token })
+    if m.thumbSheet.uri <> url
+        m.thumbSheet.visible = false
+        m.thumbSheet.uri = url
+    else
+        placeThumb()
+    end if
+    d = totalSecs()
+    frac = 0.0
+    if d > 0 then frac = sec / d
+    x = 96 + 1728 * frac - tp.dispW / 2
+    if x < 96 then x = 96
+    if x > 1824 - tp.dispW then x = 1824 - tp.dispW
+    m.thumbBox.translation = [x, 866 - tp.dispH - 40]
+    m.thumbBox.visible = true
+end sub
+
+sub onThumbLoaded()
+    if m.thumbSheet.loadStatus = "ready" then placeThumb()
+end sub
+
+' Scales the whole sheet so one picture is 320 wide, then slides it so the wanted picture sits in the window.
+sub placeThumb()
+    tp = m.trick
+    if tp = invalid or m.thumbSheet.loadStatus <> "ready" then return
+    bw = m.thumbSheet.bitmapWidth
+    bh = m.thumbSheet.bitmapHeight
+    if bw = invalid or bh = invalid or bw <= 0 or bh <= 0 then return
+    k = tp.dispW / tp.width
+    m.thumbSheet.width = bw * k
+    m.thumbSheet.height = bh * k
+    col = m.thumbCell mod tp.cols
+    row = Int(m.thumbCell / tp.cols)
+    m.thumbSheet.translation = [-col * tp.dispW, -row * tp.dispH]
+    m.thumbSheet.visible = true
 end sub
 
 ' The episode (or playlist entry) after this one, if there is one.
@@ -726,6 +824,7 @@ sub nudge(dir as Integer)
     if d > 2 and target > d - 2 then target = d - 2
     m.seekTarget = target
     showChrome(5)
+    showThumb(target)
     m.seekTimer.control = "stop"
     m.seekTimer.control = "start"
 end sub
@@ -735,6 +834,7 @@ sub onSeekCommit()
     target = m.seekTarget
     m.seekTarget = -1.0
     m.seekAcc = 0
+    m.thumbBox.visible = false
     seekTo(target)
 end sub
 
@@ -748,6 +848,7 @@ sub cancelSeek()
     m.seekTimer.control = "stop"
     m.seekTarget = -1.0
     m.seekAcc = 0
+    m.thumbBox.visible = false
     renderChrome()
 end sub
 

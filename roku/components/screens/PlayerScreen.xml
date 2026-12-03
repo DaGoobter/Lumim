@@ -27,6 +27,14 @@
         <Rectangle id="bar" width="0" height="8" color="0xA99BFFFF" />
         <Rectangle id="knob" translation="[0,-8]" width="6" height="24" color="0xFFFFFFFF" />
       </Group>
+      <!-- Trickplay picture while picking a spot (cut from the server's tile sheets) -->
+      <Group id="thumbBox" visible="false">
+        <Rectangle id="thumbFrame" translation="[-4,-4]" width="328" height="188" color="0xF6F4FFFF" />
+        <Rectangle id="thumbBg" width="320" height="180" color="0x000000FF" />
+        <Group id="thumbClip" clippingRect="[0,0,320,180]">
+          <Poster id="thumbSheet" />
+        </Group>
+      </Group>
       <Label id="posText" translation="[96,890]" width="400" height="40" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="24" /></Label>
       <Label id="durText" translation="[1424,890]" width="400" height="40" horizAlign="right" color="0xB9B4D6FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="24" /></Label>
       <Label id="hint" translation="[96,950]" width="1728" height="34" color="0x8D88A3FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="20" /></Label>
