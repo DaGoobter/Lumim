@@ -347,12 +347,15 @@ struct TVSettingsView: View {
                     Text("File default").tag("")
                     ForEach(Languages.all, id: \.code) { Text($0.name).tag($0.code) }
                 }
+                .pickerStyle(.menu)
                 Picker("Subtitles", selection: Binding(get: { app.trackPrefs.subtitleMode }, set: { app.trackPrefs.subtitleMode = $0 })) {
                     ForEach(SubtitleMode.allCases) { Text($0.label).tag($0) }
                 }
+                .pickerStyle(.menu)
                 Picker("Subtitle language", selection: Binding(get: { app.trackPrefs.subtitleLanguage }, set: { app.trackPrefs.subtitleLanguage = $0 })) {
                     ForEach(Languages.all, id: \.code) { Text($0.name).tag($0.code) }
                 }
+                .pickerStyle(.menu)
             } header: {
                 Text("Audio & Subtitles")
             } footer: {
