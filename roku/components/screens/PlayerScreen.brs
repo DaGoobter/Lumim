@@ -23,6 +23,11 @@ sub init()
     m.stillWhat = m.top.findNode("stillWhat")
     m.stillButtons = m.top.findNode("stillButtons")
     m.stillCount = m.top.findNode("stillCount")
+    m.skipBox = m.top.findNode("skipBox")
+    m.skipText = m.top.findNode("skipText")
+    m.upNext = m.top.findNode("upNext")
+    m.upNextName = m.top.findNode("upNextName")
+    m.upNextCount = m.top.findNode("upNextCount")
     m.progress = m.top.findNode("progress")
     m.tune = m.top.findNode("tune")
     m.bannerTimer = m.top.findNode("bannerTimer")
@@ -65,6 +70,7 @@ sub init()
     ' Sleep timer: when to stop (seconds on m.clock, -1 = off), or at the end of this title.
     m.sleepAt = -1
     m.sleepAtEnd = false
+    m.segments = []
 end sub
 
 function nowSecs() as Integer
@@ -124,7 +130,20 @@ sub startItem()
         m.hint.text = "OK: pause     Left / right: skip back or ahead     Down or *: options     Back: leave"
     end if
     m.timeline.visible = not m.isLive
+    ' Intro, recap and credits from the server (GET /MediaSegments/{id}); Up Next when the credits start.
+    m.segments = []
+    m.segsDrawn = false
+    m.segMarks.removeChildrenIndex(m.segMarks.getChildCount(), 0)
+    m.outroStart = -1.0
+    m.skipSeg = invalid
+    m.skipDone = {}
+    m.skipBox.visible = false
+    m.upNext.visible = false
+    m.upNextHidden = false
+    m.upNextFired = false
+    m.upNextLeft = -1.0
     load()
+    if not m.isLive then jfGet("MediaSegments/" + m.item.Id, invalid, "seg:" + m.item.Id, "onSegments")
     if m.item.Type = "Episode" and m.item.SeriesId <> invalid and m.queue = invalid
         jfGet("Shows/" + m.item.SeriesId + "/Episodes", { userId: m.global.userId, startItemId: m.item.Id, limit: 2, fields: "Overview" }, "next:" + m.item.Id, "onNextEp")
     end if
@@ -163,6 +182,22 @@ sub onNextEp(e as Object)
             exit for
         end if
     end for
+end sub
+
+sub onSegments(e as Object)
+    r = e.getData()
+    if m.item = invalid or r.tag <> "seg:" + m.item.Id then return
+    if r.code <> 200 or r.json = invalid or r.json.Items = invalid then return
+    list = []
+    for each s in r.json.Items
+        if s.Type <> invalid and s.StartTicks <> invalid and s.EndTicks <> invalid
+            seg = { kind: s.Type, start: s.StartTicks / 10000000.0, finish: s.EndTicks / 10000000.0 }
+            if seg.finish > seg.start then list.Push(seg)
+            if seg.kind = "Outro" and seg.start > 0 and m.outroStart < 0 then m.outroStart = seg.start
+        end if
+    end for
+    m.segments = list
+    m.segsDrawn = false
 end sub
 
 ' The episode (or playlist entry) after this one, if there is one.
@@ -305,12 +340,14 @@ end sub
 
 ' The end of a title: the next episode starts by itself (after three in a row nobody touched the remote, we ask first).
 sub onFinished()
+    m.upNext.visible = false
+    m.skipBox.visible = false
     if m.sleepAtEnd
         m.sleepAtEnd = false
         stopAndLeave()
         return
     end if
-    if nextItem() <> invalid
+    if nextItem() <> invalid and not m.upNextHidden
         autoNext()
     else
         stopAndLeave()
@@ -427,7 +464,114 @@ sub onTick()
         sleepNow()
         return
     end if
+    if not m.isLive and m.started
+        p = m.video.position
+        checkUpNext(p)
+        if m.closing or m.asking then return
+        checkSkip(p)
+    end if
     if m.chrome.visible then renderChrome()
+end sub
+
+' Where the credits start: the server's marker, else the last 15 seconds (then the next one only starts at the real end).
+function creditsStart(d as Float) as Float
+    if m.outroStart >= 0 then return m.outroStart
+    if d > 120 then return d - 15
+    return -1.0
+end function
+
+sub checkUpNext(p as Float)
+    n = nextItem()
+    d = totalSecs()
+    at = creditsStart(d)
+    if n = invalid or m.upNextHidden or m.upNextFired or m.sleepAtEnd or at < 0 or p < at
+        m.upNext.visible = false
+        return
+    end if
+    if not m.upNext.visible
+        nm = titleText(n)
+        if n.Type = "Episode"
+            nm = episodeLabel(n)
+            if n.Name <> invalid then nm = nm + "   " + n.Name
+        end if
+        m.upNextName.text = nm
+        m.upNext.visible = true
+        m.upNextLeft = 10.0
+    end if
+    if m.outroStart >= 0
+        ' With a credits marker: ten seconds, then the next one.
+        if m.video.state = "playing" then m.upNextLeft = m.upNextLeft - 0.5
+        if m.upNextLeft <= 0
+            m.upNext.visible = false
+            m.upNextFired = true
+            autoNext()
+            return
+        end if
+        secs = Int(m.upNextLeft + 0.99)
+    else
+        secs = Int(d - p + 0.99)
+        if secs < 0 then secs = 0
+    end if
+    m.upNextCount.text = "Starts in " + secs.ToStr() + " s"
+end sub
+
+sub checkSkip(p as Float)
+    seg = invalid
+    for each s in m.segments
+        k = s.kind
+        skippable = (k = "Intro" or k = "Recap" or k = "Preview" or k = "Commercial" or (k = "Outro" and not m.upNext.visible))
+        if skippable and p >= s.start and p < s.finish - 1 and m.skipDone[segKey(s)] = invalid then seg = s
+    end for
+    m.skipSeg = seg
+    if seg = invalid
+        m.skipBox.visible = false
+        return
+    end if
+    k = seg.kind
+    if k = "Recap"
+        m.skipText.text = "Skip Recap"
+    else if k = "Preview"
+        m.skipText.text = "Skip Preview"
+    else if k = "Commercial"
+        m.skipText.text = "Skip Ad"
+    else if k = "Outro"
+        m.skipText.text = "Skip Credits"
+    else
+        m.skipText.text = "Skip Intro"
+    end if
+    m.skipBox.visible = true
+end sub
+
+function segKey(s as Object) as String
+    return s.kind + Str(Int(s.start))
+end function
+
+sub doSkip()
+    seg = m.skipSeg
+    if seg = invalid then return
+    m.skipDone[segKey(seg)] = true
+    m.skipSeg = invalid
+    m.skipBox.visible = false
+    target = seg.finish
+    d = totalSecs()
+    if d > 2 and target > d - 1 then target = d - 1
+    seekTo(target)
+end sub
+
+sub drawSegments(d as Float)
+    m.segsDrawn = true
+    m.segMarks.removeChildrenIndex(m.segMarks.getChildCount(), 0)
+    for each s in m.segments
+        if s.kind = "Intro" or s.kind = "Recap" or s.kind = "Outro"
+            r = m.segMarks.createChild("Rectangle")
+            r.translation = [1728 * s.start / d, 0]
+            w = 1728 * (s.finish - s.start) / d
+            if w < 4 then w = 4
+            r.width = w
+            r.height = 8
+            r.color = "0xFFD27ACC"
+        end if
+    end for
 end sub
 
 ' The sleep timer ran out: a film or episode pauses (and keeps its place); Live TV stops and closes the channel.
@@ -544,6 +688,7 @@ sub renderChrome()
     m.knob.translation = [1728 * frac - 3, -8]
     m.posText.text = formatTime(Int(p))
     if d > 0 then m.durText.text = formatTime(Int(d)) else m.durText.text = ""
+    if not m.segsDrawn and d > 0 and m.segments.Count() > 0 then drawSegments(d)
 end sub
 
 sub togglePause()
@@ -816,6 +961,12 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
             cancelSeek()
             return true
         end if
+        if m.upNext.visible
+            ' Keep watching the credits; this time the player closes at the end.
+            m.upNextHidden = true
+            m.upNext.visible = false
+            return true
+        end if
         stopAndLeave()
         return true
     end if
@@ -847,6 +998,12 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
     else if key = "OK"
         if m.seekTarget >= 0
             onSeekCommit()
+        else if m.upNext.visible
+            m.upNext.visible = false
+            m.upNextFired = true
+            playNext()
+        else if m.skipBox.visible
+            doSkip()
         else
             togglePause()
         end if

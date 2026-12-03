@@ -32,6 +32,22 @@
       <Label id="hint" translation="[96,950]" width="1728" height="34" color="0x8D88A3FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="20" /></Label>
     </Group>
 
+    <!-- Skip Intro / Recap / Credits (the server's media segments) -->
+    <Group id="skipBox" visible="false" translation="[1424,560]">
+      <Rectangle width="400" height="84" color="0xF6F4FFFF" />
+      <Label id="skipText" translation="[24,0]" width="260" height="84" vertAlign="center" color="0x07060FFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="28" /></Label>
+      <Label translation="[290,0]" width="86" height="84" horizAlign="right" vertAlign="center" color="0x5A5470FF" text="OK"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="22" /></Label>
+    </Group>
+
+    <!-- Up Next, when the credits start -->
+    <Group id="upNext" visible="false" translation="[1144,440]">
+      <Rectangle width="680" height="210" color="0x0E0C1EF0" />
+      <Label translation="[32,22]" width="620" height="34" color="0xB9B4D6FF" text="Up next"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="22" /></Label>
+      <Label id="upNextName" translation="[32,58]" width="620" height="44" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="30" /></Label>
+      <Label id="upNextCount" translation="[32,108]" width="620" height="34" color="0xA99BFFFF"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="22" /></Label>
+      <Label translation="[32,150]" width="620" height="34" color="0x8D88A3FF" text="OK: play now     Back: keep watching"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="20" /></Label>
+    </Group>
+
     <!-- Live TV channel banner -->
     <Group id="banner" visible="false" translation="[96,60]">
       <Rectangle id="bannerBg" width="900" height="90" color="0x000000A0" />
