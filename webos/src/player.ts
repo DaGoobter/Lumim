@@ -58,6 +58,8 @@ const Sleep = {
     },
 };
 
+const SKIP_LABELS: { [type: string]: string } = { Intro: 'Skip Intro', Recap: 'Skip Recap', Preview: 'Skip Preview', Commercial: 'Skip Ad', Outro: 'Skip Credits' };
+
 const Player = (() => {
     let active: ReturnType<typeof build> | null = null;
 
@@ -105,6 +107,7 @@ const Player = (() => {
         let segments: { Type: string; StartTicks: number; EndTicks: number }[] = [];
         let skipped: { [k: string]: boolean } = {};
         let nextEp: Item | null | undefined;
+        let nextEpLoaded = false;
         let upNextShown = false, upNextCancelled = false;
         let loadRun = 0;
         let tracksChosen = false;
@@ -296,23 +299,28 @@ const Player = (() => {
             clear(segLayer);
             const d = duration; if (!d) return;
             for (const s of segments) {
-                if (s.Type !== 'Intro' && s.Type !== 'Recap' && s.Type !== 'Outro') continue;
+                if (!SKIP_LABELS[s.Type]) continue;
                 const a = s.StartTicks / 1e7 / d * 100, w = (s.EndTicks - s.StartTicks) / 1e7 / d * 100;
                 segLayer.appendChild(h('div', { class: 'seg', style: { left: a + '%', width: w + '%' } }));
             }
         }
 
-        // Intro / recap skipping (needs the server to know where they are, e.g. the Intro Skipper plugin).
+        // Skipping intros, recaps, previews and credits (Jellyfin's media segments: the server needs to know where
+        // they are, e.g. from the Intro Skipper plugin). At the credits of an episode with one after it, Up Next
+        // shows instead; Skip Credits is for films, the last episode, or after Up Next was hidden.
         let skipFor = '';
+        function creditsSkippable(): boolean { return item.Type !== 'Episode' || upNextCancelled || Sleep.atEnd || (nextEpLoaded && !nextEp); }
         function checkSegments(t: number): void {
             const mode = Prefs.skipIntro();
-            const seg = mode === 'off' ? null : segments.find(s => (s.Type === 'Intro' || s.Type === 'Recap') && t >= s.StartTicks / 1e7 && t < s.EndTicks / 1e7 - 1);
+            const seg = mode === 'off' || isLive ? null : segments.find(s => !!SKIP_LABELS[s.Type] && t >= s.StartTicks / 1e7 && t < s.EndTicks / 1e7 - 1
+                && (s.Type !== 'Outro' || creditsSkippable()));
             const key = seg ? seg.Type + seg.StartTicks : '';
             if (key === skipFor) return;
             skipFor = key; clear(skipBox);
             if (!seg) return;
-            if (mode === 'auto' && !skipped[key]) { skipped[key] = true; seekTo(seg.EndTicks / 1e7); toast('Skipped the ' + seg.Type.toLowerCase()); return; }
-            const b = button('Skip ' + (seg.Type === 'Recap' ? 'Recap' : 'Intro'), () => { skipped[key] = true; seekTo(seg.EndTicks / 1e7); clear(skipBox); skipFor = ''; }, { primary: true });
+            const auto = mode === 'auto' && (seg.Type === 'Intro' || seg.Type === 'Recap' || seg.Type === 'Preview');
+            if (auto && !skipped[key]) { skipped[key] = true; seekTo(seg.EndTicks / 1e7); toast('Skipped the ' + seg.Type.toLowerCase()); return; }
+            const b = button(SKIP_LABELS[seg.Type], () => { skipped[key] = true; seekTo(seg.EndTicks / 1e7); clear(skipBox); skipFor = ''; }, { primary: true });
             skipBox.appendChild(b);
             if (!controlsOpen && !Nav.hasModal()) Nav.focus(b);
         }
@@ -325,7 +333,7 @@ const Player = (() => {
             // this one has really ended (same rule as the Apple apps).
             const at = outro ? outro.StartTicks / 1e7 : d - 15;
             if (t < at || t > d - 2) return;
-            if (nextEp === undefined) { nextEp = null; api.episodeAfter(item).then(n => { nextEp = n; }); return; }
+            if (nextEp === undefined) { nextEp = null; api.episodeAfter(item).then(n => { nextEp = n; nextEpLoaded = true; }); return; }
             if (!nextEp) return;
             upNextShown = true;
             const n = nextEp;

@@ -65,8 +65,10 @@ function settingsScreen(): Page {
         body.appendChild(langNote);
         body.appendChild(row('Subtitle size', { 38: 'Small', 46: 'Medium', 56: 'Large', 66: 'Extra large' }[Prefs.subSize()] || 'Medium', () => choose('Subtitle size', [
             { label: 'Small', value: 38 }, { label: 'Medium', value: 46 }, { label: 'Large', value: 56 }, { label: 'Extra large', value: 66 }], Prefs.subSize(), v => Store.set('subs.size', v))));
-        body.appendChild(row('Skip intros and recaps', { ask: 'Show a Skip button', auto: 'Skip automatically', off: 'Off' }[Prefs.skipIntro()] || '', () => choose('Skip intros and recaps', [
-            { label: 'Show a Skip button', value: 'ask' }, { label: 'Skip automatically', value: 'auto' }, { label: 'Off', value: 'off' }], Prefs.skipIntro(), v => Store.set('skip.intro', v))));
+        body.appendChild(row('Skip intros and credits', { ask: 'Show a Skip button', auto: 'Skip intros automatically', off: 'Off' }[Prefs.skipIntro()] || '', () => choose('Skip intros and credits', [
+            { label: 'Show a Skip button', value: 'ask', sub: 'Skip Intro, Skip Recap and Skip Credits, when the server knows where they are' },
+            { label: 'Skip intros automatically', value: 'auto', sub: 'Intros, recaps and previews; credits still show a button (or Up Next)' },
+            { label: 'Off', value: 'off' }], Prefs.skipIntro(), v => Store.set('skip.intro', v))));
         body.appendChild(row('Play the next episode', Prefs.autoNext() ? 'Automatically' : 'Ask', () => { Store.set('autoNext', !Prefs.autoNext()); render(); }));
 
         body.appendChild(h('h2', null, 'Profiles'));

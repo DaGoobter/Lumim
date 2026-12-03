@@ -91,7 +91,8 @@ function api(req, res) {
       if (b.SubtitleStreamIndex === 4) { s.TranscodingUrl = '/Videos/' + it.Id + '/stream.webm?static=true&burn=4'; s.SupportsDirectStream = false; s.TranscodeReasons = ['SubtitleCodecNotSupported']; }
       return json({ MediaSources: [s], PlaySessionId: 'ps' + Date.now() });
     }
-    if ((m = /^MediaSegments\/(\w+)$/.exec(p))) return json({ Items: m[1].startsWith('e') ? [{ Type: 'Intro', StartTicks: 3 * T, EndTicks: 12 * T }, { Type: 'Outro', StartTicks: 24 * T, EndTicks: 30 * T }] : [] });
+    if ((m = /^MediaSegments\/(\w+)$/.exec(p))) return json({ Items: m[1].startsWith('e') ? [{ Type: 'Intro', StartTicks: 3 * T, EndTicks: 12 * T }, { Type: 'Outro', StartTicks: 24 * T, EndTicks: 30 * T }]
+      : m[1].startsWith('m') ? [{ Type: 'Outro', StartTicks: 22 * T, EndTicks: 30 * T }] : [] });
     if (/Subtitles\/\d+\/0\/Stream\.vtt$/.test(p)) { res.writeHead(200, { 'Content-Type': 'text/vtt' }); return res.end('WEBVTT\n\n00:00:01.000 --> 00:00:20.000\nHello from the subtitles.\n<i>Second line</i>\n'); }
     if (/^Videos\/\w+\/stream/.test(p)) {
       const stat = fs.statSync(VIDEO); const range = req.headers.range;
