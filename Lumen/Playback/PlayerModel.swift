@@ -226,6 +226,8 @@ final class PlayerModel {
     /// Pause when this episode/movie ends instead of playing the next one.
     private(set) var sleepAtEnd = false
     @ObservationIgnored private var sleepTask: Task<Void, Never>?
+    /// "Are you still watching?" after 3 episodes in a row or 3 hours of live TV with no input.
+    let stillWatching = StillWatching()
 
     func setSpeed(_ value: Float) {
         speed = value
@@ -268,6 +270,10 @@ final class PlayerModel {
 
     func start() async {
         PlayerModel.active = self
+        stillWatching.onNote = { [weak self] in self?.diary.note($0) }
+        stillWatching.onTimeout = { [weak self] in
+            Task { @MainActor [weak self] in await self?.stopForNobodyWatching() }
+        }
         AudioPlayer.shared.stop()   // video takes over from any music/audiobook
         try? AVAudioSession.sharedInstance().setActive(true)
         uiTimeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
@@ -296,7 +302,7 @@ final class PlayerModel {
             Task { @MainActor [weak self] in
                 guard let self, !self.isLive, (note.object as? AVPlayerItem) === self.player.currentItem else { return }
                 if self.sleepAtEnd { self.sleepAtEnd = false; return }
-                if self.nextEpisode != nil, !self.upNextDismissed { await self.playNextEpisode() }
+                if self.nextEpisode != nil, !self.upNextDismissed { await self.playNextEpisode(automatic: true) }
             }
         }
         await load(startTicks: request.startTicks)
@@ -402,7 +408,7 @@ final class PlayerModel {
         }
         _ = next.id
         if PlaybackPrefs.autoSkipCredits, isPlaying, outroStart != nil {
-            Task { await playNextEpisode() }
+            Task { await playNextEpisode(automatic: true) }
             return
         }
         if upNextShownAt == nil { upNextShownAt = Date() }
@@ -411,7 +417,7 @@ final class PlayerModel {
             ? Self.upNextSeconds - Int(Date().timeIntervalSince(upNextShownAt ?? Date()))
             : Int((duration - currentTime).rounded(.up))   // no credits marker: count down to the real end
         upNextCountdown = max(0, left)
-        if left <= 0 { Task { await playNextEpisode() } }
+        if left <= 0 { Task { await playNextEpisode(automatic: true) } }
     }
 
     /// The chapter the given time falls in.
@@ -453,9 +459,19 @@ final class PlayerModel {
     }
 
     /// Ends this episode (saving progress) and starts the next one in the same player.
-    func playNextEpisode() async {
+    /// `automatic`: started by itself (countdown, credits skipped, end reached), not by a tap.
+    func playNextEpisode(automatic: Bool = false) async {
         guard let next = nextEpisode, !stopped else { return }
         await switchItem(next, startTicks: 0)
+        if automatic { stillWatching.episodeAutoplayed() } else { stillWatching.userActed() }
+    }
+
+    /// Nobody answered "Are you still watching?": stop properly (server told, live tuner closed) and leave the player.
+    private func stopForNobodyWatching() async {
+        guard !stopped else { return }
+        if PiPSession.shared.owns(self) { await PiPSession.shared.endForNewVideo(); return }
+        if PlayerModel.active === self { PlayerModel.requestClose() }
+        await stop()
     }
 
     /// Swap what's playing without closing the player (next episode, or Watch Together changing the video).
@@ -555,6 +571,7 @@ final class PlayerModel {
             duration = Double(ticks) / 10_000_000
         }
         isPlaying = player.timeControlStatus != .paused
+        stillWatching.check(live: isLive && isPlaying)
         if let size = player.currentItem?.presentationSize, size != .zero { videoSize = size }
         checkPicture()
         updateNowPlaying()
@@ -601,16 +618,17 @@ final class PlayerModel {
 
     private func setupRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
+        // Headphone, lock screen and Control Center buttons count as someone being there.
         remoteTargets = [
-            center.playCommand.addTarget { [weak self] _ in Task { @MainActor in self?.player.play() }; return .success },
-            center.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.player.pause() }; return .success },
-            center.togglePlayPauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.togglePlay() }; return .success },
-            center.skipForwardCommand.addTarget { [weak self] _ in Task { @MainActor in self?.skip(by: 10) }; return .success },
-            center.skipBackwardCommand.addTarget { [weak self] _ in Task { @MainActor in self?.skip(by: -10) }; return .success },
+            center.playCommand.addTarget { [weak self] _ in Task { @MainActor in self?.stillWatching.userActed(); self?.player.play() }; return .success },
+            center.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.stillWatching.userActed(); self?.player.pause() }; return .success },
+            center.togglePlayPauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.stillWatching.userActed(); self?.togglePlay() }; return .success },
+            center.skipForwardCommand.addTarget { [weak self] _ in Task { @MainActor in self?.stillWatching.userActed(); self?.skip(by: 10) }; return .success },
+            center.skipBackwardCommand.addTarget { [weak self] _ in Task { @MainActor in self?.stillWatching.userActed(); self?.skip(by: -10) }; return .success },
             center.changePlaybackPositionCommand.addTarget { [weak self] event in
                 if let e = event as? MPChangePlaybackPositionCommandEvent {
                     let pos = e.positionTime
-                    Task { @MainActor in self?.seek(to: pos) }
+                    Task { @MainActor in self?.stillWatching.userActed(); self?.seek(to: pos) }
                 }
                 return .success
             },
@@ -1059,6 +1077,7 @@ final class PlayerModel {
         diary.end(client: client)
         if PlayerModel.active === self { PlayerModel.active = nil }
         sleepTask?.cancel()
+        stillWatching.cancel()
         SyncPlayManager.shared.unbind(self)
         liveWatchdog?.cancel()
         if let vodEndObserver { NotificationCenter.default.removeObserver(vodEndObserver) }

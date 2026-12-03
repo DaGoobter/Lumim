@@ -42,6 +42,8 @@ final class EnginePlayerModel {
     /// 100 = normal, up to 200 = boosted.
     private(set) var volume: Int32 = 100
     private(set) var segments: [MediaSegment] = []
+    /// "Are you still watching?" after 3 episodes in a row start by themselves with no input.
+    let stillWatching = StillWatching()
     /// Up Next: the following episode and the seconds left before it starts by itself.
     private(set) var nextEpisode: BaseItem?
     private(set) var upNextCountdown: Int?
@@ -139,6 +141,12 @@ final class EnginePlayerModel {
     func start() async {
         AudioPlayer.shared.stop()
         try? AVAudioSession.sharedInstance().setActive(true)
+        stillWatching.onNote = { [weak self] in self?.diary.note($0) }
+        // Nobody answered: close the player the normal way (it reports the stop to the server).
+        stillWatching.onTimeout = { [weak self] in
+            guard let self, !self.stopped else { return }
+            if let close = self.closeScreen { close() } else { Task { await self.stop() } }
+        }
         poll = Task { [weak self] in
             var n = 0
             while !Task.isCancelled {
@@ -476,23 +484,24 @@ final class EnginePlayerModel {
             if upNextCountdown != nil, currentTime < (creditsStart ?? .infinity) { upNextCountdown = nil; upNextShownAt = nil }
             return
         }
-        if PlaybackPrefs.autoSkipCredits, isPlaying, outroStart != nil { Task { await playNextEpisode() }; return }
+        if PlaybackPrefs.autoSkipCredits, isPlaying, outroStart != nil { Task { await playNextEpisode(automatic: true) }; return }
         if upNextShownAt == nil { upNextShownAt = Date() }
         guard isPlaying else { return }   // the countdown waits while paused
         let left = outroStart != nil
             ? 10 - Int(Date().timeIntervalSince(upNextShownAt ?? Date()))
             : Int((duration - currentTime).rounded(.up))   // no credits marker: count down to the real end
         upNextCountdown = max(0, left)
-        if left <= 0 { Task { await playNextEpisode() } }
+        if left <= 0 { Task { await playNextEpisode(automatic: true) } }
     }
 
     /// "Watch Credits": hide the card and let this episode finish.
     func dismissUpNext() { upNextDismissed = true; upNextCountdown = nil }
 
     /// Ends this episode (saving progress) and starts the next one in the same player.
-    func playNextEpisode() async {
+    func playNextEpisode(automatic: Bool = false) async {
         guard let next = nextEpisode, !stopped, !switching else { return }
         await advance(to: next)
+        if automatic { stillWatching.episodeAutoplayed() } else { stillWatching.userActed() }
     }
 
     private func finished() async {
@@ -503,6 +512,7 @@ final class EnginePlayerModel {
             await report("Sessions/Playing/Stopped"); return
         }
         await advance(to: next)
+        stillWatching.episodeAutoplayed()
     }
 
     private func advance(to next: BaseItem) async {
@@ -553,6 +563,7 @@ final class EnginePlayerModel {
 
     func stop() async {
         guard !stopped else { return }
+        stillWatching.cancel()
         UIApplication.shared.isIdleTimerDisabled = false
         #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
         if let native = player as? NativeCore { diary.note(native.frameReport) }
@@ -784,8 +795,15 @@ struct EnginePlayerScreen: View {
                     .opacity(controlsVisible || !model.isPlaying ? 1 : 0)
                     .allowsHitTesting(controlsVisible || !model.isPlaying)
                     .animation(.easeInOut(duration: 0.25), value: controlsVisible)
+                if let left = model.stillWatching.secondsLeft {
+                    StillWatchingCard(secondsLeft: left,
+                                      onContinue: { model.stillWatching.keepWatching(); scheduleHide() },
+                                      onStop: { model.stillWatching.cancel(); close() })
+                }
             }
         }
+        .background { InputSpy { model?.stillWatching.userActed() } }
+        .animation(.easeInOut(duration: 0.25), value: model?.stillWatching.isAsking)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: RunLoop.main)) { _ in

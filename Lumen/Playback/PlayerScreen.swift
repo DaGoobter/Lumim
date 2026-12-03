@@ -158,6 +158,12 @@ struct AppleVideoPlayerScreen: View {
                         .opacity(controlsVisible || pinControls ? 1 : 0)
                         .allowsHitTesting(controlsVisible || pinControls)
                         .animation(.easeInOut(duration: 0.25), value: controlsVisible)
+
+                    if let left = model.stillWatching.secondsLeft {
+                        StillWatchingCard(secondsLeft: left,
+                                          onContinue: { model.stillWatching.keepWatching(); scheduleHide() },
+                                          onStop: { model.stillWatching.cancel(); close() })
+                    }
                 }
 
                 // Hosts the system volume control (also hides the big system volume overlay while watching).
@@ -176,6 +182,8 @@ struct AppleVideoPlayerScreen: View {
                 }
             }
         }
+        .background { InputSpy { model?.stillWatching.userActed() } }
+        .animation(.easeInOut(duration: 0.25), value: model?.stillWatching.isAsking)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task {

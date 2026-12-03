@@ -140,6 +140,8 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         let back = UITapGestureRecognizer(target: self, action: #selector(menuTapped))
         back.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
         root.addGestureRecognizer(back)
+        // Any click or swipe on the remote means someone is watching ("Are you still watching?").
+        root.addGestureRecognizer(InputSpyRecognizer { [weak self] in self?.model.stillWatching.userActed() })
     }
     @objc private func menuTapped() { onMenu() }
 
@@ -212,6 +214,10 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         attachCore()
         watchOverlay()
         model.onCoreChange = { [weak self] in self?.attachCore() }
+        model.stillWatching.onAsk = { [weak self] in
+            guard let self else { return }
+            StillWatchingAlert.present(from: self, watching: self.model.stillWatching)
+        }
         model.displayInfo = { [weak self] in
             let m = self?.view.window?.avDisplayManager
             return "TV refresh \(UIScreen.main.maximumFramesPerSecond) Hz · Match Content \(m?.isDisplayCriteriaMatchingEnabled == true ? "on" : "off")"

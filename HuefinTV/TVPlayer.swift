@@ -21,6 +21,8 @@ final class PlayerModel {
     /// The video is ready: the screen can put Apple's player up.
     @ObservationIgnored var onReadyForPicture: (() -> Void)?
     @ObservationIgnored var playerOnScreen: (() -> Bool)?
+    /// "Are you still watching?" after 3 episodes in a row or 3 hours of live TV with no remote input.
+    let stillWatching = StillWatching()
 
     @ObservationIgnored private let app: AppState
     @ObservationIgnored private var client: JellyfinClient? { app.client }
@@ -114,6 +116,9 @@ final class PlayerModel {
         diary = PlaybackDiary(player: "Apple's player", title: request.item.name ?? "")
         pendingSeek = request.startTicks
         PlayerModel.active = self
+        stillWatching.onNote = { [weak self] in self?.trace($0) }
+        // Nobody answered: stop properly (server told, live tuner closed) and leave the player.
+        stillWatching.onTimeout = { [weak self] in self?.close() }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] t in
             Task { @MainActor in self?.tick(t.seconds) }
         }
@@ -350,8 +355,9 @@ final class PlayerModel {
         if PlaybackPrefs.autoSkipCredits, !autoNextDisabled, nextEpisode != nil, let outro = segments.first(where: { $0.type == "Outro" }),
            seconds >= outro.start, seconds < outro.end - 1, isPlaying, !SyncPlayManager.shared.controls(self) {
             autoNextDisabled = true
-            Task { await playNext() }
+            Task { await playNext(automatic: true) }
         }
+        stillWatching.check(live: isLive && isPlaying)
         let label = activeSkip == nil ? nil : skipLabel
         let upNext = showUpNext
         let key = "\(label ?? "")|\(upNext)"
@@ -422,17 +428,19 @@ final class PlayerModel {
         }
     }
 
-    func playNext() async {
+    /// `automatic`: started by itself (credits skipped or the end reached), not by pressing Next Episode.
+    func playNext(automatic: Bool = false) async {
         guard let next = nextEpisode else { return }
         await report("Sessions/Playing/Stopped", force: true)
         let start = (next.progress ?? 0) < 0.9 ? next.resumeTicks : 0
         await load(next, startTicks: start)
+        if automatic { stillWatching.episodeAutoplayed() } else { stillWatching.userActed() }
     }
 
     private func finished() async {
         await report("Sessions/Playing/Stopped", force: true)
         if isLive { if await reconnectLive() { return }; close(); return }
-        if nextEpisode != nil && !autoNextDisabled && !SyncPlayManager.shared.controls(self) { await playNext() } else if !SyncPlayManager.shared.controls(self) { close() }
+        if nextEpisode != nil && !autoNextDisabled && !SyncPlayManager.shared.controls(self) { await playNext(automatic: true) } else if !SyncPlayManager.shared.controls(self) { close() }
     }
 
     private func report(_ path: String, force: Bool = false) async {
@@ -469,6 +477,7 @@ final class PlayerModel {
     func close() {
         guard !closed else { return }
         closed = true
+        stillWatching.cancel()
         diary.end(client: client)
         SyncPlayManager.shared.unbind(self)
         if PlayerModel.active === self { PlayerModel.active = nil }
@@ -577,6 +586,12 @@ struct TVPlayerView: UIViewControllerRepresentable {
             model.trace("Apple's player was dismissed"); model.onClose?()
         }
         model.onReadyForPicture = { [weak host] in host?.showPlayerIfReady() }
+        // Any click or swipe on the remote means someone is watching; the question shows over the player.
+        vc.view.addGestureRecognizer(InputSpyRecognizer { [weak model] in model?.stillWatching.userActed() })
+        model.stillWatching.onAsk = { [weak vc, weak model] in
+            guard let vc, let model else { return }
+            StillWatchingAlert.present(from: vc, watching: model.stillWatching)
+        }
         model.playerOnScreen = { [weak host] in host?.isShowingPlayer ?? false }
         host.isReady = { [weak model] in model.map { !$0.isLoading && $0.errorMessage == nil } ?? false }
         host.onCantShow = { [weak model] in model?.trace("couldn't put the player back on screen; stopping"); model?.close() }
