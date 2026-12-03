@@ -428,6 +428,9 @@ struct NowPlayingView: View {
     @Environment(AudioPlayer.self) private var audio
     @Environment(\.dismiss) private var dismiss
     @State private var showQueue = false
+    @State private var showLyrics = false
+    /// The current song's lyrics (nil = none on the server, so no Lyrics button).
+    @State private var lyrics: Lyrics?
     @State private var volume = SystemVolume()
 
     var body: some View {
@@ -450,6 +453,11 @@ struct NowPlayingView: View {
                             queueHeader(item: item, artURL: artURL)
                                 .padding(.top, geo.safeAreaInsets.top + 24)
                             queueList
+                        } else if showLyrics, let lyrics {
+                            queueHeader(item: item, artURL: artURL)
+                                .padding(.top, geo.safeAreaInsets.top + 24)
+                            LyricsView(lyrics: lyrics, time: audio.currentTime, duration: audio.duration) { audio.seek(to: $0) }
+                                .padding(.horizontal, 28)
                         } else {
                             // Full-width artwork that fades into the background.
                             Color.clear
@@ -484,9 +492,20 @@ struct NowPlayingView: View {
             }
             .foregroundStyle(.white)
             .overlay(alignment: .topLeading) { SystemVolumeHost(volume: volume).frame(width: 1, height: 1).clipped().opacity(0.01).allowsHitTesting(false) }
+            .task(id: item.id) { await loadLyrics(for: item) }
         } else {
             Color.black.onAppear { dismiss() }
         }
+    }
+
+    /// Lyrics for the song now playing; the Lyrics button only shows when the server has some.
+    private func loadLyrics(for item: BaseItem) async {
+        lyrics = nil
+        guard !item.isAudiobook, let client = app.client else { showLyrics = false; return }
+        let found = await client.lyrics(itemId: item.id)
+        guard !Task.isCancelled, audio.current?.id == item.id else { return }
+        lyrics = found
+        if found == nil { showLyrics = false }
     }
 
     private func titleRow(item: BaseItem) -> some View {
@@ -581,9 +600,21 @@ struct NowPlayingView: View {
                     Color.clear.frame(width: 44, height: 32)
                 }
                 Spacer()
+                if lyrics != nil {
+                    Button {
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showLyrics.toggle(); if showLyrics { showQueue = false } }
+                    } label: {
+                        Image(systemName: "quote.bubble")
+                            .font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 32)
+                            .background(Color.white.opacity(showLyrics ? 0.25 : 0), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .accessibilityLabel("Lyrics")
+                    Spacer()
+                }
                 RoutePicker().frame(width: 32, height: 32)
                 Spacer()
-                Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showQueue.toggle() } } label: {
+                Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showQueue.toggle(); if showQueue { showLyrics = false } } } label: {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 18, weight: .semibold))
                         .frame(width: 44, height: 32)

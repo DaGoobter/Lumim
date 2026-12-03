@@ -142,38 +142,120 @@ struct TVArtistView: View {
     }
 }
 
-/// Full-screen Now Playing with the DJ's line.
+/// Full-screen Now Playing: the artwork, song, artist and album, a progress bar with times, the transport buttons,
+/// the DJ's line, and the lyrics (lit up line by line when they're synced).
 struct TVNowPlaying: View {
     @Environment(AppState.self) private var app
     @Environment(AudioPlayer.self) private var audio
+    @State private var lyrics: Lyrics?
+    @FocusState private var focused: Control?
+    private enum Control: Hashable { case previous, playPause, next, stop }
+
     var body: some View {
         ZStack {
             if let cur = audio.current {
                 TVImage(url: app.client?.albumArtURL(for: cur, width: 600)).blur(radius: 80).opacity(0.5).ignoresSafeArea()
-                HStack(spacing: 90) {
-                    TVImage(url: app.client?.albumArtURL(for: cur, width: 1000)).frame(width: 520, height: 520).clipShape(RoundedRectangle(cornerRadius: 26))
-                    VStack(alignment: .leading, spacing: 24) {
-                        if let s = audio.station { Text("Playing from \(s.name)").foregroundStyle(Theme.violet) }
-                        Text(cur.name ?? "").font(.system(size: 46, weight: .heavy)).lineLimit(2)
-                        Text(cur.artistLine ?? "").font(.sora(.title3)).foregroundStyle(.secondary)
-                        if let line = audio.djLine {
-                            HStack(alignment: .top, spacing: 14) { Image(systemName: "mic.fill").foregroundStyle(Theme.violet); Text(line) }
-                                .padding(24).background(Theme.card, in: RoundedRectangle(cornerRadius: 20))
+                LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+                if let lyrics {
+                    HStack(alignment: .center, spacing: 90) {
+                        VStack(alignment: .leading, spacing: 26) {
+                            artwork(cur, size: 440)
+                            details(cur)
                         }
-                        if audio.duration > 0 { ProgressView(value: min(audio.currentTime, audio.duration), total: audio.duration).tint(Theme.violet) }
-                        HStack(spacing: 40) {
-                            Button { audio.previous() } label: { Image(systemName: "backward.fill") }.hueAction()
-                            Button { audio.togglePlay() } label: { Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill") }.hueAction(primary: true, hue: Theme.violet)
-                            Button { audio.next() } label: { Image(systemName: "forward.fill") }.hueAction()
-                            Button { audio.stop() } label: { Image(systemName: "stop.fill") }.hueAction()
-                        }
-                    }.frame(maxWidth: 900, alignment: .leading)
+                        .frame(width: 640, alignment: .leading)
+                        LyricsView(lyrics: lyrics, time: audio.currentTime, duration: audio.duration, fontSize: 40, lineSpacing: 26)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .padding(.horizontal, 100).padding(.vertical, 60)
+                } else {
+                    HStack(spacing: 90) {
+                        artwork(cur, size: 560)
+                        details(cur).frame(maxWidth: 900, alignment: .leading)
+                    }
+                    .padding(.horizontal, 100)
                 }
             } else {
                 Text("Nothing playing").font(.sora(.title2)).foregroundStyle(.secondary)
             }
         }
         .background(Theme.background.ignoresSafeArea())
+        .onPlayPauseCommand { audio.togglePlay() }
+        .task(id: audio.current?.id) { await loadLyrics() }
+        .onAppear { focused = .playPause }
+    }
+
+    private func artwork(_ cur: BaseItem, size: CGFloat) -> some View {
+        TVImage(url: app.client?.albumArtURL(for: cur, width: 1000))
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 26))
+            .shadow(color: .black.opacity(0.45), radius: 30, y: 14)
+            .scaleEffect(audio.isPlaying ? 1 : 0.94)
+            .animation(.spring(response: 0.5, dampingFraction: 0.75), value: audio.isPlaying)
+    }
+
+    private func details(_ cur: BaseItem) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if let s = audio.station { Text("Playing from \(s.name)").font(.sora(.callout).weight(.semibold)).foregroundStyle(Theme.violet) }
+            Text(cur.name ?? "").font(.system(size: 46, weight: .heavy)).lineLimit(2)
+            if let artist = cur.artistLine, !artist.isEmpty {
+                Text(artist).font(.sora(.title3)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let album = cur.album, !album.isEmpty {
+                Text(album).font(.sora(.headline)).foregroundStyle(.tertiary).lineLimit(1)
+            }
+            if let line = audio.djLine {
+                HStack(alignment: .top, spacing: 14) { Image(systemName: "mic.fill").foregroundStyle(Theme.violet); Text(line).lineLimit(3) }
+                    .font(.sora(.callout))
+                    .padding(22).background(Theme.card, in: RoundedRectangle(cornerRadius: 20))
+            }
+            progress.padding(.top, 8)
+            HStack(spacing: 36) {
+                Button { audio.previous() } label: { Image(systemName: "backward.fill") }.hueAction()
+                    .focused($focused, equals: .previous)
+                Button { audio.togglePlay() } label: { Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill") }
+                    .hueAction(primary: true, hue: Theme.violet)
+                    .focused($focused, equals: .playPause)
+                Button { audio.next() } label: { Image(systemName: "forward.fill") }.hueAction()
+                    .disabled(!audio.hasNext)
+                    .focused($focused, equals: .next)
+                Button { audio.stop() } label: { Image(systemName: "stop.fill") }.hueAction()
+                    .focused($focused, equals: .stop)
+            }
+        }
+    }
+
+    private var progress: some View {
+        let total = max(audio.duration, 0)
+        let now = min(max(0, audio.currentTime), total > 0 ? total : max(0, audio.currentTime))
+        return VStack(spacing: 10) {
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.22))
+                    Capsule().fill(Theme.violet).frame(width: total > 0 ? max(8, g.size.width * CGFloat(now / total)) : 0)
+                }
+            }
+            .frame(height: 8)
+            HStack {
+                Text(Self.clock(now))
+                Spacer()
+                Text(total > 0 ? "-" + Self.clock(total - now) : "")
+            }
+            .font(.sora(.caption).weight(.semibold).monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private static func clock(_ s: Double) -> String {
+        let t = Int(max(0, s))
+        return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
+    }
+
+    private func loadLyrics() async {
+        lyrics = nil
+        guard let cur = audio.current, !cur.isAudiobook, let client = app.client else { return }
+        let found = await client.lyrics(itemId: cur.id)
+        guard !Task.isCancelled, audio.current?.id == cur.id else { return }
+        withAnimation(.easeInOut(duration: 0.3)) { lyrics = found }
     }
 }
 
