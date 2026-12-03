@@ -438,6 +438,15 @@ final class PlayerModel {
                 self.channelTarget = nil
                 if target.id != self.item.id {
                     await self.report("Sessions/Playing/Stopped", force: true)
+                    // Stop the old channel completely first: otherwise Apple's player keeps refreshing its
+                    // playlist (live.m3u8) while the new channel tunes, and its server stream stays open.
+                    self.player.pause()
+                    self.player.replaceCurrentItem(with: nil)
+                    if let client = self.client {
+                        if let ps = self.playSessionId { await client.stopEncoding(playSessionId: ps) }
+                        if let live = self.liveStreamId { await client.closeLiveStream(live); self.liveStreamId = nil }
+                    }
+                    guard !Task.isCancelled, !self.closed else { return }
                     await self.load(target, startTicks: 0)
                 }
                 try? await Task.sleep(for: .seconds(2.5))
