@@ -128,7 +128,7 @@ class PlayerActivity : ComponentActivity() {
             .setAspectRatio(Rational(16, 9)).build())
     }
 
-    private fun startModel(request: PlaybackRequest) {
+    private suspend fun startModel(request: PlaybackRequest) {
         val engine = EngineDecider.useEngine(request, AppState.client, AppState.playbackBitrate) && SyncPlay.groupId == null
         val backend: Backend = if (engine) runCatching { MpvBackend(this@PlayerActivity) }.onFailure {
             com.huefin.app.core.CrashReport.engineStarting(false)
