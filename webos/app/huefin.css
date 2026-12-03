@@ -239,3 +239,14 @@ html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hid
 .prog .ps { font-size: 20px; color: rgba(246,244,255,.55); margin-top: 6px; white-space: nowrap; overflow: hidden; }
 .prog.focus { background: #F6F4FF; color: #07060F; z-index: 4; }
 .prog.focus .ps { color: rgba(7,6,15,.6); }
+
+/* ---- Playlists and albums: songs as rows ---- */
+.trow { position: relative; width: 1680px; height: 76px; margin-bottom: 8px; border-radius: 16px; background: rgba(246,244,255,.05);
+  white-space: nowrap; overflow: hidden; font-size: 26px; line-height: 76px; }
+.trow span { position: absolute; top: 0; overflow: hidden; text-overflow: ellipsis; }
+.trow .n { left: 28px; width: 60px; color: rgba(246,244,255,.45); }
+.trow .tt { left: 100px; width: 820px; font-weight: 600; }
+.trow .ar { left: 950px; width: 540px; color: rgba(246,244,255,.6); }
+.trow .len { right: 28px; color: rgba(246,244,255,.6); }
+.trow.focus { background: #F6F4FF; color: #07060F; }
+.trow.focus .n, .trow.focus .ar, .trow.focus .len { color: rgba(7,6,15,.6); }

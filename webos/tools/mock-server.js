@@ -36,7 +36,14 @@ movies.forEach((m, k) => { m.Studios = [{ Name: studioNames[k % 4][0], Id: studi
 show.Studios = [{ Name: 'Netflix', Id: 'st9' }];
 const channels = ['KXAS NBC', 'WFAA ABC', 'KDFW FOX', 'PBS Kids', 'Cartoon Network'].map((n, k) => ({ Id: 'c' + k, Name: n, Type: 'TvChannel', ChannelNumber: String(4 + k),
   ImageTags: { Primary: 'cp' + k }, MediaSources: [src('c' + k, { Container: 'webm' })] }));
-const all = movies.concat([show], seasons, episodes, channels);
+const album = { Id: 'al1', Name: 'Blue Album', Type: 'MusicAlbum', AlbumArtist: 'The Testers', ProductionYear: 2021, ImageTags: { Primary: 'pal1' } };
+const songs = ['Opening', 'Second Song', 'Middle Eight', 'Closing Time'].map((n, k) => ({ Id: 'a' + k, Name: n, Type: 'Audio', MediaType: 'Audio', IndexNumber: k + 1,
+  Album: 'Blue Album', AlbumId: 'al1', AlbumArtist: 'The Testers', Artists: ['The Testers'], AlbumPrimaryImageTag: 'pal1', RunTimeTicks: 30 * T,
+  MediaSources: [src('a' + k, { MediaStreams: [{ Index: 0, Type: 'Audio', Codec: 'opus', Channels: 2 }] })] }));
+const playlists = [{ Id: 'pl1', Name: 'Movie Night', Type: 'Playlist', ImageTags: { Primary: 'ppl1' }, ChildCount: 3 },
+  { Id: 'pl2', Name: 'Road Trip', Type: 'Playlist', MediaType: 'Audio', ImageTags: { Primary: 'ppl2' }, ChildCount: 4 }];
+const playlistItems = { pl1: [movies[1], episodes[0], movies[2]], pl2: songs };
+const all = movies.concat([show], seasons, episodes, channels, [album], songs, playlists);
 let userConfig = { AudioLanguagePreference: '', SubtitleLanguagePreference: '', SubtitleMode: 'Default', PlayDefaultAudioTrack: true, HidePlayedInLatest: true };
 let shared = { CustomPrefs: { seerrAddress: 'http://localhost:5055', seerrSession: 'connect.sid=good' } };
 const byId = id => all.find(i => i.Id === id);
@@ -68,6 +75,8 @@ function api(req, res) {
     if (p === 'Items/Latest') return json(q.parentId === 'lib1' ? movies.slice(0, 10) : [show]);
     if (p === 'Items') {
       if (q.studioIds) { const ids = String(q.studioIds).split(','); const it = movies.concat([show]).filter(i => i.Studios.some(t => ids.includes(t.Id)) && String(q.includeItemTypes || 'Movie,Series').split(',').includes(i.Type)); return json({ Items: it, TotalRecordCount: it.length }); }
+      if (q.includeItemTypes === 'Playlist') return json({ Items: playlists, TotalRecordCount: playlists.length });
+      if (q.parentId === 'al1') return json({ Items: songs, TotalRecordCount: songs.length });
       let items = q.parentId === 'lib1' ? movies : q.parentId === 'lib2' ? [show] : all.filter(i => i.Type === 'Movie' || i.Type === 'Series');
       if (q.searchTerm) items = all.filter(i => (i.Name + ' ' + (i.SeriesName || '')).toLowerCase().includes(String(q.searchTerm).toLowerCase()));
       if (q.filters === 'IsFavorite') items = items.filter(i => i.UserData && i.UserData.IsFavorite);
@@ -86,6 +95,7 @@ function api(req, res) {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
       return res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="3200" height="1800">${cells}</svg>`);
     }
+    if ((m = /^Playlists\/(\w+)\/Items$/.exec(p))) return json({ Items: playlistItems[m[1]] || [], TotalRecordCount: (playlistItems[m[1]] || []).length });
     if ((m = /^Items\/(\w+)\/Similar$/.exec(p))) return json({ Items: movies.slice(4, 10) });
     if ((m = /^Shows\/(\w+)\/Seasons$/.exec(p))) return json({ Items: seasons });
     if ((m = /^Shows\/(\w+)\/Episodes$/.exec(p))) {
@@ -105,7 +115,7 @@ function api(req, res) {
     if ((m = /^MediaSegments\/(\w+)$/.exec(p))) return json({ Items: m[1].startsWith('e') ? [{ Type: 'Intro', StartTicks: 3 * T, EndTicks: 12 * T }, { Type: 'Outro', StartTicks: 24 * T, EndTicks: 30 * T }]
       : m[1].startsWith('m') ? [{ Type: 'Outro', StartTicks: 22 * T, EndTicks: 30 * T }] : [] });
     if (/Subtitles\/\d+\/0\/Stream\.vtt$/.test(p)) { res.writeHead(200, { 'Content-Type': 'text/vtt' }); return res.end('WEBVTT\n\n00:00:01.000 --> 00:00:20.000\nHello from the subtitles.\n<i>Second line</i>\n'); }
-    if (/^Videos\/\w+\/stream/.test(p)) {
+    if (/^(Videos|Audio)\/\w+\/(stream|universal)/.test(p)) {
       const stat = fs.statSync(VIDEO); const range = req.headers.range;
       if (range) { const [a, z] = range.replace('bytes=', '').split('-'); const start = +a, end = z ? +z : stat.size - 1;
         res.writeHead(206, { 'Content-Type': 'video/webm', 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1 });

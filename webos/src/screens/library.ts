@@ -17,6 +17,10 @@ function librariesScreen(): Page {
                     img(api.image(v.Id, 'Primary', v.ImageTags && v.ImageTags.Primary, 640)), h('span', null, v.Name || '')));
             }
             if (Nav.top() === screen) Nav.focus(tiles.querySelector('.f') as HTMLElement);
+            // Playlists: yours and ones shared with you (open one to play it in order).
+            const lists = h('div');
+            brands.appendChild(lists);
+            api.playlists().then(pls => { if (pls.length) lists.appendChild(shelf('Playlists', pls.map(p => posterCard(p)))); }).catch(() => undefined);
             StudioBrands.load().then(all => {
                 for (const kind of ['studio', 'network']) {
                     const list = all.filter(b => b.kind === kind);

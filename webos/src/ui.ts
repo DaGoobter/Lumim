@@ -82,7 +82,9 @@ function scrollPage(cls: string, ...children: Child[]): { el: HTMLElement; inner
 /** Opens whatever was selected: a title's details, a library's grid, a channel, a song. */
 function openItem(i: Item): void {
     switch (i.Type) {
-        case 'CollectionFolder': case 'UserView': case 'Folder': case 'BoxSet': case 'Playlist':
+        case 'Playlist':
+            Nav.push(playlistScreen(i)); return;
+        case 'CollectionFolder': case 'UserView': case 'Folder': case 'BoxSet':
             Nav.push(gridScreen(i)); return;
         case 'TvChannel': case 'Audio': case 'MusicVideo': case 'Trailer': case 'Video':
             play(i, 0); return;

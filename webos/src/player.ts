@@ -60,19 +60,22 @@ const Sleep = {
 
 const SKIP_LABELS: { [type: string]: string } = { Intro: 'Skip Intro', Recap: 'Skip Recap', Preview: 'Skip Preview', Commercial: 'Skip Ad', Outro: 'Skip Credits' };
 
+/** A list to play through in order (a playlist, an album): ⏮ ⏭ and CH+ CH− move along it. */
+interface Queue { items: Item[]; index: number; name?: string; }
+
 const Player = (() => {
     let active: ReturnType<typeof build> | null = null;
 
-    function open(item: Item, startTicks: number, mediaSourceId?: string): void {
+    function open(item: Item, startTicks: number, mediaSourceId?: string, queue?: Queue): void {
         const prev = active;
-        active = build(item, startTicks, mediaSourceId);
+        active = build(item, startTicks, mediaSourceId, queue && queue.items.length > 1 ? queue : null);
         // The next episode (or channel) takes the old player's place, so Back goes where you came from.
         if (prev && Nav.top() === prev.screen) { prev.close(false); Nav.replace(active.screen); return; }
         if (prev) prev.close(false);
         Nav.push(active.screen);
     }
 
-    function build(item: Item, startTicks: number, mediaSourceId?: string) {
+    function build(item: Item, startTicks: number, mediaSourceId: string | undefined, q: Queue | null) {
         const video = h('video', { preload: 'auto' }) as HTMLVideoElement;
         const subsEl = h('div', { class: 'subs' });
         const spinner = h('div', { class: 'spinner' });
@@ -116,6 +119,22 @@ const Player = (() => {
         let pictureSubsSkipped = false;
         let stillCancel: (() => void) | null = null;
         const isLive = item.Type === 'TvChannel';
+        const isAudio = item.Type === 'Audio' || item.MediaType === 'Audio';
+
+        // ---- What comes next: the next in the playlist/album, else a show's next episode ----
+        function findNext(): Promise<Item | null> {
+            if (q) return Promise.resolve(q.items[q.index + 1] || null);
+            return item.Type === 'Episode' ? api.episodeAfter(item) : Promise.resolve(null);
+        }
+        function hasUpNext(): boolean { return !isAudio && (item.Type === 'Episode' || !!q); }
+        function playNext(n: Item): void {
+            if (q) Player.open(n, 0, undefined, { items: q.items, index: q.index + 1, name: q.name });
+            else Player.open(n, resumeTicks(n));
+        }
+        function playQueueAt(k: number): void {
+            if (!q || k < 0 || k >= q.items.length) return;
+            Player.open(q.items[k], 0, undefined, { items: q.items, index: k, name: q.name });
+        }
 
         subsEl.style.fontSize = Prefs.subSize() + 'px';
         if (isLive) { timeline.classList.add('hidden'); }
@@ -168,7 +187,7 @@ const Player = (() => {
                 let url: string;
                 if (src.SupportsDirectPlay && !forceTranscode && !needsBurnIn()) {
                     method = 'DirectPlay';
-                    url = api.url('Videos/' + item.Id + '/stream' + (src.Container ? '.' + src.Container.split(',')[0] : ''), {
+                    url = api.url((isAudio ? 'Audio/' : 'Videos/') + item.Id + '/stream' + (src.Container ? '.' + src.Container.split(',')[0] : ''), {
                         static: true, mediaSourceId: src.Id, deviceId: deviceId(), api_key: session!.token, Tag: src.ETag,
                         PlaySessionId: playSession, LiveStreamId: src.LiveStreamId,
                     });
@@ -312,7 +331,7 @@ const Player = (() => {
         // they are, e.g. from the Intro Skipper plugin). At the credits of an episode with one after it, Up Next
         // shows instead; Skip Credits is for films, the last episode, or after Up Next was hidden.
         let skipFor = '';
-        function creditsSkippable(): boolean { return item.Type !== 'Episode' || upNextCancelled || Sleep.atEnd || (nextEpLoaded && !nextEp); }
+        function creditsSkippable(): boolean { return !hasUpNext() || upNextCancelled || Sleep.atEnd || (nextEpLoaded && !nextEp); }
         function checkSegments(t: number): void {
             const mode = Prefs.skipIntro();
             const seg = mode === 'off' || isLive ? null : segments.find(s => !!SKIP_LABELS[s.Type] && t >= s.StartTicks / 1e7 && t < s.EndTicks / 1e7 - 1
@@ -330,20 +349,20 @@ const Player = (() => {
 
         // Up Next: near the end of an episode (or when the credits start), offer the next one.
         function checkUpNext(t: number, d: number): void {
-            if (item.Type !== 'Episode' || upNextShown || upNextCancelled || Sleep.atEnd || !d) return;
+            if (!hasUpNext() || upNextShown || upNextCancelled || Sleep.atEnd || !d) return;
             const outro = segments.find(s => s.Type === 'Outro');
             // The server's credits marker, else the last 15 s. Without a marker the next episode only starts once
             // this one has really ended (same rule as the Apple apps).
             const at = outro ? outro.StartTicks / 1e7 : d - 15;
             if (t < at || t > d - 2) return;
-            if (nextEp === undefined) { nextEp = null; api.episodeAfter(item).then(n => { nextEp = n; nextEpLoaded = true; }); return; }
+            if (nextEp === undefined) { nextEp = null; findNext().then(n => { nextEp = n; nextEpLoaded = true; }); return; }
             if (!nextEp) return;
             upNextShown = true;
             const n = nextEp;
             clear(upNextBox);
-            const go = button('Play Next Episode', () => Player.open(n, resumeTicks(n)), { primary: true, icon: '▶' });
+            const go = button(q ? 'Play Next' : 'Play Next Episode', () => playNext(n), { primary: true, icon: '▶' });
             upNextBox.appendChild(h('div', { class: 'dim', style: { fontSize: '22px', marginBottom: '8px' } }, 'Up next'));
-            upNextBox.appendChild(h('div', { style: { fontSize: '28px', fontWeight: '700', marginBottom: '20px' } }, episodeLabel(n)));
+            upNextBox.appendChild(h('div', { style: { fontSize: '28px', fontWeight: '700', marginBottom: '20px' } }, q && n.Type === 'Episode' ? itemTitle(n) + ' · ' + episodeLabel(n) : (episodeLabel(n) || itemTitle(n))));
             upNextBox.appendChild(go);
             upNextBox.appendChild(button('Hide', () => { upNextCancelled = true; upNextBox.classList.add('hidden'); Nav.blur(); }));
             upNextBox.classList.remove('hidden');
@@ -432,7 +451,10 @@ const Player = (() => {
             ];
             if (audios.length) items.push(button('Audio', pickAudio, { icon: '♪' }));
             items.push(button('Subtitles', pickSubs, { icon: '▤' }));
-            if (item.Type === 'Episode') items.push(button('Next Episode', () => api.episodeAfter(item).then(n => { if (n) Player.open(n, resumeTicks(n)); else toast('This is the last episode.'); }), { icon: '⏭' }));
+            if (q) {
+                if (q.index > 0) items.push(button('Previous', () => playQueueAt(q.index - 1), { icon: '⏮' }));
+                if (q.index < q.items.length - 1) items.push(button('Next', () => playQueueAt(q.index + 1), { icon: '⏭' }));
+            } else if (item.Type === 'Episode') items.push(button('Next Episode', () => api.episodeAfter(item).then(n => { if (n) Player.open(n, resumeTicks(n)); else toast('This is the last episode.'); }), { icon: '⏭' }));
             items.push(button(Sleep.label(), pickSleep, { icon: '☾' }));
             items.push(button('Info', toggleInfo, { icon: 'ⓘ' }));
             items.push(button('From Start', () => { seekTo(0); closeControls(); }, { icon: '↺' }));
@@ -550,13 +572,15 @@ const Player = (() => {
             reportStop(duration || now());
             started = false;   // reported; closing doesn't report it again
             if (Sleep.atEnd) { Sleep.clear(); toast('Sleep timer: playback stopped.', 6000); close(true); return; }
-            if (item.Type === 'Episode' && Prefs.autoNext() && !upNextCancelled) {
-                (nextEp !== undefined && nextEp !== null ? Promise.resolve(nextEp) : api.episodeAfter(item)).then(n => {
+            // Songs always carry on to the next one; videos and episodes follow the "Play the next episode" setting.
+            if ((item.Type === 'Episode' || q) && (isAudio || Prefs.autoNext()) && !upNextCancelled) {
+                (nextEp !== undefined && nextEp !== null ? Promise.resolve(nextEp) : findNext()).then(n => {
                     if (closed) return;
                     if (!n) { close(true); return; }
                     // Episodes keep playing by themselves; after a few with no remote input, check someone's still there.
-                    if (Activity.autoplays() >= StillWatching.EPISODES) askStill(() => Player.open(n, resumeTicks(n)));
-                    else { Player.open(n, resumeTicks(n)); Activity.autoplayed(); }
+                    if (isAudio) playNext(n);
+                    else if (Activity.autoplays() >= StillWatching.EPISODES) askStill(() => playNext(n));
+                    else { playNext(n); Activity.autoplayed(); }
                 });
             } else close(true);
         });
@@ -585,6 +609,7 @@ const Player = (() => {
                 case Key.GREEN: pickSubs(); return true;
             }
             if (isLive && (code === Key.CH_UP || code === Key.CH_DOWN)) { changeChannel(code === Key.CH_UP ? 1 : -1); return true; }
+            if (q && (code === Key.CH_UP || code === Key.CH_DOWN)) { playQueueAt(q.index + (code === Key.CH_UP ? 1 : -1)); return true; }
             if (isLive && !onButton) {
                 if (code === Key.UP) { changeChannel(1); return true; }
                 if (code === Key.DOWN) { changeChannel(-1); return true; }

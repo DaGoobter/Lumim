@@ -31,6 +31,7 @@
     "src/langs.ts",
     "src/seerr.ts",
     "src/screens/studios.ts",
+    "src/screens/playlists.ts",
     "src/screens/livetv.ts",
     "src/screens/requests.ts",
     "src/screens/settings.ts",

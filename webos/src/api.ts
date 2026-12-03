@@ -126,6 +126,14 @@ class Client {
     }
     setFavorite(id: string, on: boolean): Promise<any> { return this.send('UserFavoriteItems/' + id, undefined, on ? 'POST' : 'DELETE', { userId: this.userId }); }
     setPlayed(id: string, on: boolean): Promise<any> { return this.send('UserPlayedItems/' + id, undefined, on ? 'POST' : 'DELETE', { userId: this.userId }); }
+    /** Your playlists (and ones shared with you), newest first. */
+    playlists(): Promise<Item[]> {
+        return this.items({ includeItemTypes: 'Playlist', recursive: true, sortBy: 'DateCreated,SortName', sortOrder: 'Descending', limit: 100 }).then(r => r.Items);
+    }
+    /** A playlist's contents in the playlist's own order. */
+    playlistItems(id: string): Promise<Item[]> {
+        return this.get('Playlists/' + id + '/Items', { userId: this.userId, fields: LIST_FIELDS, enableImageTypes: 'Primary,Backdrop,Thumb', enableUserData: true }).then(r => (r && r.Items) || []);
+    }
     segments(id: string): Promise<{ Type: string; StartTicks: number; EndTicks: number }[]> {
         return this.get('MediaSegments/' + id).then(r => r.Items || []).catch(() => []);
     }
