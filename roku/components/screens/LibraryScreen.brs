@@ -16,13 +16,21 @@ sub onViews(e as Object)
     r = e.getData()
     if r.code <> 200 or r.json = invalid then return
     root = CreateObject("roSGNode", "ContentNode")
+    hasPlaylists = false
     for each v in r.json.Items
         if v.CollectionType <> "livetv"
             n = makeItemNode(v, true)
             n.ShortDescriptionLine1 = ""
             root.appendChild(n)
         end if
+        if v.CollectionType = "playlists" then hasPlaylists = true
     end for
+    ' Your playlists, even when the server doesn't list a Playlists library.
+    if not hasPlaylists
+        n = makeItemNode({ Id: "", Name: "Playlists", Type: "CollectionFolder", CollectionType: "playlists" }, true)
+        n.ShortDescriptionLine1 = ""
+        root.appendChild(n)
+    end if
     m.grid.content = root
     if m.top.hasFocus() then m.grid.setFocus(true)
 end sub
@@ -31,11 +39,15 @@ sub onSelected()
     v = m.grid.content.getChild(m.grid.itemSelected).item
     ct = v.CollectionType
     q = { parentId: v.Id, sortBy: "SortName", sortOrder: "Ascending" }
+    if v.Id = "" then q.Delete("parentId")
     if ct = "movies"
         q.includeItemTypes = "Movie"
         q.recursive = true
     else if ct = "tvshows"
         q.includeItemTypes = "Series"
+        q.recursive = true
+    else if ct = "playlists"
+        q.includeItemTypes = "Playlist"
         q.recursive = true
     else if ct = "boxsets"
         q.includeItemTypes = "BoxSet"

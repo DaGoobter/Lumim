@@ -131,6 +131,12 @@ sub onAction(e as Object)
         p = CreateObject("roSGNode", "PlayerScreen")
         params = { item: a.item, startTicks: 0 }
         if a.startTicks <> invalid then params.startTicks = a.startTicks
+        if a.queue <> invalid
+            ' A playlist: played in order (next / previous in the player's options).
+            params.queue = a.queue
+            params.index = 0
+            if a.index <> invalid then params.index = a.index
+        end if
         p.params = params
         push(p, true)
     else if a.kind = "grid"
@@ -148,6 +154,10 @@ sub openItem(item as Object)
         p = CreateObject("roSGNode", "PlayerScreen")
         p.params = { item: item, startTicks: 0 }
         push(p, true)
+    else if t = "Playlist"
+        pl = CreateObject("roSGNode", "PlaylistScreen")
+        pl.params = { item: item }
+        push(pl, false)
     else if t = "Movie" or t = "Series" or t = "Episode" or t = "Video" or t = "MusicVideo"
         d = CreateObject("roSGNode", "DetailScreen")
         d.params = { item: item }

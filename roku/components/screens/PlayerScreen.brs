@@ -474,6 +474,12 @@ sub playNext()
     switchTo(nxt, ticks)
 end sub
 
+sub playPrevious()
+    if m.queue = invalid or m.queueIndex <= 0 then return
+    m.queueIndex = m.queueIndex - 1
+    switchTo(m.queue[m.queueIndex], 0)
+end sub
+
 ' Swap what's playing without leaving the player.
 sub switchTo(it as Object, ticks as Dynamic)
     endPlayback()
@@ -873,6 +879,10 @@ sub openOptions()
     end if
     labels.Push(sleepLabel())
     acts.Push("sleep")
+    if m.queue <> invalid and m.queueIndex > 0
+        labels.Push("Previous: " + titleText(m.queue[m.queueIndex - 1]))
+        acts.Push("prev")
+    end if
     n = nextItem()
     if n <> invalid
         if n.Type = "Episode" then labels.Push("Next episode: " + episodeLabel(n)) else labels.Push("Next: " + titleText(n))
@@ -969,6 +979,9 @@ sub onOption()
     else if a = "next"
         closeOptions()
         playNext()
+    else if a = "prev"
+        closeOptions()
+        playPrevious()
     else if a = "sub:off"
         m.video.globalCaptionMode = "Off"
         closeOptions()

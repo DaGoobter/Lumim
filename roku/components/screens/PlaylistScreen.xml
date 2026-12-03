@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A playlist: Play / Shuffle and everything in it, in order. OK on an entry plays from there. -->
+<component name="PlaylistScreen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" onChange="onParams" />
+    <field id="action" type="assocarray" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
+  <script type="text/brightscript" uri="PlaylistScreen.brs" />
+  <children>
+    <Label id="title" translation="[60,60]" width="1400" height="56" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="44" /></Label>
+    <Label id="count" translation="[60,122]" width="1400" height="34" color="0xB9B4D6FF" text="Loading…"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="22" /></Label>
+    <ButtonGroup id="buttons" translation="[60,176]" layoutDirection="horiz" minWidth="240" buttonHeight="68" textColor="0xF6F4FFFF" focusedTextColor="0x07060FFF" focusBitmapUri="pkg:/images/fill.9.png" focusFootprintBitmapUri="pkg:/images/focus.9.png" iconUri="" focusedIconUri=""><Font role="textFont" uri="pkg:/fonts/Sora-SemiBold.ttf" size="24" /><Font role="focusedTextFont" uri="pkg:/fonts/Sora-Bold.ttf" size="24" /></ButtonGroup>
+    <LabelList id="list" translation="[60,290]" itemSize="[1420,56]" itemSpacing="[0,8]" numRows="11"
+               color="0xB9B4D6FF" focusedColor="0x07060FFF" focusBitmapUri="pkg:/images/fill.9.png"
+               focusFootprintBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="floatingFocus"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="22" /><Font role="focusedFont" uri="pkg:/fonts/Sora-Bold.ttf" size="22" /></LabelList>
+  </children>
+</component>
