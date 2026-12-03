@@ -69,6 +69,8 @@ function settingsScreen(): Page {
             { label: 'Show a Skip button', value: 'ask', sub: 'Skip Intro, Skip Recap and Skip Credits, when the server knows where they are' },
             { label: 'Skip intros automatically', value: 'auto', sub: 'Intros, recaps and previews; credits still show a button (or Up Next)' },
             { label: 'Off', value: 'off' }], Prefs.skipIntro(), v => Store.set('skip.intro', v))));
+        body.appendChild(row('Watch Together', SyncPlay.inGroup() ? 'In a group' : 'Join a group', () => SyncPlay.openMenu(null)));
+        body.appendChild(h('div', { class: 'note' }, 'Watch in sync with friends on other Huefin or Jellyfin apps (SyncPlay). To start a group, play something and choose ▼ → Watch Together.'));
         body.appendChild(row('Play the next episode', Prefs.autoNext() ? 'Automatically' : 'Ask', () => { Store.set('autoNext', !Prefs.autoNext()); render(); }));
 
         body.appendChild(h('h2', null, 'Profiles'));

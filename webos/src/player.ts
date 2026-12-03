@@ -126,7 +126,7 @@ const Player = (() => {
             if (q) return Promise.resolve(q.items[q.index + 1] || null);
             return item.Type === 'Episode' ? api.episodeAfter(item) : Promise.resolve(null);
         }
-        function hasUpNext(): boolean { return !isAudio && (item.Type === 'Episode' || !!q); }
+        function hasUpNext(): boolean { return !isAudio && (item.Type === 'Episode' || !!q) && !SyncPlay.controls(sync); }
         function playNext(n: Item): void {
             if (q) Player.open(n, 0, undefined, { items: q.items, index: q.index + 1, name: q.name });
             else Player.open(n, resumeTicks(n));
@@ -282,6 +282,25 @@ const Player = (() => {
 
         function now(): number { return video.currentTime || 0; }
 
+        // What Watch Together drives (straight to the video, not back through the group).
+        const sync: SyncTarget = {
+            itemId: item.Id,
+            play: () => { const p: any = video.play(); if (p && p.catch) p.catch(() => undefined); showChrome(); },
+            pause: () => { video.pause(); },
+            seekTicks: (ticks: number) => {
+                const sec = Math.max(0, ticks / 1e7);
+                if (video.readyState >= 1) { try { video.currentTime = sec; } catch (e) { /* */ } } else pendingSeek = sec;
+                render();
+            },
+            positionTicks: () => (pendingSeek !== null && !started ? pendingSeek : now()) * 1e7,
+            whenReady: () => new Promise<void>(resolve => {
+                let n = 0;
+                const t = window.setInterval(() => {
+                    if (closed || ++n > 225 || (started && video.readyState >= 3 && !video.seeking)) { clearInterval(t); resolve(); }
+                }, 200);
+            }),
+        };
+
         function showChrome(ms?: number): void {
             chrome.classList.remove('off');
             subsEl.classList.add('up');
@@ -340,7 +359,7 @@ const Player = (() => {
             if (key === skipFor) return;
             skipFor = key; clear(skipBox);
             if (!seg) return;
-            const auto = mode === 'auto' && (seg.Type === 'Intro' || seg.Type === 'Recap' || seg.Type === 'Preview');
+            const auto = mode === 'auto' && !SyncPlay.controls(sync) && (seg.Type === 'Intro' || seg.Type === 'Recap' || seg.Type === 'Preview');
             if (auto && !skipped[key]) { skipped[key] = true; seekTo(seg.EndTicks / 1e7); toast('Skipped the ' + seg.Type.toLowerCase()); return; }
             const b = button(SKIP_LABELS[seg.Type], () => { skipped[key] = true; seekTo(seg.EndTicks / 1e7); clear(skipBox); skipFor = ''; }, { primary: true });
             skipBox.appendChild(b);
@@ -372,6 +391,8 @@ const Player = (() => {
         function seekTo(sec: number): void {
             const d = duration || video.duration || 0;
             sec = Math.max(0, d ? Math.min(d - 1, sec) : sec);
+            // Watching together: the group seeks, everyone at once.
+            if (SyncPlay.controls(sync)) { SyncPlay.request('Seek', sec * 1e7); showChrome(); return; }
             try { video.currentTime = sec; } catch (e) { /* */ }
             render(); report('progress');
         }
@@ -436,6 +457,7 @@ const Player = (() => {
         }
 
         function togglePause(): void {
+            if (SyncPlay.controls(sync)) { SyncPlay.request(video.paused ? 'Unpause' : 'Pause'); showChrome(); return; }
             if (video.paused) { const p: any = video.play(); if (p && p.catch) p.catch(() => undefined); }
             else video.pause();
             showChrome();
@@ -455,6 +477,7 @@ const Player = (() => {
                 if (q.index > 0) items.push(button('Previous', () => playQueueAt(q.index - 1), { icon: '⏮' }));
                 if (q.index < q.items.length - 1) items.push(button('Next', () => playQueueAt(q.index + 1), { icon: '⏭' }));
             } else if (item.Type === 'Episode') items.push(button('Next Episode', () => api.episodeAfter(item).then(n => { if (n) Player.open(n, resumeTicks(n)); else toast('This is the last episode.'); }), { icon: '⏭' }));
+            if (!isLive && !isAudio) items.push(button(SyncPlay.inGroup() ? 'Together · On' : 'Watch Together', () => { closeControls(); SyncPlay.openMenu(sync, itemTitle(item)); }, { icon: '⇄' }));
             items.push(button(Sleep.label(), pickSleep, { icon: '☾' }));
             items.push(button('Info', toggleInfo, { icon: 'ⓘ' }));
             items.push(button('From Start', () => { seekTo(0); closeControls(); }, { icon: '↺' }));
@@ -573,7 +596,7 @@ const Player = (() => {
             started = false;   // reported; closing doesn't report it again
             if (Sleep.atEnd) { Sleep.clear(); toast('Sleep timer: playback stopped.', 6000); close(true); return; }
             // Songs always carry on to the next one; videos and episodes follow the "Play the next episode" setting.
-            if ((item.Type === 'Episode' || q) && (isAudio || Prefs.autoNext()) && !upNextCancelled) {
+            if ((item.Type === 'Episode' || q) && (isAudio || Prefs.autoNext()) && !upNextCancelled && !SyncPlay.controls(sync)) {
                 (nextEp !== undefined && nextEp !== null ? Promise.resolve(nextEp) : findNext()).then(n => {
                     if (closed) return;
                     if (!n) { close(true); return; }
@@ -645,7 +668,8 @@ const Player = (() => {
             if (playSession && method !== 'DirectPlay') api.stopEncoding(playSession);
             if (src && src.LiveStreamId) api.closeLiveStream(src.LiveStreamId);
             if (active && active.screen === screen) active = null;
-            if (!active) Sleep.clear();   // leaving the player (not moving on to the next episode) ends the timer
+            if (!active) Sleep.clear();
+            SyncPlay.playerClosed(sync);   // leaving the player (not moving on to the next episode) ends the timer
             if (fromPlayer && Nav.top() === screen) Nav.pop();
         }
 
@@ -673,6 +697,7 @@ const Player = (() => {
         api.segments(item.Id).then(s => { segments = s; renderSegments(); });
         if (!isLive) loadTrickplay();
         load(startSec);
+        if (!isLive) SyncPlay.playerOpened(sync);
 
         return { screen, close };
     }

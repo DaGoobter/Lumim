@@ -30,6 +30,7 @@
     "src/screens/search.ts",
     "src/langs.ts",
     "src/seerr.ts",
+    "src/syncplay.ts",
     "src/screens/studios.ts",
     "src/screens/playlists.ts",
     "src/screens/livetv.ts",

@@ -138,17 +138,46 @@ function api(req, res) {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
       return res.end(t === 'Logo' ? `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="160"><text x="0" y="120" font-family="sans-serif" font-size="110" font-weight="900" fill="#fff">${it.Name}</text></svg>` : svg(it.Name, w, it.Type === 'Episode' && t === 'Primary' ? 225 : hh, hue));
     }
+    if (p === 'GetUtcTime' || p.startsWith('SyncPlay/')) { const r = syncPlay(p, body); if (r === null) { res.writeHead(204); return res.end(); } return json(r); }
     if (p.startsWith('Sessions') || p.startsWith('UserFavoriteItems') || p.startsWith('UserPlayedItems')) { res.writeHead(204); return res.end(); }
     if (p === '__log') return json(log);
     json({ error: 'not mocked: ' + p }, 404);
   });
 }
 
-http.createServer((req, res) => {
+const jellyfin = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Range'); res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   api(req, res);
-}).listen(8096);
+});
+jellyfin.listen(8096);
+// The server's websocket, enough for Watch Together (SyncPlay): text frames only.
+const sockets = [];
+const wsSend = (o) => { const b = Buffer.from(JSON.stringify(o)); const head = b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]); sockets.forEach(s => { try { s.write(Buffer.concat([head, b])); } catch (e) { /* */ } }); };
+jellyfin.on('upgrade', (req, sock) => {
+  const accept = require('crypto').createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
+  log.push('WS open ' + req.url); sockets.push(sock);
+  sock.on('data', d => { if ((d[0] & 15) === 8) { sock.end(); return; } const len = d[1] & 127, off = len === 126 ? 4 : 2, mask = d.slice(off, off + 4), body = d.slice(off + 4, off + 4 + (len === 126 ? d.readUInt16BE(2) : len)); log.push('WS in ' + Buffer.from(body.map((x, i) => x ^ mask[i % 4])).toString()); });
+  sock.on('close', () => sockets.splice(sockets.indexOf(sock), 1)); sock.on('error', () => undefined);
+});
+const sync = { group: null, item: null, playlistItemId: 'pli1' };
+const sp = (Type, Data) => wsSend({ MessageType: 'SyncPlayGroupUpdate', Data: { GroupId: 'g1', Type, Data } });
+const cmd = (Command, PositionTicks, inMs) => wsSend({ MessageType: 'SyncPlayCommand', Data: { GroupId: 'g1', Command, PositionTicks, PlaylistItemId: sync.playlistItemId, When: new Date(Date.now() + (inMs || 0)).toISOString().replace('Z', '1234Z'), EmittedAt: new Date().toISOString() } });
+function syncPlay(p, body) {
+  const b = JSON.parse(body || '{}');
+  if (p === 'GetUtcTime') { const t = new Date().toISOString().replace('Z', '1234Z'); return { RequestReceptionTime: t, ResponseTransmissionTime: t }; }
+  if (p === 'SyncPlay/List') return sync.group ? [sync.group] : [{ GroupId: 'g0', GroupName: 'Bugshouse’s room', Participants: ['Bugshouse'], State: 'Paused' }];
+  if (p === 'SyncPlay/New') { sync.group = { GroupId: 'g1', GroupName: b.GroupName, Participants: ['Trae'] }; setTimeout(() => sp('GroupJoined', sync.group), 100); return null; }
+  if (p === 'SyncPlay/Join') { sync.group = { GroupId: b.GroupId, GroupName: 'Bugshouse’s room', Participants: ['Bugshouse', 'Trae'] }; sync.item = sync.item || 'm4';
+    setTimeout(() => { sp('GroupJoined', sync.group); sp('PlayQueue', { Reason: 'NewPlaylist', Playlist: [{ ItemId: sync.item, PlaylistItemId: sync.playlistItemId }], PlayingItemIndex: 0, StartPositionTicks: 50000000, IsPlaying: false }); }, 100); return null; }
+  if (p === 'SyncPlay/SetNewQueue') { sync.item = b.PlayingQueue[0]; setTimeout(() => sp('PlayQueue', { Reason: 'NewPlaylist', Playlist: [{ ItemId: sync.item, PlaylistItemId: sync.playlistItemId }], PlayingItemIndex: 0, StartPositionTicks: b.StartPositionTicks, IsPlaying: false }), 100); return null; }
+  if (p === 'SyncPlay/Pause') { setTimeout(() => cmd('Pause', 80000000), 50); return null; }
+  if (p === 'SyncPlay/Unpause') { setTimeout(() => cmd('Unpause', 80000000, 600), 50); return null; }
+  if (p === 'SyncPlay/Seek') { setTimeout(() => cmd('Seek', b.PositionTicks), 50); return null; }
+  if (p === 'SyncPlay/Leave') { sync.group = null; setTimeout(() => sp('GroupLeft', 'g1'), 50); return null; }
+  return null;
+}
 
 http.createServer((req, res) => {
   const f = path.join(APP, decodeURIComponent(url.parse(req.url).pathname === '/' ? 'index.html' : url.parse(req.url).pathname));
