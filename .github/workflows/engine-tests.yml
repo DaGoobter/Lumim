@@ -5,7 +5,7 @@ name: Huefin Engine tests
 on:
   push:
     branches: [main]
-    paths: ['Lumen/Playback/**', 'Lumen/Core/**', 'Tests/**', 'scripts/make-test-clips.sh', 'project.yml', '.github/workflows/engine-tests.yml']
+    paths: ['VERSION', 'scripts/version.sh', 'Lumen/Playback/**', 'Lumen/Core/**', 'Tests/**', 'scripts/make-test-clips.sh', 'project.yml', '.github/workflows/engine-tests.yml']
   workflow_dispatch:
 
 jobs:

@@ -14,7 +14,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.4.0"
+        versionName = (System.getenv("HUEFIN_VERSION") ?: rootDir.resolve("../VERSION").readText().trim())   // set by CI from scripts/version.sh
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }   // phones, and Android on a PC (emulators, VMs)
     }
 

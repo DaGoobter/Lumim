@@ -3,7 +3,7 @@ name: Build Roku app
 on:
   push:
     branches: [main]
-    paths: ['roku/**', '.github/workflows/roku.yml']
+    paths: ['VERSION', 'scripts/version.sh', 'roku/**', '.github/workflows/roku.yml']
   workflow_dispatch:
 
 permissions:
@@ -15,16 +15,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scripts/version.sh counts commits
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Version (0.4.<run number>)
+      - name: Version (scripts/version.sh: same number on every app built from this commit)
         run: |
+          v=$(scripts/version.sh); IFS=. read -r major minor build <<< "$v"
           echo "BUILD=${{ github.run_number }}" >> $GITHUB_ENV
-          sed -i "s/^build_version=.*/build_version=${{ github.run_number }}/" roku/manifest
-          sed -i "s/appVersion: \"0.4.1\"/appVersion: \"0.4.${{ github.run_number }}\"/" roku/source/main.brs
+          sed -i "s/^major_version=.*/major_version=$major/; s/^minor_version=.*/minor_version=$minor/; s/^build_version=.*/build_version=$build/" roku/manifest
+          sed -i -E "s/appVersion: \"[0-9.]+\"/appVersion: \"$v\"/" roku/source/main.brs
+          grep -q "appVersion: \"$v\"" roku/source/main.brs
 
       - name: Check the code (BrighterScript, Roku's language checker) and package it
         run: |

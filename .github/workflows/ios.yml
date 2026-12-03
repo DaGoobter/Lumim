@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scripts/version.sh counts commits
 
       - name: Use newest Xcode
         run: |
@@ -54,6 +56,7 @@ jobs:
             -derivedDataPath build \
             -quiet \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            MARKETING_VERSION="$(scripts/version.sh)" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \

@@ -3,7 +3,7 @@ name: Build Apple TV app
 on:
   push:
     branches: [main]
-    paths: ['HuefinTV/**', 'Lumen/Core/**', 'Lumen/Playback/**', 'project.yml', '.github/workflows/tvos.yml']
+    paths: ['VERSION', 'scripts/version.sh', 'HuefinTV/**', 'Lumen/Core/**', 'Lumen/Playback/**', 'project.yml', '.github/workflows/tvos.yml']
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scripts/version.sh counts commits
 
       - name: Use newest Xcode
         run: |
@@ -68,6 +70,7 @@ jobs:
             -derivedDataPath build \
             -quiet \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            MARKETING_VERSION="$(scripts/version.sh)" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \

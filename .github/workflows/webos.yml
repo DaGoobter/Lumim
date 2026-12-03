@@ -3,7 +3,7 @@ name: Build LG webOS app
 on:
   push:
     branches: [main]
-    paths: ['webos/**', '.github/workflows/webos.yml']
+    paths: ['VERSION', 'scripts/version.sh', 'webos/**', '.github/workflows/webos.yml']
   workflow_dispatch:
 
 permissions:
@@ -18,6 +18,8 @@ jobs:
         working-directory: webos
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scripts/version.sh counts commits
 
       - uses: actions/setup-node@v4
         with:
@@ -34,7 +36,7 @@ jobs:
 
       - name: Version (each build gets its own, so TVs see it as an update)
         run: |
-          v="0.4.${{ github.run_number }}"
+          v="$(../scripts/version.sh)"
           echo "VERSION=$v" >> $GITHUB_ENV
           node -e "const f='app/appinfo.json',j=require('./'+f);j.version='$v';require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
           sed -i "s/VERSION = '[^']*'/VERSION = '$v'/" app/app.js && grep -q "VERSION = '$v'" app/app.js

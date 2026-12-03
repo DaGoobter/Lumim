@@ -3,7 +3,7 @@ name: Build Windows app
 on:
   push:
     branches: [main]
-    paths: ['desktop/**', '.github/workflows/windows.yml']
+    paths: ['VERSION', 'scripts/version.sh', 'desktop/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,12 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scripts/version.sh counts commits
+
+      - name: Version (scripts/version.sh)
+        shell: bash
+        run: echo "HUEFIN_VERSION=$(../scripts/version.sh)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:

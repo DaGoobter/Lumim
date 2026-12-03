@@ -7,7 +7,7 @@ plugins {
     id("org.jetbrains.compose") version "1.7.3"
 }
 
-val appVersion = "0.4." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+val appVersion = (System.getenv("HUEFIN_VERSION") ?: rootDir.resolve("../VERSION").readText().trim())   // set by CI from scripts/version.sh
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -52,6 +52,11 @@ compose.desktop {
                 perUserInstall = true
                 dirChooser = false
                 upgradeUuid = "6b0f2c1e-5a8d-4c2e-9b7a-1f3e8d2c4a71"
+                // The installer's own number must always go up. Builds were 0.4.<run> (up to 0.4.41) before the
+                // shared version, so it uses 1.<minor>.<patch> (always higher); people still see appVersion.
+                appVersion.split(".").let { (_, minor, patch) -> "1.$minor.$patch" }.also {
+                    msiPackageVersion = it; exePackageVersion = it
+                }
                 iconFile.set(project.file("src/main/resources/huefin.ico"))
             }
         }

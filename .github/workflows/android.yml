@@ -3,7 +3,7 @@ name: Build Android app
 on:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['VERSION', 'scripts/version.sh', 'android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
@@ -18,6 +18,12 @@ jobs:
         working-directory: android
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scripts/version.sh counts commits
+
+      - name: Version (scripts/version.sh)
+        shell: bash
+        run: echo "HUEFIN_VERSION=$(../scripts/version.sh)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
