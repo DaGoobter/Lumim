@@ -17,7 +17,8 @@ final class EngineUIState {
 /// The small buttons next to the progress bar, like Apple's own player.
 enum EngineMenus {
     static let buttons: [(title: String, symbol: String)] = [("Subtitles", "captions.bubble"), ("Audio", "speaker.wave.2"),
-                                                             ("Speed & report", "gauge.with.dots.needle.67percent"), ("Subtitle timing", "timer")]
+                                                             ("Speed & report", "gauge.with.dots.needle.67percent"), ("Subtitle timing", "timer"),
+                                                             ("Sleep timer", "moon.zzz")]
     static let timingSteps: [Double] = [-0.5, -0.1, 0, 0.1, 0.5]
     static let audioSteps: [Double] = [-0.25, -0.05, 0, 0.05, 0.25]
     @MainActor static func audioExtras(_ m: EnginePlayerModel) -> [(name: String, on: Bool)] {
@@ -34,8 +35,18 @@ enum EngineMenus {
     }
     /// The heading of a pop-up (the timing one shows the current setting).
     @MainActor static func title(_ menu: Int, _ m: EnginePlayerModel) -> String {
-        menu == 3 ? "Subtitle timing · \(timingLabel(m.subtitleDelay))"
+        menu == 4 ? m.sleepTimer.label(episode: m.item.type == "Episode")
+            : menu == 3 ? "Subtitle timing · \(timingLabel(m.subtitleDelay))"
             : menu == 1 ? "Audio · sync \(timingLabel(m.audioDelay))" : buttons[menu].title
+    }
+    /// Sleep timer rows: Off, the minutes, End of this episode.
+    @MainActor static func sleepOptions(_ m: EnginePlayerModel) -> [(name: String, on: Bool)] {
+        let t = m.sleepTimer
+        var rows: [(name: String, on: Bool)] = [(name: "Off", on: !t.isOn)]
+        for minutes in SleepTimer.minuteChoices { rows.append((name: "\(minutes) minutes", on: false)) }
+        let what = m.item.type == "Episode" ? "episode" : "video"
+        rows.append((name: "End of this \(what)", on: t.atEnd))
+        return rows
     }
     static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -45,6 +56,7 @@ enum EngineMenus {
         case 1: return m.audioTracks.map { ($0.name, $0.index == m.audioTrack) } + audioExtras(m)
         case 2: return speeds.map { ($0 == 1 ? "Normal" : String(format: "%gx", $0), $0 == m.speed) }
             + [(m.reportSent ? "Playback report sent ✓" : "Something looks wrong? Send a playback report", false)]
+        case 4: return sleepOptions(m)
         default: return timingSteps.map { ($0 == 0 ? "Reset" : String(format: "%@%.1f s", $0 > 0 ? "+" : "−", abs($0)), false) }
         }
     }
@@ -62,6 +74,11 @@ enum EngineMenus {
         case 2:
             if speeds.indices.contains(row) { m.setSpeed(speeds[row]) }
             else if row == speeds.count && !m.reportSent { m.sendReport() }
+        case 4:
+            let minutes = SleepTimer.minuteChoices
+            if row == 0 { m.sleepTimer.set(minutes: nil) }
+            else if minutes.indices.contains(row - 1) { m.sleepTimer.set(minutes: minutes[row - 1]) }
+            else if row == minutes.count + 1 { m.sleepTimer.setAtEnd() }
         default:
             // Subtitles too early: +. Too late: −.
             if timingSteps.indices.contains(row) { m.setSubtitleDelay(timingSteps[row] == 0 ? 0 : m.subtitleDelay + timingSteps[row]) }

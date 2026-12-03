@@ -44,6 +44,8 @@ final class EnginePlayerModel {
     private(set) var segments: [MediaSegment] = []
     /// "Are you still watching?" after 3 episodes in a row start by themselves with no input.
     let stillWatching = StillWatching()
+    /// Pause after some minutes, or at the end of this episode instead of playing the next.
+    let sleepTimer = SleepTimer()
     /// Up Next: the following episode and the seconds left before it starts by itself.
     private(set) var nextEpisode: BaseItem?
     private(set) var upNextCountdown: Int?
@@ -142,6 +144,12 @@ final class EnginePlayerModel {
         AudioPlayer.shared.stop()
         try? AVAudioSession.sharedInstance().setActive(true)
         stillWatching.onNote = { [weak self] in self?.diary.note($0) }
+        sleepTimer.onFire = { [weak self] in
+            guard let self, !self.stopped else { return }
+            self.diary.note("sleep timer: paused")
+            self.player.pause()
+            self.isPlaying = false
+        }
         // Nobody answered: close the player the normal way (it reports the stop to the server).
         stillWatching.onTimeout = { [weak self] in
             guard let self, !self.stopped else { return }
@@ -479,7 +487,7 @@ final class EnginePlayerModel {
     }
 
     private func updateUpNext() {
-        guard nextEpisode != nil, !upNextDismissed, !isLoading, !switching,
+        guard nextEpisode != nil, !upNextDismissed, !isLoading, !switching, !sleepTimer.atEnd,
               let start = creditsStart, currentTime >= start else {
             if upNextCountdown != nil, currentTime < (creditsStart ?? .infinity) { upNextCountdown = nil; upNextShownAt = nil }
             return
@@ -505,7 +513,10 @@ final class EnginePlayerModel {
     }
 
     private func finished() async {
-        guard !stopped, !switching, let client, item.type == "Episode" else { return }
+        guard !stopped, !switching else { return }
+        // Sleep timer set to the end of this episode: stop here instead of going on.
+        if sleepTimer.takeEndOfVideo() { diary.note("sleep timer: paused at the end"); player.pause(); isPlaying = false; return }
+        guard let client, item.type == "Episode" else { return }
         var upcoming = nextEpisode
         if upcoming == nil { upcoming = await client.episodeAfter(item) }
         guard let next = upcoming else {
@@ -564,6 +575,7 @@ final class EnginePlayerModel {
     func stop() async {
         guard !stopped else { return }
         stillWatching.cancel()
+        sleepTimer.cancel()
         UIApplication.shared.isIdleTimerDisabled = false
         #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
         if let native = player as? NativeCore { diary.note(native.frameReport) }
@@ -901,6 +913,7 @@ struct EnginePlayerScreen: View {
                             if let img = await t.thumbnail(at: scrubValue) { scrubThumb = img }
                         }
                     PlayerSpeedMenu(speed: m.speed) { m.setSpeed($0); scheduleHide() }
+                    SleepTimerMenu(timer: m.sleepTimer, episode: m.item.type == "Episode", allowsEnd: true) { scheduleHide() }
                     Menu {
                         Section("Audio") {
                             ForEach(m.audioTracks, id: \.index) { t in

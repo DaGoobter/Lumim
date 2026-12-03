@@ -113,6 +113,7 @@ targets:
       - path: Lumen/Core
       - path: Lumen/Playback/AudioPlayer.swift
       - path: Lumen/Playback/StillWatching.swift
+      - path: Lumen/Playback/SleepTimer.swift
       - path: Lumen/Playback/DJVoice.swift
       - path: Lumen/Playback/Stations.swift
       - path: Lumen/Playback/SyncPlay.swift

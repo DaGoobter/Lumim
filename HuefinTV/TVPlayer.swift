@@ -23,6 +23,8 @@ final class PlayerModel {
     @ObservationIgnored var playerOnScreen: (() -> Bool)?
     /// "Are you still watching?" after 3 episodes in a row or 3 hours of live TV with no remote input.
     let stillWatching = StillWatching()
+    /// Pause after some minutes, or stop at the end of this episode / video (player menu → Sleep timer).
+    let sleepTimer = SleepTimer()
 
     @ObservationIgnored private let app: AppState
     @ObservationIgnored private var client: JellyfinClient? { app.client }
@@ -119,6 +121,12 @@ final class PlayerModel {
         stillWatching.onNote = { [weak self] in self?.trace($0) }
         // Nobody answered: stop properly (server told, live tuner closed) and leave the player.
         stillWatching.onTimeout = { [weak self] in self?.close() }
+        sleepTimer.onFire = { [weak self] in
+            guard let self, !self.closed else { return }
+            self.trace("sleep timer: paused")
+            self.player.pause()
+            self.onActionsChanged?()
+        }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] t in
             Task { @MainActor in self?.tick(t.seconds) }
         }
@@ -352,7 +360,7 @@ final class PlayerModel {
         if activeSkip?.start != nil, PlaybackPrefs.autoSkipIntro, isPlaying, let s = activeSkip, !skipped.contains(s.start), !SyncPlayManager.shared.controls(self) {
             skipSegment()
         }
-        if PlaybackPrefs.autoSkipCredits, !autoNextDisabled, nextEpisode != nil, let outro = segments.first(where: { $0.type == "Outro" }),
+        if PlaybackPrefs.autoSkipCredits, !autoNextDisabled, !sleepTimer.atEnd, nextEpisode != nil, let outro = segments.first(where: { $0.type == "Outro" }),
            seconds >= outro.start, seconds < outro.end - 1, isPlaying, !SyncPlayManager.shared.controls(self) {
             autoNextDisabled = true
             Task { await playNext(automatic: true) }
@@ -360,7 +368,7 @@ final class PlayerModel {
         stillWatching.check(live: isLive && isPlaying)
         let label = activeSkip == nil ? nil : skipLabel
         let upNext = showUpNext
-        let key = "\(label ?? "")|\(upNext)"
+        let key = "\(label ?? "")|\(upNext)|\(sleepTimer.label(episode: true))"
         if key != lastSkipLabel { lastSkipLabel = key; onActionsChanged?() }
     }
 
@@ -371,7 +379,7 @@ final class PlayerModel {
         switch activeSkip?.type { case "Recap": return "Skip Recap"; case "Preview": return "Skip Preview"; case "Commercial": return "Skip Ad"; default: return "Skip Intro" }
     }
     var showUpNext: Bool {
-        guard nextEpisode != nil, !isLive else { return false }
+        guard nextEpisode != nil, !isLive, !sleepTimer.atEnd else { return false }
         let duration = player.currentItem?.duration.seconds ?? 0
         if let outro = segments.first(where: { $0.type == "Outro" }) { return currentTime >= outro.start }
         return duration.isFinite && duration > 0 && currentTime >= duration - 40
@@ -439,6 +447,8 @@ final class PlayerModel {
 
     private func finished() async {
         await report("Sessions/Playing/Stopped", force: true)
+        // Sleep timer set to the end of this episode / video: stop here (the Apple TV can then go to sleep).
+        if !isLive, sleepTimer.takeEndOfVideo() { trace("sleep timer: stopping at the end"); close(); return }
         if isLive { if await reconnectLive() { return }; close(); return }
         if nextEpisode != nil && !autoNextDisabled && !SyncPlayManager.shared.controls(self) { await playNext(automatic: true) } else if !SyncPlayManager.shared.controls(self) { close() }
     }
@@ -478,6 +488,7 @@ final class PlayerModel {
         guard !closed else { return }
         closed = true
         stillWatching.cancel()
+        sleepTimer.cancel()
         diary.end(client: client)
         SyncPlayManager.shared.unbind(self)
         if PlayerModel.active === self { PlayerModel.active = nil }
@@ -659,7 +670,7 @@ struct TVPlayerView: UIViewControllerRepresentable {
             })
         }
         vc.contextualActions = actions
-        vc.transportBarCustomMenuItems = subtitleMenus() + reactionMenu() + [
+        vc.transportBarCustomMenuItems = subtitleMenus() + reactionMenu() + [sleepMenu()] + [
             UIAction(title: "Send a playback report", image: UIImage(systemName: "paperplane")) { [weak vc] _ in
                 let m = vc?.view.window?.avDisplayManager
                 let item = model.player.currentItem
@@ -675,6 +686,25 @@ struct TVPlayerView: UIViewControllerRepresentable {
                 model.sendReport(info)
             }
         ]
+    }
+
+    /// Sleep timer: pause after 15–90 minutes, or stop at the end of this episode / video.
+    @MainActor private func sleepMenu() -> UIMenuElement {
+        let timer = model.sleepTimer
+        let episode = model.item.type == "Episode"
+        var items: [UIMenuElement] = [UIAction(title: "Off", state: timer.isOn ? .off : .on) { _ in
+            timer.set(minutes: nil); model.onActionsChanged?()
+        }]
+        for m in SleepTimer.minuteChoices {
+            items.append(UIAction(title: "\(m) minutes") { _ in timer.set(minutes: m); model.onActionsChanged?() })
+        }
+        if !model.isLive {
+            items.append(UIAction(title: "End of this \(episode ? "episode" : "video")", state: timer.atEnd ? .on : .off) { _ in
+                timer.setAtEnd(); model.onActionsChanged?()
+            })
+        }
+        return UIMenu(title: timer.label(episode: episode), image: UIImage(systemName: timer.isOn ? "moon.zzz.fill" : "moon.zzz"),
+                      children: items)
     }
 
     /// Watch Together: send a reaction to the group.

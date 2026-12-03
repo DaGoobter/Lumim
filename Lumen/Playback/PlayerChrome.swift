@@ -174,6 +174,40 @@ struct PlayerSpeedMenu: View {
     }
 }
 
+/// Sleep timer button (the Huefin Engine's controls): pause after some minutes, or at the end of this episode.
+struct SleepTimerMenu: View {
+    let timer: SleepTimer
+    var episode = true
+    /// "End of this episode" (not for live channels).
+    var allowsEnd = true
+    let onPick: () -> Void
+
+    var body: some View {
+        Menu {
+            Section(timer.label(episode: episode)) {
+                Button { timer.set(minutes: nil); onPick() } label: {
+                    if !timer.isOn { Label("Off", systemImage: "checkmark") } else { Text("Off") }
+                }
+                ForEach(SleepTimer.minuteChoices, id: \.self) { m in
+                    Button("\(m) minutes") { timer.set(minutes: m); onPick() }
+                }
+                if allowsEnd {
+                    Button { timer.setAtEnd(); onPick() } label: {
+                        let title = "End of this \(episode ? "episode" : "video")"
+                        if timer.atEnd { Label(title, systemImage: "checkmark") } else { Text(title) }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: timer.isOn ? "moon.zzz.fill" : "moon.zzz")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(timer.isOn ? Color.accentColor : Color.white)
+                .playerCircle()
+        }
+        .accessibilityLabel(timer.label(episode: episode))
+    }
+}
+
 #if os(iOS)
 /// Subtitle timing: nudge subtitles earlier or later while the video keeps playing, until they match the voices.
 struct SubtitleSyncPanel: View {
