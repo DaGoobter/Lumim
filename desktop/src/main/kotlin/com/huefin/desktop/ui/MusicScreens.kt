@@ -25,7 +25,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.huefin.desktop.core.AppState
 import com.huefin.desktop.core.BaseItem
+import com.huefin.desktop.core.LyricLine
 import com.huefin.desktop.core.NameId
 import com.huefin.desktop.core.formatTicks
 import com.huefin.desktop.downloads.DownloadManager
@@ -77,7 +80,12 @@ fun MiniPlayer() {
 @Composable
 fun NowPlayingScreen(nav: NavHostController) = NowPlayingContent { nav.popBackStack() }
 
-/** Big artwork, scrubber, controls, the DJ's line and Up Next. Two columns on unfolded and tabletop screens. */
+/** Lyrics already fetched this session (an empty list: the song has none). */
+private val lyricsCache = java.util.concurrent.ConcurrentHashMap<String, List<LyricLine>>()
+/** Lyrics stay open from song to song until turned off. */
+private var lyricsOpen by mutableStateOf(false)
+
+/** Big artwork over a blurred backdrop of it, scrubber, controls, lyrics, the DJ's line and Up Next. Two columns on wide screens. */
 @Composable
 fun NowPlayingContent(onClose: () -> Unit) {
     val item = AudioPlayer.current
@@ -85,23 +93,97 @@ fun NowPlayingContent(onClose: () -> Unit) {
     var showQueue by remember { mutableStateOf(false) }
     val wide = LocalWidthClass.current != WidthClass.Compact
     if (item == null) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Nothing playing", color = Hue.secondaryText) }; return }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hue.violet.copy(alpha = 0.35f), Hue.night, Hue.night)))) {
+    var lyrics by remember(item.id) { mutableStateOf(lyricsCache[item.id]) }
+    LaunchedEffect(item.id) {
+        if (item.type != "Audio" || lyricsCache.containsKey(item.id)) return@LaunchedEffect
+        val got = c?.lyrics(item.id) ?: emptyList()
+        lyricsCache[item.id] = got; lyrics = got
+    }
+    val lines = lyrics?.takeIf { it.isNotEmpty() }
+    val showLyrics = lyricsOpen && lines != null && !showQueue
+    Box(Modifier.fillMaxSize().background(Hue.night)) {
+        // The album art, blurred and dimmed, behind everything.
+        RemoteImage(c?.albumArtURL(item, 300), Modifier.fillMaxSize().blur(60.dp))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hue.night.copy(alpha = 0.55f), Hue.night.copy(alpha = 0.8f), Hue.night))))
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Close") }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Eyebrow(AudioPlayer.station?.let { "Playing from ${it.name}" } ?: "Now playing", Hue.violet)
+                    item.album?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Hue.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
-                IconButton({ showQueue = !showQueue }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "Up Next") }
+                if (lines != null) IconButton({ lyricsOpen = !showLyrics; showQueue = false }) {
+                    Icon(Icons.Filled.Lyrics, if (showLyrics) "Hide lyrics" else "Lyrics", tint = if (showLyrics) Hue.violet else Color.White)
+                }
+                IconButton({ showQueue = !showQueue }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "Up Next", tint = if (showQueue) Hue.violet else Color.White) }
             }
             if (wide) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Artwork(item) }
-                Column(Modifier.weight(1f)) { if (showQueue) QueueList(Modifier.weight(1f)) else { Spacer(Modifier.weight(1f)); Controls(item) } }
+                Column(Modifier.weight(1f)) {
+                    when {
+                        showQueue -> QueueList(Modifier.weight(1f))
+                        showLyrics && lines != null -> LyricsView(lines, Modifier.weight(1f))
+                        else -> { Spacer(Modifier.weight(1f)); NextUpLine() }
+                    }
+                    Controls(item)
+                }
             } else Column(Modifier.weight(1f)) {
-                if (showQueue) QueueList(Modifier.weight(1f)) else { Box(Modifier.weight(1f), Alignment.Center) { Artwork(item) } }
+                when {
+                    showQueue -> QueueList(Modifier.weight(1f))
+                    showLyrics && lines != null -> LyricsView(lines, Modifier.weight(1f))
+                    else -> Box(Modifier.weight(1f), Alignment.Center) { Artwork(item) }
+                }
                 Controls(item)
             }
         }
+    }
+}
+
+/** "Next: song · artist" under the artwork, so you know what's coming without opening the queue. */
+@Composable
+private fun NextUpLine() {
+    val next = AudioPlayer.queue.getOrNull(AudioPlayer.index + 1)?.item ?: return
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Hue.card.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("Next", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Hue.violet)
+        Text(listOfNotNull(next.name, next.artistLine).joinToString(" · "), Modifier.padding(start = 10.dp),
+            style = MaterialTheme.typography.bodySmall, color = Hue.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * The song's lyrics. Synced lyrics (with times) follow the song: the line being sung is lit and kept in view, and
+ * tapping a line jumps there. Plain lyrics just scroll.
+ */
+@Composable
+private fun LyricsView(lines: List<LyricLine>, modifier: Modifier) {
+    val synced = lines.any { it.startMs != null }
+    val state = rememberLazyListState()
+    var pos by remember { mutableLongStateOf(AudioPlayer.position) }
+    LaunchedEffect(synced) { if (synced) while (true) { pos = AudioPlayer.exactPosition; kotlinx.coroutines.delay(200) } }
+    val current = if (synced) lines.indexOfLast { (it.startMs ?: Long.MAX_VALUE) <= pos } else -1
+    LaunchedEffect(current, lines) {
+        if (current < 0) return@LaunchedEffect
+        // Keep the sung line about a third of the way down.
+        val third = state.layoutInfo.viewportSize.height / 3
+        runCatching { state.animateScrollToItem(current, -third) }
+    }
+    LazyColumn(modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        itemsIndexed(lines) { i, line ->
+            val text = line.text.orEmpty().ifBlank { "♪" }
+            val color = when {
+                !synced -> Color.White.copy(alpha = 0.9f)
+                i == current -> Color.White
+                i < current -> Color.White.copy(alpha = 0.35f)
+                else -> Color.White.copy(alpha = 0.55f)
+            }
+            Text(text, Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .then(if (synced && line.startMs != null) Modifier.clickable { AudioPlayer.seek(line.startMs!!) } else Modifier)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+                color = color, fontWeight = if (i == current) FontWeight.ExtraBold else FontWeight.Bold,
+                style = if (synced) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium)
+        }
+        if (!synced) item { Text("These lyrics aren't timed to the song.", style = MaterialTheme.typography.labelSmall, color = Hue.secondaryText) }
     }
 }
 

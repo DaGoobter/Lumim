@@ -236,6 +236,11 @@ fun formatBytes(bytes: Long): String {
     val end get() = (endTicks ?: 0) / 10_000_000.0
 }
 @Serializable data class MediaSegmentsResult(val items: List<MediaSegment> = emptyList())
+/** One line of a song's lyrics. [start] is in ticks, and only there when the lyrics are synced to the song. */
+@Serializable data class LyricLine(val text: String? = null, val start: Long? = null) {
+    val startMs: Long? get() = start?.let { it / 10_000 }
+}
+@Serializable data class LyricsResult(val lyrics: List<LyricLine> = emptyList())
 @Serializable data class ChapterMarker(val startPositionTicks: Long? = null, val name: String? = null) {
     val start get() = (startPositionTicks ?: 0) / 10_000_000.0
 }

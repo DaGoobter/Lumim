@@ -204,6 +204,8 @@ object AudioPlayer {
     fun next() { exo?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
     fun previous() { exo?.let { if (it.currentPosition > 3000 || !it.hasPreviousMediaItem()) it.seekTo(0) else it.seekToPreviousMediaItem() } }
     fun seek(ms: Long) { exo?.seekTo(ms) }
+    /** Where the song is right now, to the millisecond (for synced lyrics). */
+    val exactPosition: Long get() = exo?.currentPosition?.coerceAtLeast(0) ?: position
     fun jump(to: Int) { exo?.seekTo(to, 0) }
     fun toggleShuffle() { shuffle = !shuffle; exo?.shuffleModeEnabled = shuffle && station == null }
     fun toggleRepeat() { repeat = !repeat; exo?.repeatMode = if (repeat) M3Player.REPEAT_MODE_ALL else M3Player.REPEAT_MODE_OFF }

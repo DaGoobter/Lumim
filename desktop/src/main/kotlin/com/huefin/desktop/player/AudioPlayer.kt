@@ -189,6 +189,8 @@ object AudioPlayer {
         if (pos > 0) playAt(order[pos - 1]) else seek(0)
     }
     fun seek(ms: Long) { mp?.controls()?.setTime(ms.coerceAtLeast(0)); position = ms }
+    /** Where the song is right now, to the millisecond (for synced lyrics). */
+    val exactPosition: Long get() = mp?.let { runCatching { it.status().time() }.getOrNull() }?.coerceAtLeast(0) ?: position
     fun jump(to: Int) { if (to in queue.indices) playAt(to) }
     fun toggleShuffle() {
         shuffle = !shuffle
