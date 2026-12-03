@@ -46,6 +46,9 @@ sub onSelected()
     else if ct = "tvshows"
         q.includeItemTypes = "Series"
         q.recursive = true
+    else if ct = "music"
+        q.includeItemTypes = "MusicAlbum"
+        q.recursive = true
     else if ct = "playlists"
         q.includeItemTypes = "Playlist"
         q.recursive = true

@@ -14,16 +14,23 @@ sub onParams()
     name = m.playlist.Name
     if name = invalid then name = ""
     m.titleLabel.text = name
-    jfGet("Playlists/" + m.playlist.Id + "/Items", { userId: m.global.userId, fields: "PrimaryImageAspectRatio,Overview" }, "items", "onItems")
+    if m.playlist.Type = "MusicAlbum"
+        ' An album: its songs in disc and track order.
+        artist = m.playlist.AlbumArtist
+        if artist <> invalid and artist <> "" then m.titleLabel.text = name + "   ·   " + artist
+        jfGet("Items", { userId: m.global.userId, parentId: m.playlist.Id, includeItemTypes: "Audio", recursive: true, sortBy: "ParentIndexNumber,IndexNumber,SortName", fields: "PrimaryImageAspectRatio" }, "items", "onItems")
+    else
+        jfGet("Playlists/" + m.playlist.Id + "/Items", { userId: m.global.userId, fields: "PrimaryImageAspectRatio,Overview" }, "items", "onItems")
+    end if
 end sub
 
 sub onTakeFocus()
     if m.items.Count() > 0 then m.buttons.setFocus(true) else m.top.setFocus(true)
 end sub
 
-' What Huefin for Roku plays from a playlist: films, episodes and videos.
+' What Huefin for Roku plays from a playlist: films, episodes, videos and music.
 function playable(it as Object) as Boolean
-    return it.MediaType = "Video"
+    return it.MediaType = "Video" or it.MediaType = "Audio"
 end function
 
 sub onItems(e as Object)
@@ -69,6 +76,10 @@ function entryText(it as Object) as String
     end if
     if it.Type = "Audio"
         artist = ""
+        if m.playlist.Type = "MusicAlbum"
+            if it.RunTimeTicks <> invalid then return name + "   ·   " + formatTime(Int(it.RunTimeTicks / 10000000))
+            return name
+        end if
         if it.AlbumArtist <> invalid
             artist = it.AlbumArtist
         else if it.Artists <> invalid and it.Artists.Count() > 0

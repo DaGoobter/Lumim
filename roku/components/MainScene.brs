@@ -128,17 +128,7 @@ sub onAction(e as Object)
         m.global.seerrCookie = ""
         showLogin()
     else if a.kind = "play"
-        p = CreateObject("roSGNode", "PlayerScreen")
-        params = { item: a.item, startTicks: 0 }
-        if a.startTicks <> invalid then params.startTicks = a.startTicks
-        if a.queue <> invalid
-            ' A playlist: played in order (next / previous in the player's options).
-            params.queue = a.queue
-            params.index = 0
-            if a.index <> invalid then params.index = a.index
-        end if
-        p.params = params
-        push(p, true)
+        play(a)
     else if a.kind = "grid"
         g = CreateObject("roSGNode", "GridScreen")
         g.params = { title: a.title, query: a.query }
@@ -148,13 +138,65 @@ sub onAction(e as Object)
     end if
 end sub
 
+' Plays one title, or a list from a chosen entry (a playlist or album): songs on the music screen, the rest in the
+' video player. A list with both keeps the kind of the chosen entry.
+sub play(a as Object)
+    q = a.queue
+    idx = 0
+    if a.index <> invalid then idx = a.index
+    if q = invalid
+        if a.item = invalid then return
+        q = [a.item]
+        idx = 0
+    end if
+    if idx < 0 or idx >= q.Count() then idx = 0
+    audio = q[idx].MediaType = "Audio"
+    kept = []
+    start = 0
+    for i = 0 to q.Count() - 1
+        isAudio = q[i].MediaType = "Audio"
+        if isAudio = audio
+            if i = idx then start = kept.Count()
+            kept.Push(q[i])
+        end if
+    end for
+    if audio
+        s = CreateObject("roSGNode", "MusicScreen")
+        s.params = { queue: kept, index: start }
+        push(s, true)
+        return
+    end if
+    p = CreateObject("roSGNode", "PlayerScreen")
+    params = { item: a.item, startTicks: 0 }
+    if a.startTicks <> invalid then params.startTicks = a.startTicks
+    if a.queue <> invalid
+        ' A playlist: played in order (next / previous in the player's options).
+        params.queue = kept
+        params.index = start
+    end if
+    p.params = params
+    push(p, true)
+end sub
+
 sub openItem(item as Object)
     t = item.Type
+    if t = "Audio"
+        play({ item: item })
+        return
+    end if
+    if t = "MusicArtist"
+        g = CreateObject("roSGNode", "GridScreen")
+        name = item.Name
+        if name = invalid then name = ""
+        g.params = { title: name, query: { artistIds: item.Id, includeItemTypes: "MusicAlbum", recursive: true, sortBy: "ProductionYear,SortName", sortOrder: "Descending" } }
+        push(g, false)
+        return
+    end if
     if t = "TvChannel"
         p = CreateObject("roSGNode", "PlayerScreen")
         p.params = { item: item, startTicks: 0 }
         push(p, true)
-    else if t = "Playlist"
+    else if t = "Playlist" or t = "MusicAlbum"
         pl = CreateObject("roSGNode", "PlaylistScreen")
         pl.params = { item: item }
         push(pl, false)
