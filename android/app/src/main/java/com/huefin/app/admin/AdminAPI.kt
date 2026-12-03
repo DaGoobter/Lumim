@@ -47,6 +47,14 @@ data class AdminSession(
             else -> "Transcode"
         }
     }
+    /** Roughly how much upload this stream uses (bits per second); paused streams count as nothing. */
+    val streamBitrate: Long? get() {
+        if (nowPlayingItem == null || isPaused) return null
+        if (method != "Direct Play") transcodingInfo?.bitrate?.takeIf { it > 0 }?.let { return it.toLong() }
+        nowPlayingItem.mediaSources?.firstOrNull()?.bitrate?.takeIf { it > 0 }?.let { return it.toLong() }
+        val sum = (nowPlayingItem.mediaStreams ?: emptyList()).sumOf { (it.bitRate ?: 0).toLong() }
+        return sum.takeIf { it > 0 }
+    }
     val isLocal: Boolean get() {
         val ip = remoteEndPoint ?: return false
         return ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("127.") || ip.startsWith("::1") || Regex("""^172\.(1[6-9]|2\d|3[01])\.""").containsMatchIn(ip)

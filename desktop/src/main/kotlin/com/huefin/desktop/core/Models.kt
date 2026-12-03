@@ -177,6 +177,7 @@ data class BaseItem(
     val seriesPrimaryImageTag: String? = null,
     val userData: UserItemData? = null,
     val mediaSources: List<MediaSource>? = null,
+    val mediaStreams: List<MediaStream>? = null,
     val genres: List<String>? = null,
     val mediaType: String? = null,
     val parentId: String? = null,

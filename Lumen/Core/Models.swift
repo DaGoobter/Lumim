@@ -224,6 +224,8 @@ struct BaseItem: Codable, Identifiable, Hashable {
     let seriesThumbImageTag: String?
     let userData: UserItemData?
     let mediaSources: [MediaSource]?
+    /// Filled on a session's now-playing item (the server lists its streams there).
+    let mediaStreams: [MediaStream]?
     let genres: [String]?
     // Music / books
     let mediaType: String?

@@ -122,6 +122,17 @@ final class AdminModel {
     init(client: JellyfinClient) { self.client = client }
 
     var playing: [AdminSession] { sessions.filter { $0.nowPlayingItem != nil } }
+
+    /// Streams going out over the internet right now, and how much upload they use together (bits per second).
+    var remoteStreams: [AdminSession] { playing.filter { !$0.isLocal && !$0.isPaused } }
+    var remoteUpload: Int { remoteStreams.compactMap(\.streamBitrate).reduce(0, +) }
+
+    /// The home connection's upload speed in Mbps, as the owner entered it (0 = not set).
+    var uploadMbps: Double {
+        get { UserDefaults.standard.double(forKey: "admin.uploadMbps") }
+        set { UserDefaults.standard.set(newValue, forKey: "admin.uploadMbps"); uploadTick += 1 }
+    }
+    var uploadTick = 0
     var runningTasks: [ScheduledTask] { tasks.filter(\.isRunning) }
 
     func loadAll() async {
@@ -283,6 +294,7 @@ struct AdminDashboardView: View {
                     Text("\(model.sessions.count) active").font(.sora(.footnote)).foregroundStyle(.secondary)
                 }
             }
+            if !model.remoteStreams.isEmpty { UploadMeter(model: model) }
             if model.playing.isEmpty {
                 AdminCard {
                     HStack(spacing: 14) {
@@ -462,6 +474,66 @@ struct StatTile: View {
                 .fill(LinearGradient(colors: [color.opacity(0.28), color.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(color.opacity(0.25)))
         )
+    }
+}
+
+// MARK: - Upload meter
+
+/// How much of the home internet upload the people watching from outside are using right now.
+struct UploadMeter: View {
+    let model: AdminModel
+    @State private var editing = false
+    @State private var draft = ""
+
+    private var used: Double { Double(model.remoteUpload) / 1_000_000 }
+    private var cap: Double { model.uploadMbps }
+    private var share: Double { cap > 0 ? used / cap : 0 }
+    private var tint: Color { share >= 0.85 ? .red : share >= 0.65 ? .orange : AdminPalette.violet }
+
+    var body: some View {
+        let _ = model.uploadTick
+        AdminCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: "arrow.up.circle.fill").foregroundStyle(tint)
+                    Text("Upload in use").font(.sora(.headline))
+                    Spacer()
+                    Text(cap > 0 ? String(format: "%.0f of %.0f Mbps", used, cap) : String(format: "%.1f Mbps", used))
+                        .font(.sora(.headline).monospacedDigit())
+                }
+                if cap > 0 {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.white.opacity(0.12))
+                            Capsule().fill(tint).frame(width: g.size.width * min(1, share))
+                        }
+                    }
+                    .frame(height: 8)
+                }
+                let n = model.remoteStreams.count
+                Text(note(n)).font(.sora(.footnote)).foregroundStyle(.secondary)
+                Button(cap > 0 ? "Change upload speed" : "Set your upload speed") {
+                    draft = cap > 0 ? String(format: "%.0f", cap) : ""
+                    editing = true
+                }
+                .font(.sora(.footnote).weight(.semibold))
+            }
+        }
+        .alert("Your upload speed", isPresented: $editing) {
+            TextField("Mbps", text: $draft).keyboardType(.decimalPad)
+            Button("Save") { model.uploadMbps = Double(draft.replacingOccurrences(of: ",", with: ".")) ?? 0 }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Run a speed test at home (for example fast.com → Show more info) and enter the upload number.")
+        }
+    }
+
+    private func note(_ n: Int) -> String {
+        let who = n == 1 ? "1 person watching away from home" : "\(n) people watching away from home"
+        if cap <= 0 { return who + ". Set your upload speed to see how close you are to the limit." }
+        if share >= 0.85 { return who + ". Nearly full: streams may buffer or drop in quality." }
+        if share >= 0.65 { return who + ". Getting busy." }
+        return who + "."
     }
 }
 

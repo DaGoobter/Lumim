@@ -87,6 +87,8 @@ fun AdminDashboardScreen(nav: NavHostController) {
         }
     }
     val playing = sessions.filter { it.nowPlayingItem != null }
+    val away = playing.filter { !it.isLocal && !it.isPaused }
+    val upload = away.sumOf { it.streamBitrate ?: 0L } / 1_000_000.0
     FormScreen("Server Dashboard", nav) {
         item {
             Column(Modifier.widthIn(max = 900.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Hue.violet, Hue.sky))).padding(20.dp)) {
@@ -115,6 +117,11 @@ fun AdminDashboardScreen(nav: NavHostController) {
         } }
         item {
             FormSection("Now playing · ${playing.size}") {
+                if (away.isNotEmpty()) {
+                    FormRow("Upload in use", if (away.size == 1) "1 person watching away from home" else "${away.size} people watching away from home",
+                        Icons.Filled.CloudUpload, Hue.violet, value = "%.1f Mbps".format(upload))
+                    FormDivider()
+                }
                 if (playing.isEmpty()) FormRow("All quiet", "Nobody is watching or listening right now.", Icons.Filled.Bedtime, Hue.mint)
                 playing.forEachIndexed { i, s ->
                     if (i > 0) FormDivider()

@@ -41,6 +41,16 @@ struct AdminSession: Codable, Identifiable, Hashable {
         return playState?.playMethod == "Transcode" ? .transcode : .direct
     }
 
+    /// Roughly how much upload this stream uses, in bits per second: the converted stream's rate when the
+    /// server is converting, otherwise the file's own rate. Paused streams count as nothing.
+    var streamBitrate: Int? {
+        guard nowPlayingItem != nil, !isPaused else { return nil }
+        if method != .direct, let b = transcodingInfo?.bitrate, b > 0 { return b }
+        if let b = nowPlayingItem?.mediaSources?.first?.bitrate, b > 0 { return b }
+        let sum = (nowPlayingItem?.mediaStreams ?? []).compactMap(\.bitRate).reduce(0, +)
+        return sum > 0 ? sum : nil
+    }
+
     var isLocal: Bool {
         guard let ip = remoteEndPoint else { return false }
         return ip.hasPrefix("192.168.") || ip.hasPrefix("10.") || ip.hasPrefix("127.") || ip.hasPrefix("::1")
