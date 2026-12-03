@@ -84,6 +84,9 @@ final class EnginePlayerModel {
 
     /// Hooks the model up to whichever core is playing.
     private func wire() {
+        #if canImport(Libmpv)
+        (player as? MPVCore)?.view.onShapeChange = { [weak self] in self?.rebuildMPV() }
+        #endif
         player.onPlaybackRestart = { [weak self] in
             guard let self else { return }
             self.isLoading = false
@@ -136,6 +139,27 @@ final class EnginePlayerModel {
         m.load(url, start: resumeAt)
         if speed != 1 { m.speed = Double(speed) }
         for (u, title, lang) in externalSubs { m.addSubtitle(u, title: title, lang: lang) }
+    }
+    /// The phone or iPad turned while mpv was playing: start a fresh mpv at the new shape, from the same moment
+    /// (mpv keeps the picture size it set up with, which left a portrait picture in a corner of a landscape screen).
+    private func rebuildMPV() {
+        guard player.engineName == "mpv", !stopped, let url = currentURL else { return }
+        let at = currentTime, paused = player.isPaused
+        diary.note(String(format: "screen turned: backup player restarted at the new size at %.0f s", at))
+        player.destroy()
+        player = MPVCore()
+        wire()
+        subtitle = nil
+        tracksLoaded = false
+        coreGeneration += 1
+        onCoreChange?()
+        let m = player
+        guard m.isReady else { errorMessage = "The Huefin Engine couldn't start on this device."; isLoading = false; return }
+        isLoading = true
+        m.load(url, start: at)
+        if speed != 1 { m.speed = Double(speed) }
+        for (u, title, lang) in externalSubs { m.addSubtitle(u, title: title, lang: lang) }
+        if paused { m.pause() }
     }
     @ObservationIgnored private var currentURL: URL?
     @ObservationIgnored private var externalSubs: [(URL, String, String?)] = []

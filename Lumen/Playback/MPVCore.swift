@@ -41,6 +41,28 @@ final class MPVVideoView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         updateDrawable()
+        noticeShape()
+    }
+
+    /// Called (once things settle) when the picture turns between portrait and landscape. mpv only sizes its output
+    /// when it sets up, so changing the drawable alone still left a portrait picture tucked into a corner after the
+    /// phone turned; the engine rebuilds mpv at the new shape instead.
+    var onShapeChange: (() -> Void)?
+    private var setUpLandscape: Bool?
+    private var shapeCheck: DispatchWorkItem?
+    private func noticeShape() {
+        guard window != nil, bounds.width > 1, bounds.height > 1 else { return }
+        let landscape = bounds.width > bounds.height
+        guard let first = setUpLandscape else { setUpLandscape = landscape; return }
+        shapeCheck?.cancel()
+        guard landscape != first else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.window != nil, (self.bounds.width > self.bounds.height) != first else { return }
+            self.setUpLandscape = self.bounds.width > self.bounds.height
+            self.onShapeChange?()
+        }
+        shapeCheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
     private func updateDrawable() {
         let scale = metalLayer.contentsScale
