@@ -43,12 +43,19 @@ if Developer Mode runs out. Installing the Homebrew Channel from Dev Manager (it
 - **Sign in:** type the server address once (`192.168.1.20:8096` or `jellyfin.example.com`), then your username and
   password, or choose **Quick Connect** and approve the code from Huefin on your phone.
 - **Remote:** arrows move, OK selects, Back goes back. The Magic Remote's pointer and scroll wheel work too.
-- **Player:** OK pauses and plays; ◀ ▶ skip 10 seconds (hold to skip further); ▼ opens Audio, Subtitles, Next Episode
-  and Info. The red button switches audio and the green button switches subtitles.
+- **Player:** OK pauses and plays; ◀ ▶ skip 10 seconds (hold to skip further, with pictures of where you'll land when
+  the server has made them); ▼ opens Audio, Subtitles, Next Episode, Watch Together, Sleep timer and Info. The red
+  button switches audio and the green button switches subtitles. Skip Intro / Skip Credits appear when the server
+  knows where they are. After 3 episodes in a row, or 3 hours of Live TV, with no button pressed, Huefin asks
+  "Are you still watching?" and stops if nobody answers within a minute.
+- **Playlists** are on the Library tab; ⏮ ⏭ (or CH+/CH−) move along a playlist or album. Songs get a now-playing
+  screen with lyrics when the server has them.
+- **Watch Together** (Jellyfin SyncPlay): start a group from the player, or join one there or from Settings.
 - **Settings → This TV** shows the model, its webOS version, and what it plays untouched.
 - **Home** ends with **Studios** and **Networks** rows (the Library tab has the full list); a tile opens everything
   from that studio or network.
-- **Live TV:** the guide for the next three hours. OK on a channel or on what's on now plays it.
+- **Live TV:** the guide for the next three hours. OK on a channel or on what's on now plays it; OK on a later
+  programme, or the red button on any, records it. **Recordings** and **Scheduled** are at the top of the tab.
 - **Requests:** ask for movies and shows that aren't on the server (Seerr or Jellyseerr). If you've connected on your
   phone or another Huefin device, the TV is already connected. Otherwise connect once on the TV with your Jellyfin
   username and password, and your other devices pick it up.
