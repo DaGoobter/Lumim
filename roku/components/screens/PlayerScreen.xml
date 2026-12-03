@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- Playing a movie, episode or live channel with Roku's own player. Live TV: up / down change channel. -->
+<!-- Playing a movie, episode or live channel with Roku's player and Huefin's own controls:
+     OK pause, left / right skip, down or * options. Live TV: up / down change channel. -->
 <component name="PlayerScreen" extends="Group">
   <interface>
     <field id="params" type="assocarray" onChange="onParams" />
@@ -10,14 +11,57 @@
   <script type="text/brightscript" uri="PlayerScreen.brs" />
   <children>
     <Rectangle width="1920" height="1080" color="0x000000FF" />
-    <Video id="video" width="1920" height="1080" enableUI="true" />
-    <Group id="banner" visible="false" translation="[80,60]">
+    <Group id="videoHolder">
+      <Video id="video" width="1920" height="1080" enableUI="false" />
+    </Group>
+
+    <!-- Controls: title, timeline, times. Shown on any key, kept up while paused. -->
+    <Group id="chrome" visible="false">
+      <Rectangle translation="[0,690]" width="1920" height="390" color="0x000000B8" />
+      <Label id="chromeTitle" translation="[96,740]" width="1500" height="50" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="34" /></Label>
+      <Label id="chromeSub" translation="[96,796]" width="1500" height="34" color="0xB9B4D6FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="22" /></Label>
+      <Label id="chromeState" translation="[1424,740]" width="400" height="50" horizAlign="right" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="26" /></Label>
+      <Group id="timeline" translation="[96,866]">
+        <Rectangle id="track" width="1728" height="8" color="0xFFFFFF40" />
+        <Group id="segMarks" />
+        <Rectangle id="bar" width="0" height="8" color="0xA99BFFFF" />
+        <Rectangle id="knob" translation="[0,-8]" width="6" height="24" color="0xFFFFFFFF" />
+      </Group>
+      <Label id="posText" translation="[96,890]" width="400" height="40" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="24" /></Label>
+      <Label id="durText" translation="[1424,890]" width="400" height="40" horizAlign="right" color="0xB9B4D6FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="24" /></Label>
+      <Label id="hint" translation="[96,950]" width="1728" height="34" color="0x8D88A3FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="20" /></Label>
+    </Group>
+
+    <!-- Live TV channel banner -->
+    <Group id="banner" visible="false" translation="[96,60]">
       <Rectangle id="bannerBg" width="900" height="90" color="0x000000A0" />
       <Label id="bannerText" translation="[30,0]" width="860" height="90" vertAlign="center" color="0xFFFFFFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="30" /></Label>
     </Group>
+
+    <!-- Options (down or *) -->
+    <Group id="options" visible="false">
+      <Rectangle translation="[1180,0]" width="740" height="1080" color="0x0E0C1EF2" />
+      <Label id="optTitle" translation="[1240,80]" width="580" height="60" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="34" /></Label>
+      <LabelList id="optList" translation="[1240,160]" itemSize="[580,60]" itemSpacing="[0,8]" numRows="12"
+                 color="0xB9B4D6FF" focusedColor="0x07060FFF" focusBitmapUri="pkg:/images/fill.9.png"
+                 focusFootprintBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="floatingFocus"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="24" /><Font role="focusedFont" uri="pkg:/fonts/Sora-Bold.ttf" size="24" /></LabelList>
+    </Group>
+
+    <!-- Are you still watching? -->
+    <Group id="still" visible="false">
+      <Rectangle width="1920" height="1080" color="0x07060FE0" />
+      <Label translation="[96,380]" width="1728" height="70" horizAlign="center" color="0xF6F4FFFF" text="Are you still watching?"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="48" /></Label>
+      <Label id="stillWhat" translation="[96,470]" width="1728" height="40" horizAlign="center" color="0xB9B4D6FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="26" /></Label>
+      <ButtonGroup id="stillButtons" translation="[660,560]" layoutDirection="horiz" minWidth="280" buttonHeight="72" textColor="0xF6F4FFFF" focusedTextColor="0x07060FFF" focusBitmapUri="pkg:/images/fill.9.png" focusFootprintBitmapUri="pkg:/images/focus.9.png" iconUri="" focusedIconUri=""><Font role="textFont" uri="pkg:/fonts/Sora-SemiBold.ttf" size="26" /><Font role="focusedTextFont" uri="pkg:/fonts/Sora-Bold.ttf" size="26" /></ButtonGroup>
+      <Label id="stillCount" translation="[96,700]" width="1728" height="40" horizAlign="center" color="0x8D88A3FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="22" /></Label>
+    </Group>
+
     <Label id="status" width="1920" height="1080" horizAlign="center" vertAlign="center" color="0xB9B4D6FF" text="Starting…"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="28" /></Label>
     <Timer id="progress" duration="10" repeat="true" />
     <Timer id="tune" duration="0.8" />
     <Timer id="bannerTimer" duration="3" />
+    <Timer id="tick" duration="0.5" repeat="true" />
+    <Timer id="chromeTimer" duration="5" />
+    <Timer id="seekTimer" duration="0.8" />
   </children>
 </component>

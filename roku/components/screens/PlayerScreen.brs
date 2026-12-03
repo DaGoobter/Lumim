@@ -1,21 +1,75 @@
+' The player: Roku's Video node with Huefin's own controls (so every key reaches us).
 sub init()
     m.video = m.top.findNode("video")
+    m.videoHolder = m.top.findNode("videoHolder")
     m.status = m.top.findNode("status")
     m.banner = m.top.findNode("banner")
     m.bannerText = m.top.findNode("bannerText")
+    m.chrome = m.top.findNode("chrome")
+    m.chromeTitle = m.top.findNode("chromeTitle")
+    m.chromeSub = m.top.findNode("chromeSub")
+    m.chromeState = m.top.findNode("chromeState")
+    m.timeline = m.top.findNode("timeline")
+    m.segMarks = m.top.findNode("segMarks")
+    m.bar = m.top.findNode("bar")
+    m.knob = m.top.findNode("knob")
+    m.posText = m.top.findNode("posText")
+    m.durText = m.top.findNode("durText")
+    m.hint = m.top.findNode("hint")
+    m.options = m.top.findNode("options")
+    m.optTitle = m.top.findNode("optTitle")
+    m.optList = m.top.findNode("optList")
+    m.still = m.top.findNode("still")
+    m.stillWhat = m.top.findNode("stillWhat")
+    m.stillButtons = m.top.findNode("stillButtons")
+    m.stillCount = m.top.findNode("stillCount")
     m.progress = m.top.findNode("progress")
     m.tune = m.top.findNode("tune")
     m.bannerTimer = m.top.findNode("bannerTimer")
+    m.tick = m.top.findNode("tick")
+    m.chromeTimer = m.top.findNode("chromeTimer")
+    m.seekTimer = m.top.findNode("seekTimer")
+
     m.progress.observeField("fire", "onProgress")
     m.tune.observeField("fire", "onTune")
     m.bannerTimer.observeField("fire", "onBannerDone")
-    m.video.observeField("state", "onState")
+    m.tick.observeField("fire", "onTick")
+    m.chromeTimer.observeField("fire", "onChromeDone")
+    m.seekTimer.observeField("fire", "onSeekCommit")
+    m.optList.observeField("itemSelected", "onOption")
+    m.stillButtons.observeField("buttonSelected", "onStillButton")
+    m.stillButtons.buttons = ["Continue", "Stop"]
+    watchVideo()
+
+    m.clock = CreateObject("roTimespan")
+    m.clock.Mark()
     m.channels = invalid
     m.target = invalid
     m.started = false
     m.closing = false
     m.forceConvert = false
     m.diary = []
+    m.queue = invalid
+    m.queueIndex = 0
+    ' "Are you still watching?": episodes that started by themselves since the last key press, and when that was.
+    m.autoInRow = 0
+    m.lastInput = nowSecs()
+    m.asking = false
+    m.askReason = ""
+    m.askSince = 0
+    m.optionsOpen = false
+    m.optActs = []
+    m.seekTarget = -1.0
+    m.seekAcc = 0
+    m.seekSince = 0
+end sub
+
+function nowSecs() as Integer
+    return m.clock.TotalSeconds()
+end function
+
+sub watchVideo()
+    m.video.observeField("state", "onState")
 end sub
 
 sub note(s as String)
@@ -23,16 +77,99 @@ sub note(s as String)
 end sub
 
 sub onTakeFocus()
-    m.video.setFocus(true)
+    restoreFocus()
+end sub
+
+sub restoreFocus()
+    if m.asking
+        m.stillButtons.setFocus(true)
+    else if m.optionsOpen
+        m.optList.setFocus(true)
+    else
+        m.top.setFocus(true)
+    end if
 end sub
 
 sub onParams()
-    m.item = m.top.params.item
-    m.startTicks = m.top.params.startTicks
+    p = m.top.params
+    m.startTicks = p.startTicks
     if m.startTicks = invalid then m.startTicks = 0
-    m.isLive = m.item.Type = "TvChannel"
-    load()
+    if p.queue <> invalid and p.queue.Count() > 0
+        m.queue = p.queue
+        m.queueIndex = 0
+        if p.index <> invalid then m.queueIndex = p.index
+        m.item = m.queue[m.queueIndex]
+    else
+        m.item = p.item
+    end if
+    m.tick.control = "start"
+    startItem()
 end sub
+
+' Everything that belongs to one title (a new episode starts here too).
+sub startItem()
+    m.isLive = m.item.Type = "TvChannel"
+    m.nextEp = invalid
+    m.started = false
+    m.seekTarget = -1.0
+    m.seekAcc = 0
+    m.chromeTitle.text = titleText(m.item)
+    m.chromeSub.text = subText(m.item)
+    if m.isLive
+        m.hint.text = "Up / down: change channel     OK: what's on     *: options     Back: leave"
+    else
+        m.hint.text = "OK: pause     Left / right: skip back or ahead     Down or *: options     Back: leave"
+    end if
+    m.timeline.visible = not m.isLive
+    load()
+    if m.item.Type = "Episode" and m.item.SeriesId <> invalid and m.queue = invalid
+        jfGet("Shows/" + m.item.SeriesId + "/Episodes", { userId: m.global.userId, startItemId: m.item.Id, limit: 2, fields: "Overview" }, "next:" + m.item.Id, "onNextEp")
+    end if
+end sub
+
+function titleText(it as Object) as String
+    t = it.Name
+    if t = invalid then t = ""
+    if it.Type = "Episode" and it.SeriesName <> invalid then t = it.SeriesName
+    return t
+end function
+
+function subText(it as Object) as String
+    if it.Type = "Episode"
+        s = episodeLabel(it)
+        if it.Name <> invalid then s = s + "   " + it.Name
+        return s
+    end if
+    if it.Type = "TvChannel"
+        s = ""
+        if it.ChannelNumber <> invalid then s = it.ChannelNumber + "   "
+        if it.CurrentProgram <> invalid and it.CurrentProgram.Name <> invalid then s = s + it.CurrentProgram.Name
+        return s
+    end if
+    if it.ProductionYear <> invalid then return it.ProductionYear.ToStr()
+    return ""
+end function
+
+sub onNextEp(e as Object)
+    r = e.getData()
+    if m.item = invalid or r.tag <> "next:" + m.item.Id then return
+    if r.code <> 200 or r.json = invalid or r.json.Items = invalid then return
+    for each it in r.json.Items
+        if it.Id <> m.item.Id
+            m.nextEp = it
+            exit for
+        end if
+    end for
+end sub
+
+' The episode (or playlist entry) after this one, if there is one.
+function nextItem() as Dynamic
+    if m.queue <> invalid
+        if m.queueIndex + 1 < m.queue.Count() then return m.queue[m.queueIndex + 1]
+        return invalid
+    end if
+    return m.nextEp
+end function
 
 function bitrate() as Integer
     b = regRead("bitrate", "120000000").ToInt()
@@ -51,11 +188,12 @@ sub load()
         EnableDirectPlay: not m.isLive and not m.forceConvert, EnableDirectStream: not m.isLive and not m.forceConvert, EnableTranscoding: true,
         AllowVideoStreamCopy: true, AllowAudioStreamCopy: true
     }
-    jfPost("Items/" + m.item.Id + "/PlaybackInfo", { userId: m.global.userId }, body, "info", "onInfo")
+    jfPost("Items/" + m.item.Id + "/PlaybackInfo", { userId: m.global.userId }, body, "info:" + m.item.Id, "onInfo")
 end sub
 
 sub onInfo(e as Object)
     r = e.getData()
+    if m.closing or m.item = invalid or r.tag <> "info:" + m.item.Id then return
     if r.code <> 200 or r.json = invalid or r.json.MediaSources = invalid or r.json.MediaSources.Count() = 0
         fail("Couldn't start this title (" + r.code.ToStr() + ").")
         return
@@ -96,7 +234,7 @@ sub onInfo(e as Object)
     c.setCertificatesFile("common:/certs/ca-bundle.crt")
     c.InitClientCertificates()
     c.AddHeader("Authorization", authHeader())
-    ' Text subtitles from the server, picked in Roku's own captions menu (★ → Accessibility).
+    ' Text subtitles from the server, picked in Options → Subtitles.
     tracks = []
     if src.MediaStreams <> invalid
         for each s in src.MediaStreams
@@ -115,10 +253,11 @@ sub onInfo(e as Object)
     note("container " + LCase(src.Container + "") + " · bitrate " + bitrate().ToStr())
     m.video.content = c
     m.video.control = "play"
-    m.video.setFocus(true)
+    restoreFocus()
 end sub
 
 sub onState()
+    if m.closing then return
     st = m.video.state
     if st = "playing"
         m.status.visible = false
@@ -126,14 +265,21 @@ sub onState()
             m.started = true
             report("Sessions/Playing")
             m.progress.control = "start"
+            showChrome(4)
         else
             report("Sessions/Playing/Progress")
         end if
+    else if st = "buffering"
+        if m.started
+            m.status.text = "Loading…"
+            m.status.visible = true
+        end if
     else if st = "paused"
         report("Sessions/Playing/Progress")
+        showChrome(5)
     else if st = "finished"
         if m.isLive then return
-        stopAndLeave()
+        onFinished()
     else if st = "error"
         msg = m.video.errorMsg
         note("Roku player error " + m.video.errorCode.ToStr() + ": " + msg)
@@ -154,6 +300,52 @@ sub onState()
     end if
 end sub
 
+' The end of a title: the next episode starts by itself (after three in a row nobody touched the remote, we ask first).
+sub onFinished()
+    if nextItem() <> invalid
+        autoNext()
+    else
+        stopAndLeave()
+    end if
+end sub
+
+sub autoNext()
+    if m.asking or m.closing then return
+    if m.autoInRow >= 3
+        askStillWatching("next")
+        return
+    end if
+    m.autoInRow = m.autoInRow + 1
+    playNext()
+end sub
+
+sub playNext()
+    nxt = nextItem()
+    if nxt = invalid
+        stopAndLeave()
+        return
+    end if
+    if m.queue <> invalid then m.queueIndex = m.queueIndex + 1
+    ticks = 0
+    if nxt.UserData <> invalid and nxt.UserData.Played <> true and nxt.UserData.PlaybackPositionTicks <> invalid then ticks = nxt.UserData.PlaybackPositionTicks
+    switchTo(nxt, ticks)
+end sub
+
+' Swap what's playing without leaving the player.
+sub switchTo(it as Object, ticks as Dynamic)
+    endPlayback()
+    closeOptions()
+    m.chrome.visible = false
+    m.item = it
+    m.startTicks = ticks
+    m.src = invalid
+    m.playSessionId = invalid
+    m.liveStreamId = invalid
+    m.forceConvert = false
+    m.diary = []
+    startItem()
+end sub
+
 sub report(path as String)
     if m.item = invalid then return
     ticks = 0&
@@ -170,27 +362,321 @@ sub onReported(e as Object)
 end sub
 
 sub onProgress()
-    report("Sessions/Playing/Progress")
+    if m.video.state = "playing" then report("Sessions/Playing/Progress")
 end sub
 
+' Tells the server we stopped, closes a live stream and any conversion, and stops the player.
 sub endPlayback()
     m.progress.control = "stop"
+    m.seekTimer.control = "stop"
     if m.started then report("Sessions/Playing/Stopped")
+    m.started = false
     if m.liveStreamId <> invalid then jfPost("LiveTv/LiveStreams/Close", { liveStreamId: m.liveStreamId }, invalid, "close", "onReported")
     if m.playSessionId <> invalid then startRequest(jfUrl("Videos/ActiveEncodings", { deviceId: deviceId(), playSessionId: m.playSessionId }), "DELETE", jfHeaders(), "{}", "enc", "onReported")
+    m.liveStreamId = invalid
+    m.playSessionId = invalid
     m.video.control = "stop"
 end sub
 
 sub stopAndLeave()
     if m.closing then return
-    m.closing = true
     endPlayback()
+    m.closing = true
+    m.tick.control = "stop"
+    m.chromeTimer.control = "stop"
+    m.still.visible = false
+    m.asking = false
     m.top.action = { kind: "back" }
 end sub
 
 sub fail(text as String)
     m.status.text = text + "  Press Back to return."
     m.status.visible = true
+end sub
+
+' ---- The clock: still watching ----
+
+sub onTick()
+    if m.closing then return
+    t = nowSecs()
+    if m.asking
+        remaining = 60 - (t - m.askSince)
+        if remaining <= 0
+            ' Nobody answered: stop properly and leave.
+            stopAndLeave()
+            return
+        end if
+        m.stillCount.text = "Stopping in " + remaining.ToStr() + " s"
+        return
+    end if
+    ' Live TV: three hours without a key press.
+    if m.isLive and m.started and t - m.lastInput >= 3 * 3600
+        askStillWatching("live")
+        return
+    end if
+    if m.chrome.visible then renderChrome()
+end sub
+
+sub askStillWatching(reason as String)
+    m.asking = true
+    m.askReason = reason
+    m.askSince = nowSecs()
+    closeOptions()
+    m.chrome.visible = false
+    if reason = "next"
+        n = nextItem()
+        what = ""
+        if n <> invalid
+            what = "Next: " + titleText(n)
+            if n.Type = "Episode" then what = what + "   " + episodeLabel(n)
+        end if
+        m.stillWhat.text = what
+        if m.video.state = "playing" then m.video.control = "pause"
+    else
+        m.stillWhat.text = titleText(m.item)
+    end if
+    m.stillCount.text = "Stopping in 60 s"
+    m.still.visible = true
+    m.stillButtons.setFocus(true)
+end sub
+
+sub onStillButton()
+    answerStill(m.stillButtons.buttonSelected = 0)
+end sub
+
+sub answerStill(keepWatching as Boolean)
+    if not m.asking then return
+    m.asking = false
+    m.still.visible = false
+    m.autoInRow = 0
+    m.lastInput = nowSecs()
+    if not keepWatching
+        stopAndLeave()
+        return
+    end if
+    m.top.setFocus(true)
+    if m.askReason = "next"
+        playNext()
+    else if m.video.state = "paused"
+        m.video.control = "resume"
+    end if
+end sub
+
+' ---- Controls ----
+
+sub showChrome(secs as Integer)
+    m.chrome.visible = true
+    renderChrome()
+    m.chromeTimer.control = "stop"
+    m.chromeTimer.duration = secs
+    m.chromeTimer.control = "start"
+end sub
+
+sub onChromeDone()
+    ' Kept up while paused or picking a spot.
+    if m.video.state = "paused" or m.seekTarget >= 0
+        m.chromeTimer.control = "start"
+        return
+    end if
+    m.chrome.visible = false
+end sub
+
+function totalSecs() as Float
+    d = m.video.duration
+    if d <> invalid and d > 0 then return d
+    if m.item <> invalid and m.item.RunTimeTicks <> invalid then return m.item.RunTimeTicks / 10000000.0
+    return 0.0
+end function
+
+sub renderChrome()
+    st = m.video.state
+    if st = "paused" then m.chromeState.text = "Paused" else m.chromeState.text = ""
+    if m.isLive
+        m.posText.text = "Live"
+        m.durText.text = ""
+        return
+    end if
+    d = totalSecs()
+    p = m.video.position
+    if m.seekTarget >= 0 then p = m.seekTarget
+    frac = 0.0
+    if d > 0 then frac = p / d
+    if frac < 0 then frac = 0.0
+    if frac > 1 then frac = 1.0
+    m.bar.width = 1728 * frac
+    m.knob.translation = [1728 * frac - 3, -8]
+    m.posText.text = formatTime(Int(p))
+    if d > 0 then m.durText.text = formatTime(Int(d)) else m.durText.text = ""
+end sub
+
+sub togglePause()
+    st = m.video.state
+    if st = "paused"
+        m.video.control = "resume"
+        showChrome(3)
+    else if st = "playing" or st = "buffering"
+        m.video.control = "pause"
+        showChrome(5)
+    end if
+end sub
+
+' Holding left / right skips further each time: 10 s, then 30 s, then a minute. It jumps once you let go.
+sub nudge(dir as Integer)
+    if m.isLive or not m.started then return
+    t = m.clock.TotalMilliseconds()
+    if m.seekTarget < 0
+        m.seekTarget = m.video.position
+        m.seekAcc = 0
+    else if t - m.seekSince > 900
+        m.seekAcc = 0
+    end if
+    m.seekSince = t
+    m.seekAcc = m.seekAcc + 1
+    jump = 10
+    if m.seekAcc > 12
+        jump = 60
+    else if m.seekAcc > 5
+        jump = 30
+    end if
+    d = totalSecs()
+    target = m.seekTarget + dir * jump
+    if target < 0 then target = 0
+    if d > 2 and target > d - 2 then target = d - 2
+    m.seekTarget = target
+    showChrome(5)
+    m.seekTimer.control = "stop"
+    m.seekTimer.control = "start"
+end sub
+
+sub onSeekCommit()
+    if m.seekTarget < 0 then return
+    target = m.seekTarget
+    m.seekTarget = -1.0
+    m.seekAcc = 0
+    seekTo(target)
+end sub
+
+sub seekTo(seconds as Dynamic)
+    if seconds < 0 then seconds = 0
+    m.video.seek = seconds
+    renderChrome()
+end sub
+
+sub cancelSeek()
+    m.seekTimer.control = "stop"
+    m.seekTarget = -1.0
+    m.seekAcc = 0
+    renderChrome()
+end sub
+
+' ---- Options ----
+
+sub openOptions()
+    labels = []
+    acts = []
+    subs = m.video.availableSubtitleTracks
+    if subs <> invalid and subs.Count() > 0
+        labels.Push("Subtitles")
+        acts.Push("subs")
+    end if
+    auds = m.video.availableAudioTracks
+    if auds <> invalid and auds.Count() > 1
+        labels.Push("Sound")
+        acts.Push("audio")
+    end if
+    if not m.isLive and m.started
+        labels.Push("Play from the beginning")
+        acts.Push("begin")
+    end if
+    n = nextItem()
+    if n <> invalid
+        if n.Type = "Episode" then labels.Push("Next episode: " + episodeLabel(n)) else labels.Push("Next: " + titleText(n))
+        acts.Push("next")
+    end if
+    labels.Push("Close")
+    acts.Push("close")
+    showOptionList("Options", labels, acts)
+end sub
+
+sub showOptionList(title as String, labels as Object, acts as Object)
+    m.optTitle.text = title
+    root = CreateObject("roSGNode", "ContentNode")
+    for each l in labels
+        c = root.createChild("ContentNode")
+        c.title = l
+    end for
+    m.optActs = acts
+    m.optList.content = root
+    m.optList.jumpToItem = 0
+    m.options.visible = true
+    m.optionsOpen = true
+    m.optList.setFocus(true)
+end sub
+
+sub closeOptions()
+    if not m.optionsOpen then return
+    m.optionsOpen = false
+    m.options.visible = false
+    if not m.asking then m.top.setFocus(true)
+end sub
+
+sub onOption()
+    i = m.optList.itemSelected
+    if i < 0 or i >= m.optActs.Count() then return
+    a = m.optActs[i]
+    m.lastInput = nowSecs()
+    m.autoInRow = 0
+    if a = "close"
+        closeOptions()
+    else if a = "subs"
+        labels = ["Off"]
+        acts = ["sub:off"]
+        k = 0
+        for each s in m.video.availableSubtitleTracks
+            nm = s.Description
+            if nm = invalid or nm = "" then nm = s.Language
+            if nm = invalid or nm = "" then nm = "Subtitles " + (k + 1).ToStr()
+            labels.Push(nm)
+            acts.Push("sub:" + k.ToStr())
+            k = k + 1
+        end for
+        showOptionList("Subtitles", labels, acts)
+    else if a = "audio"
+        labels = []
+        acts = []
+        k = 0
+        for each s in m.video.availableAudioTracks
+            nm = s.Name
+            if nm = invalid or nm = "" then nm = s.Language
+            if nm = invalid or nm = "" then nm = "Track " + (k + 1).ToStr()
+            labels.Push(nm)
+            acts.Push("aud:" + k.ToStr())
+            k = k + 1
+        end for
+        showOptionList("Sound", labels, acts)
+    else if a = "begin"
+        closeOptions()
+        seekTo(0)
+    else if a = "next"
+        closeOptions()
+        playNext()
+    else if a = "sub:off"
+        m.video.globalCaptionMode = "Off"
+        closeOptions()
+    else if Left(a, 4) = "sub:"
+        k = Mid(a, 5).ToInt()
+        tracks = m.video.availableSubtitleTracks
+        if tracks <> invalid and k < tracks.Count()
+            m.video.subtitleTrack = tracks[k].TrackName
+            m.video.globalCaptionMode = "On"
+        end if
+        closeOptions()
+    else if Left(a, 4) = "aud:"
+        k = Mid(a, 5).ToInt()
+        tracks = m.video.availableAudioTracks
+        if tracks <> invalid and k < tracks.Count() then m.video.audioTrack = tracks[k].Track
+        closeOptions()
+    end if
 end sub
 
 ' ---- Live TV: up / down change channel, like any TV ----
@@ -239,33 +725,74 @@ sub onTune()
     if m.target = invalid or m.target.Id = m.item.Id then return
     t = m.target
     m.target = invalid
-    endPlayback()
-    m.item = t
-    m.startTicks = 0
-    m.src = invalid
-    m.playSessionId = invalid
-    m.liveStreamId = invalid
-    load()
+    switchTo(t, 0)
 end sub
 
 sub onBannerDone()
     m.banner.visible = false
 end sub
 
+' ---- The remote ----
+
 function onKeyEvent(key as String, press as Boolean) as Boolean
     if not press then return false
+    if m.closing then return true
+    if m.asking
+        if key = "back" then answerStill(false)
+        return true
+    end if
+    ' Any key means someone's watching.
+    m.lastInput = nowSecs()
+    m.autoInRow = 0
+    if m.optionsOpen
+        if key = "back" or key = "left" or key = "options" then closeOptions()
+        return true
+    end if
     if key = "back"
+        if m.seekTarget >= 0
+            cancelSeek()
+            return true
+        end if
         stopAndLeave()
         return true
     end if
-    if m.isLive
-        if key = "up"
-            changeChannel(1)
-            return true
-        else if key = "down"
-            changeChannel(-1)
-            return true
-        end if
+    if key = "options"
+        openOptions()
+        return true
     end if
-    return false
+    if m.isLive
+        if key = "up" or key = "right"
+            changeChannel(1)
+        else if key = "down" or key = "left"
+            changeChannel(-1)
+        else if key = "OK" or key = "info"
+            showChrome(5)
+        else if key = "play"
+            togglePause()
+        end if
+        return true
+    end if
+    if key = "left" or key = "rewind"
+        nudge(-1)
+    else if key = "right" or key = "fastforward"
+        nudge(1)
+    else if key = "replay"
+        p = m.video.position - 10
+        if p < 0 then p = 0
+        seekTo(p)
+        showChrome(4)
+    else if key = "OK"
+        if m.seekTarget >= 0
+            onSeekCommit()
+        else
+            togglePause()
+        end if
+    else if key = "play"
+        togglePause()
+    else if key = "down"
+        openOptions()
+    else if key = "up"
+        showChrome(5)
+    end if
+    return true
 end function
