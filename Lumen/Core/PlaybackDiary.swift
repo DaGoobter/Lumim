@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 
 /// A short diary of one playback: what was asked for, what each step answered, and how it ended.
 /// When playback goes wrong (an error, closing before the picture ever appeared, or repeated stalls),
@@ -29,6 +30,9 @@ final class PlaybackDiary {
         guard lines.count < 200 else { return }
         lines.append(String(format: "%7.2fs  ", Date().timeIntervalSince(opened)) + Self.clean(s))
     }
+
+    /// The picture (or sound) has started at some point.
+    var hasPlayed: Bool { everPlayed }
 
     func playing() {
         if !everPlayed { note("playing") }
@@ -91,11 +95,88 @@ final class PlaybackDiary {
         Task.detached { _ = try? await URLSession.shared.data(for: req) }
     }
 
-    /// Removes keys and tokens from anything that looks like an address.
-    private static let secrets = try? NSRegularExpression(pattern: "(api_key|apikey|x-emby-token|token|authorization)=[^&\\s\",)]*",
+    /// Removes keys and tokens from anything that looks like an address (and from a quoted Token="…").
+    private static let secrets = try? NSRegularExpression(pattern: "(api_key|apikey|x-emby-token|access_token|token|authorization)=[^&\\s\",)]+",
                                                           options: [.caseInsensitive])
+    private static let quotedSecrets = try? NSRegularExpression(pattern: "(api_key|apikey|x-emby-token|access_token|token)=\"[^\"]*\"",
+                                                                options: [.caseInsensitive])
     static func clean(_ s: String) -> String {
-        guard let re = secrets else { return s }
-        return re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1=…")
+        var out = s
+        if let re = quotedSecrets {
+            out = re.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: "$1=\"…\"")
+        }
+        if let re = secrets {
+            out = re.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: "$1=…")
+        }
+        return out
+    }
+
+    // MARK: What Apple's player knows
+
+    /// Why Apple's player (AVPlayer) isn't playing, in one line: the player's state, the item's error with the error
+    /// underneath it, the last entries of the item's error log (HTTP status, domain, comment, address) and its
+    /// access log. Keys and tokens are taken out when the line is noted.
+    static func describe(_ item: AVPlayerItem?, player: AVPlayer? = nil) -> String {
+        var parts: [String] = []
+        if let player {
+            let state: String
+            switch player.timeControlStatus {
+            case .paused: state = "paused"
+            case .playing: state = "playing"
+            case .waitingToPlayAtSpecifiedRate: state = "waiting (\(player.reasonForWaitingToPlay?.rawValue ?? "no reason given"))"
+            @unknown default: state = "unknown"
+            }
+            parts.append("player \(state)")
+            if let e = player.error { parts.append("player error: \(describe(error: e))") }
+        }
+        guard let item else {
+            parts.append("no video item")
+            return parts.joined(separator: " · ")
+        }
+        let status: String
+        switch item.status {
+        case .readyToPlay: status = "ready"
+        case .failed: status = "failed"
+        case .unknown: status = "not ready yet"
+        @unknown default: status = "unknown"
+        }
+        parts.append("item \(status)")
+        if item.presentationSize != .zero { parts.append("picture \(Int(item.presentationSize.width))×\(Int(item.presentationSize.height))") }
+        if let e = item.error { parts.append("item error: \(describe(error: e))") }
+        if let events = item.errorLog()?.events, !events.isEmpty {
+            let last = events.suffix(3).map { ev -> String in
+                var line = "\(ev.errorStatusCode) \(ev.errorDomain)"
+                if let c = ev.errorComment, !c.isEmpty { line += " \"\(c)\"" }
+                if let server = ev.serverAddress { line += " server \(server)" }
+                if let uri = ev.uri { line += " \(uri.prefix(220))" }
+                return line
+            }
+            parts.append("error log (\(events.count)): " + last.joined(separator: " | "))
+        } else {
+            parts.append("error log empty")
+        }
+        if let ev = item.accessLog()?.events.last {
+            var line = "access log: \(ev.numberOfMediaRequests) requests, \(ev.numberOfBytesTransferred) bytes, \(ev.numberOfStalls) stalls"
+            line += String(format: ", startup %.1f s, asked %.1f Mbps, got %.1f Mbps", ev.startupTime,
+                           ev.indicatedBitrate / 1_000_000, ev.observedBitrate / 1_000_000)
+            if let server = ev.serverAddress { line += ", server \(server)" }
+            if let uri = ev.uri { line += ", \(uri.prefix(220))" }
+            parts.append(line)
+        } else {
+            parts.append("access log empty (nothing downloaded yet)")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// An error with its domain and code, and the error underneath it (where the real reason usually is).
+    static func describe(error: Error) -> String {
+        let ns = error as NSError
+        var s = "\(ns.domain) \(ns.code) \(ns.localizedDescription)"
+        if let reason = ns.localizedFailureReason { s += " (\(reason))" }
+        if let u = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            s += " ← \(u.domain) \(u.code) \(u.localizedDescription)"
+            if let deeper = u.userInfo[NSUnderlyingErrorKey] as? NSError { s += " ← \(deeper.domain) \(deeper.code)" }
+        }
+        return s
     }
 }

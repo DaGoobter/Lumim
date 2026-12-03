@@ -195,12 +195,15 @@ final class PlayerModel {
     private(set) var reportSent = false
     func sendReport() {
         reportSent = true
-        diary.sendNow(client: client, extra: "report requested at \(Int(currentTime)) s · \(diagnostics.playMethod)")
+        diary.sendNow(client: client, extra: "report requested at \(Int(currentTime)) s · \(diagnostics.playMethod) · "
+                      + PlaybackDiary.describe(player.currentItem, player: player))
     }
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var uiTimeObserver: Any?
     @ObservationIgnored private var remoteTargets: [Any] = []
     @ObservationIgnored private var statusCancellable: AnyCancellable?
+    @ObservationIgnored private var errorLogCancellable: AnyCancellable?
+    @ObservationIgnored private var errorLogNotes = 0
     @ObservationIgnored private var liveWatchdog: Task<Void, Never>?
     @ObservationIgnored private var liveReconnects: [Date] = []
     @ObservationIgnored private var liveEndObserver: NSObjectProtocol?
@@ -875,6 +878,15 @@ final class PlayerModel {
                     await self.handle(status: status, item: item)
                 }
             }
+        // Each problem Apple's player runs into while loading (HTTP errors, bad playlists) goes in the diary.
+        errorLogCancellable = NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: item)
+            .sink { [weak self, weak item] _ in
+                Task { @MainActor [weak self, weak item] in
+                    guard let self, let item, let ev = item.errorLog()?.events.last, self.errorLogNotes < 12 else { return }
+                    self.errorLogNotes += 1
+                    self.diary.note("player error log: \(ev.errorStatusCode) \(ev.errorDomain) \(ev.errorComment ?? "") \(ev.uri.map { String($0.prefix(200)) } ?? "")")
+                }
+            }
     }
 
     private func handle(status: AVPlayerItem.Status, item: AVPlayerItem) async {
@@ -901,7 +913,7 @@ final class PlayerModel {
             if isLive { startLiveWatchdog(item) }
         case .failed:
             if let e = item.error as NSError?, e.code == NSURLErrorCancelled { return }
-            let detail = "\(item.error.map { "\($0)" } ?? "failed") \(item.errorLog()?.events.last.map { "· \($0.errorStatusCode) \($0.errorDomain) \($0.errorComment ?? "")" } ?? "")"
+            let detail = PlaybackDiary.describe(item, player: player)
             if isLive, await reconnectLive(reason: "The channel dropped. Reconnecting…") { diary.stalled(detail); return }
             errorMessage = item.error?.localizedDescription ?? "Playback failed."
             diary.failed(detail)
@@ -1074,6 +1086,8 @@ final class PlayerModel {
     func stop() async {
         guard !stopped else { return }
         stopped = true
+        // Closed before the picture ever started: say what Apple's player knew at that moment.
+        if !diary.hasPlayed { diary.note("closing before the picture started · " + PlaybackDiary.describe(player.currentItem, player: player)) }
         diary.end(client: client)
         if PlayerModel.active === self { PlayerModel.active = nil }
         sleepTask?.cancel()
@@ -1091,6 +1105,7 @@ final class PlayerModel {
         appSubs = nil; drawnSubtitle = nil
         clearRemoteCommands()
         statusCancellable = nil
+        errorLogCancellable = nil
         player.pause()
         if reportedStart { await report(.stop) }
         player.replaceCurrentItem(with: nil)
