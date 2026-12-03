@@ -66,12 +66,18 @@ interface Queue { items: Item[]; index: number; name?: string; }
 const Player = (() => {
     let active: ReturnType<typeof build> | null = null;
 
+    let replacing = false;
+    /** The last player's goodbye to the server (stop report, end of conversion, Live TV stream closed). */
+    let lastClose: Promise<any> = Promise.resolve();
+
     function open(item: Item, startTicks: number, mediaSourceId?: string, queue?: Queue): void {
         const prev = active;
+        // The old player stops completely first (its video, its stream on the server, its tuner), so the next
+        // channel or episode never overlaps it and a single-tuner setup can tune the new channel.
+        if (prev) { replacing = true; prev.close(false); replacing = false; }
         active = build(item, startTicks, mediaSourceId, queue && queue.items.length > 1 ? queue : null);
         // The next episode (or channel) takes the old player's place, so Back goes where you came from.
-        if (prev && Nav.top() === prev.screen) { prev.close(false); Nav.replace(active.screen); return; }
-        if (prev) prev.close(false);
+        if (prev && Nav.top() === prev.screen) { Nav.replace(active.screen); return; }
         Nav.push(active.screen);
     }
 
@@ -260,16 +266,27 @@ const Player = (() => {
         function load(atSec: number, forceTranscode?: boolean): void {
             const run = ++loadRun;
             spinner.classList.remove('hidden');
+            // Reloading (new sound or subtitles, or converting after all): the stream we had is done with.
+            if (src && src.LiveStreamId) api.closeLiveStream(src.LiveStreamId);
             const body: any = {
                 UserId: session!.userId, DeviceProfile: Device.profile(Prefs.bitrate()), MaxStreamingBitrate: Prefs.bitrate(),
-                StartTimeTicks: Math.round(atSec * 10000000), MediaSourceId: mediaSourceId || (src && src.Id) || undefined,
+                // A Live TV source id belongs to the stream that was just closed, so a channel always asks afresh.
+                StartTimeTicks: Math.round(atSec * 10000000), MediaSourceId: mediaSourceId || (!isLive && src && src.Id) || undefined,
                 AutoOpenLiveStream: true, EnableDirectPlay: !forceTranscode, EnableDirectStream: true, EnableTranscoding: true,
                 AllowVideoStreamCopy: true, AllowAudioStreamCopy: true,
             };
             if (audioIndex !== undefined) body.AudioStreamIndex = audioIndex;
             if (subIndex >= 0 || started) body.SubtitleStreamIndex = subIndex;
-            api.playbackInfo(item.Id, body).then(info => {
-                if (run !== loadRun || closed) return;
+            const ask = () => api.playbackInfo(item.Id, body);
+            // The previous player's goodbye goes first (at most a second and a half's wait).
+            const after = run === 1 ? Promise.race([lastClose.catch(() => null), delay(1500)]) : Promise.resolve(null);
+            after.then(ask).then(info => {
+                if (run !== loadRun || closed) {
+                    // Changed channel (or left) before this answered: the server opened a stream for nothing; close it.
+                    const extra = (info.MediaSources || []).filter(m => !!m.LiveStreamId);
+                    extra.forEach(m => api.closeLiveStream(m.LiveStreamId!));
+                    return;
+                }
                 const sources = info.MediaSources || [];
                 src = sources.find(s => s.Id === (mediaSourceId || (src && src.Id))) || sources[0];
                 if (!src) throw new Error('nothing to play');
@@ -761,16 +778,20 @@ const Player = (() => {
         function close(fromPlayer: boolean): void {
             if (closed) return;
             closed = true;
-            reportStop(now());
+            loadRun++;   // an answer still on its way is ignored (and its Live TV stream closed)
+            const bye: Promise<any>[] = [];
+            if (started && src) bye.push(api.report('stop', reportBody(now())));
             clearInterval(tick); clearInterval(reportTimer); clearTimeout(hideTimer); clearTimeout(seekTimer); clearTimeout(chTimer);
             if (stillCancel) { stillCancel(); stillCancel = null; }
+            // Stop the video outright: no more segment or playlist requests (live.m3u8) for this stream.
             try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* */ }
             // Let the server stop converting and release the Live TV tuner straight away.
-            if (playSession && method !== 'DirectPlay') api.stopEncoding(playSession);
-            if (src && src.LiveStreamId) api.closeLiveStream(src.LiveStreamId);
+            if (playSession && method !== 'DirectPlay') bye.push(api.stopEncoding(playSession));
+            if (src && src.LiveStreamId) bye.push(api.closeLiveStream(src.LiveStreamId));
+            lastClose = Promise.all(bye);
             if (active && active.screen === screen) active = null;
-            if (!active) Sleep.clear();
-            SyncPlay.playerClosed(sync);   // leaving the player (not moving on to the next episode) ends the timer
+            if (!active && !replacing) Sleep.clear();   // leaving the player (not moving on to the next episode) ends the timer
+            SyncPlay.playerClosed(sync);
             if (fromPlayer && Nav.top() === screen) Nav.pop();
         }
 
