@@ -87,10 +87,12 @@ const Player = (() => {
         const controls = h('div', { class: 'controls' });
         const chrome = h('div', { class: 'chrome' }, title, sub, clock, timeline, times, controls);
         const seekHint = h('div', { class: 'seekhint hidden' });
+        const thumbPic = h('div', { class: 'pic' }), thumbTime = h('div', { class: 'tt' });
+        const thumb = h('div', { class: 'trick hidden' }, thumbPic, thumbTime);
         const skipBox = h('div', { class: 'skip' });
         const infoBox = h('div', { class: 'info hidden' });
         const upNextBox = h('div', { class: 'upnext hidden' });
-        const el = h('div', { class: 'player' }, video, subsEl, chrome, seekHint, skipBox, upNextBox, infoBox, spinner);
+        const el = h('div', { class: 'player' }, video, subsEl, chrome, seekHint, thumb, skipBox, upNextBox, infoBox, spinner);
 
         let src: MediaSource | null = null;
         let playSession = '';
@@ -276,11 +278,12 @@ const Player = (() => {
         function render(): void {
             const t = pendingSeek !== null && !started ? pendingSeek : now();
             const d = duration || video.duration || 0;
-            const frac = d ? Math.min(1, t / d) : 0;
+            const shown = seekAcc ? seekTarget : t;   // while ◀ ▶ are held, the bar shows where you'll land
+            const frac = d ? Math.min(1, shown / d) : 0;
             posBar.style.width = frac * 100 + '%';
             knob.style.left = frac * 100 + '%';
             try { if (video.buffered.length && d) bufBar.style.width = Math.min(100, video.buffered.end(video.buffered.length - 1) / d * 100) + '%'; } catch (e) { /* */ }
-            tLeft.textContent = isLive ? '' : clockText(t);
+            tLeft.textContent = isLive ? '' : clockText(shown);
             tRight.textContent = isLive ? 'Live' : '-' + clockText(Math.max(0, d - t)) + '   ·   ends ' + timeOfDay(new Date(Date.now() + Math.max(0, d - t) * 1000));
             clock.textContent = timeOfDay();
             drawSubs(t);
@@ -354,6 +357,44 @@ const Player = (() => {
             render(); report('progress');
         }
 
+        // Scrubbing pictures (Jellyfin's trickplay): sheets of small frames, one every few seconds, cut out with CSS.
+        interface TrickInfo { Width: number; Height: number; TileWidth: number; TileHeight: number; ThumbnailCount: number; Interval: number; }
+        let trick: TrickInfo | null = null;
+        const THUMB_W = 384;
+        function loadTrickplay(): void {
+            api.get('Users/' + session!.userId + '/Items/' + item.Id, { fields: 'Trickplay' }).then((full: Item) => {
+                const all = full && full.Trickplay;
+                if (!all || closed) return;
+                const keys = Object.keys(all);
+                const bySource = all[(src && src.Id) || mediaSourceId || ''] || (keys.length ? all[keys[0]] : null);
+                if (!bySource) return;
+                // The smallest set that's still sharp at the size it's shown.
+                const sizes = Object.keys(bySource).map(Number).filter(w => w > 0).sort((a, b) => a - b);
+                const w = sizes.filter(x => x >= 300)[0] || sizes[sizes.length - 1];
+                const info = w ? bySource[String(w)] as TrickInfo : null;
+                if (info && info.Interval > 0 && info.TileWidth > 0 && info.TileHeight > 0 && info.Width > 0 && info.Height > 0) trick = info;
+            }).catch(() => undefined);
+        }
+        function showThumb(sec: number, d: number): boolean {
+            const t = trick;
+            if (!t || !d || !src) return false;
+            const per = t.TileWidth * t.TileHeight;
+            const frame = Math.max(0, Math.min(Math.floor(sec * 1000 / t.Interval), (t.ThumbnailCount || 1e9) - 1));
+            const sheet = Math.floor(frame / per), cell = frame % per;
+            const scale = THUMB_W / t.Width, hgt = Math.round(t.Height * scale);
+            const url = api.url('Videos/' + item.Id + '/Trickplay/' + t.Width + '/' + sheet + '.jpg', { mediaSourceId: src.Id, api_key: session!.token });
+            thumbPic.style.width = THUMB_W + 'px'; thumbPic.style.height = hgt + 'px';
+            thumbPic.style.backgroundImage = 'url("' + url + '")';
+            thumbPic.style.backgroundSize = Math.round(t.TileWidth * t.Width * scale) + 'px ' + Math.round(t.TileHeight * t.Height * scale) + 'px';
+            thumbPic.style.backgroundPosition = -Math.round((cell % t.TileWidth) * t.Width * scale) + 'px ' + -Math.round(Math.floor(cell / t.TileWidth) * t.Height * scale) + 'px';
+            thumbTime.textContent = clockText(sec);
+            // Above the timeline, over where you'll land (kept on screen at the ends).
+            const x = 80 + Math.min(1, sec / d) * 1760;
+            thumb.style.left = Math.max(80, Math.min(1840 - THUMB_W, x - THUMB_W / 2)) + 'px';
+            thumb.classList.remove('hidden');
+            return true;
+        }
+
         // Holding ◀ ▶ skips further each time: 10 s, then 30 s, then a minute.
         let seekAcc = 0, seekTarget = 0, seekSince = 0;
         function nudge(dir: number): void {
@@ -366,12 +407,13 @@ const Player = (() => {
             const d = duration || video.duration || 0;
             seekTarget = Math.max(0, Math.min(d ? d - 1 : 1e9, seekTarget + dir * step));
             seekHint.textContent = (seekTarget >= now() ? '▶▶  ' : '◀◀  ') + clockText(seekTarget);
-            seekHint.classList.remove('hidden');
+            // With scrubbing pictures from the server, the picture shows where you'll land instead of the big time.
+            if (showThumb(seekTarget, d)) seekHint.classList.add('hidden'); else seekHint.classList.remove('hidden');
             const frac = d ? seekTarget / d : 0;
             posBar.style.width = frac * 100 + '%'; knob.style.left = frac * 100 + '%'; tLeft.textContent = clockText(seekTarget);
             showChrome();
             clearTimeout(seekTimer);
-            seekTimer = window.setTimeout(() => { seekHint.classList.add('hidden'); seekAcc = 0; seekTo(seekTarget); }, 650);
+            seekTimer = window.setTimeout(() => { seekHint.classList.add('hidden'); thumb.classList.add('hidden'); seekAcc = 0; seekTo(seekTarget); }, 650);
         }
 
         function togglePause(): void {
@@ -604,6 +646,7 @@ const Player = (() => {
             if (d) seekTo((e.clientX - r.left) / r.width * d);
         });
         api.segments(item.Id).then(s => { segments = s; renderSegments(); });
+        if (!isLive) loadTrickplay();
         load(startSec);
 
         return { screen, close };

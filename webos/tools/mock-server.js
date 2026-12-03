@@ -74,7 +74,18 @@ function api(req, res) {
       const start = +(q.startIndex || 0), lim = +(q.limit || 100);
       return json({ Items: items.slice(start, start + lim), TotalRecordCount: items.length });
     }
-    if ((m = /^Users\/u1\/Items\/(\w+)$/.exec(p))) return json(byId(m[1]) || {}, byId(m[1]) ? 200 : 404);
+    if ((m = /^Users\/u1\/Items\/(\w+)$/.exec(p))) {
+      const it = byId(m[1]);
+      // Scrubbing pictures: one 320x180 frame a second, 10x10 per sheet.
+      if (it && it.MediaSources && it.Type !== 'TvChannel' && /Trickplay/.test(String(q.fields || q.Fields || ''))) return json(Object.assign({}, it, { Trickplay: { [it.MediaSources[0].Id]: { 320: { Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, ThumbnailCount: 30, Interval: 1000, Bandwidth: 1 } } } }));
+      return json(it || {}, it ? 200 : 404);
+    }
+    if ((m = /^Videos\/(\w+)\/Trickplay\/(\d+)\/(\d+)\.jpg$/.exec(p))) {
+      let cells = '';
+      for (let k = 0; k < 100; k++) { const x = (k % 10) * 320, y = Math.floor(k / 10) * 180; cells += `<rect x="${x}" y="${y}" width="320" height="180" fill="${hues[k % 6]}"/><text x="${x + 160}" y="${y + 120}" font-size="90" font-family="sans-serif" font-weight="700" text-anchor="middle" fill="#141230">${m[3] * 100 + k}s</text>`; }
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      return res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="3200" height="1800">${cells}</svg>`);
+    }
     if ((m = /^Items\/(\w+)\/Similar$/.exec(p))) return json({ Items: movies.slice(4, 10) });
     if ((m = /^Shows\/(\w+)\/Seasons$/.exec(p))) return json({ Items: seasons });
     if ((m = /^Shows\/(\w+)\/Episodes$/.exec(p))) {
