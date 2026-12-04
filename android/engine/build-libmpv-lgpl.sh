@@ -40,7 +40,7 @@ export IN_CI=1   # tools come from the caller, not from the script's own apt/bre
 ./patch.sh
 ./build.sh
 
-AAR=$(ls ../libmpv/build/outputs/aar/*release*.aar | head -1)
+AAR=$(realpath "$(ls ../libmpv/build/outputs/aar/*release*.aar | head -1)")
 
 # --- prove it -----------------------------------------------------------------------------------------------------
 CHECK="$WORK/check"; rm -rf "$CHECK"; mkdir -p "$CHECK"; (cd "$CHECK" && unzip -q "$AAR")
