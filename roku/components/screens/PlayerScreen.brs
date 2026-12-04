@@ -368,7 +368,6 @@ sub onInfo(e as Object)
     ' Over https (your server's web address) Roku's player only plays when told which certificates to trust; and it
     ' sends Huefin's sign-in with every request, the same as the official Jellyfin app does.
     c.setCertificatesFile("common:/certs/ca-bundle.crt")
-    c.InitClientCertificates()
     c.AddHeader("Authorization", authHeader())
     ' Text subtitles from the server, picked in Options → Subtitles.
     tracks = []

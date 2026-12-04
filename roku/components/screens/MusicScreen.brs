@@ -128,7 +128,6 @@ sub playCurrent()
     c.streamFormat = fmt
     c.title = name
     c.setCertificatesFile("common:/certs/ca-bundle.crt")
-    c.InitClientCertificates()
     c.AddHeader("Authorization", authHeader())
     m.audio.content = c
     m.audio.control = "play"

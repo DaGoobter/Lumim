@@ -2,7 +2,7 @@
 <!-- The whole app: a menu down the left (Home, Library, Live TV, Search, Requests, Settings) and the screens. -->
 <component name="MainScene" extends="Scene">
   <interface>
-    <field id="launchItem" type="string" />
+    <field id="launchItem" type="string" alwaysNotify="true" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
   <script type="text/brightscript" uri="MainScene.brs" />

@@ -1,5 +1,4 @@
 title=Huefin
-subtitle=Your Jellyfin, beautifully
 major_version=0
 minor_version=4
 build_version=1
@@ -11,3 +10,4 @@ splash_color=#07060F
 splash_min_time=600
 ui_resolutions=fhd
 supports_input_launch=1
+rsg_version=1.3

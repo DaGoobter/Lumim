@@ -262,10 +262,9 @@ function deviceProfile(maxBitrate as Integer) as Object
     }
 end function
 
-' A keyboard on screen (newer Roku OS: the standard one; older: the classic one).
+' A keyboard on screen (Roku's standard one, which also takes voice entry).
 function showKeyboard(title as String, text as String, secure as Boolean, handler as String) as Object
     d = CreateObject("roSGNode", "StandardKeyboardDialog")
-    if d = invalid then d = CreateObject("roSGNode", "KeyboardDialog")
     d.title = title
     d.buttons = ["OK", "Cancel"]
     d.text = text

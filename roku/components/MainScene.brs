@@ -23,6 +23,11 @@ sub init()
     m.menu.content = root
     m.menu.observeField("itemSelected", "onMenuSelected")
     m.currentTab = -1
+    ' Roku measures start-up with these signals: launch done, and the sign-in screen counted separately.
+    m.launchSignalled = false
+    m.signInSignalled = false
+    m.pendingItem = ""
+    m.top.observeField("launchItem", "onLaunchItem")
 
     ' Signed in before? Check the sign-in still works, then go straight to Home.
     server = regRead("server")
@@ -62,6 +67,10 @@ sub showLogin()
     clearStack()
     s = CreateObject("roSGNode", "LoginScreen")
     push(s, true)
+    if not m.launchSignalled and not m.signInSignalled
+        m.top.signalBeacon("AppDialogInitiate")
+        m.signInSignalled = true
+    end if
 end sub
 
 sub showTab(i as Integer)
@@ -70,6 +79,39 @@ sub showTab(i as Integer)
     m.menu.jumpToItem = i
     s = CreateObject("roSGNode", m.tabs[i].comp)
     push(s, false)
+    if m.signInSignalled
+        m.top.signalBeacon("AppDialogComplete")
+        m.signInSignalled = false
+    end if
+    if not m.launchSignalled
+        m.top.signalBeacon("AppLaunchComplete")
+        m.launchSignalled = true
+    end if
+    if m.pendingItem <> ""
+        id = m.pendingItem
+        m.pendingItem = ""
+        openById(id)
+    end if
+end sub
+
+' Opened from Roku search or voice ("play ... on Huefin"): show that item once signed in.
+sub onLaunchItem()
+    id = m.top.launchItem
+    if id = invalid or id = "" then return
+    if m.global.token <> "" and m.currentTab >= 0
+        openById(id)
+    else
+        m.pendingItem = id
+    end if
+end sub
+
+sub openById(id as String)
+    jfGet("Users/" + m.global.userId + "/Items/" + id, invalid, "launchItem", "onLaunchItemLoaded")
+end sub
+
+sub onLaunchItemLoaded(e as Object)
+    r = e.getData()
+    if r <> invalid and r.code = 200 and r.json <> invalid then openItem(r.json)
 end sub
 
 sub onMenuSelected()

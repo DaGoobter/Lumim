@@ -10,7 +10,6 @@ sub doRequest()
     xfer.SetMessagePort(port)
     xfer.SetUrl(req.url)
     xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
-    xfer.InitClientCertificates()
     xfer.EnableEncodings(true)
     xfer.RetainBodyOnError(true)
     ' Headers arrive as plain text fields (an object nested inside the request didn't reliably reach this task).
