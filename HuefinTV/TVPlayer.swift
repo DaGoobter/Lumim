@@ -514,12 +514,16 @@ final class PlayerModel {
         SyncPlayManager.shared.unbind(self)
         if PlayerModel.active === self { PlayerModel.active = nil }
         let c = client, ps = playSessionId, live = liveStreamId
+        // Let go of the stream before telling the server to stop: a paused live channel keeps refreshing its
+        // playlist, which started the server's conversion again after it was stopped and kept the channel tuned
+        // for another minute or so.
+        player.pause()
+        player.replaceCurrentItem(with: nil)
         Task {
             await report("Sessions/Playing/Stopped", force: true)
             if let ps { await c?.stopEncoding(playSessionId: ps) }
             if let live { await c?.closeLiveStream(live) }
         }
-        player.pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         if let subtitleObserver { player.removeTimeObserver(subtitleObserver) }
