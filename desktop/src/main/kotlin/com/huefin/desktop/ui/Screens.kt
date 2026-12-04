@@ -33,6 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.huefin.desktop.admin.MetadataEditor
+import com.huefin.desktop.admin.isAdministratorCached
 import com.huefin.desktop.core.StudioBrand
 import com.huefin.desktop.core.AppState
 import com.huefin.desktop.core.BaseItem
@@ -301,6 +303,13 @@ private fun DetailScreen(start: BaseItem) {
     }
     LaunchedEffect(season?.id) { val s = season ?: return@LaunchedEffect; episodes = runCatching { c!!.episodes(showId!!, s.id) }.getOrDefault(emptyList()) }
     fun refresh() = scope.launch { runCatching { c!!.item(item.id) }.onSuccess { item = it } }
+    var isAdmin by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { isAdmin = c?.isAdministratorCached() == true }
+    if (editing) {
+        MetadataEditor(item.id, item.displayTitle, onClose = { editing = false }, onChanged = { refresh() })
+        return
+    }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Box(Modifier.fillMaxWidth().height(520.dp)) {
@@ -334,6 +343,7 @@ private fun DetailScreen(start: BaseItem) {
                         SoftButton({ scope.launch { c?.setFavorite(item.id, !fav); refresh() } }, padding = PaddingValues(12.dp)) {
                             Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (fav) "Remove from My List" else "Add to My List", tint = if (fav) Hue.coral else Hue.text)
                         }
+                        if (isAdmin) SoftButton({ editing = true }) { Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Text(" Edit metadata") }
                     }
                     item.progress?.let { ProgressBar(it, Modifier.width(320.dp)) }
                 }

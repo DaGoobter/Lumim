@@ -1,5 +1,6 @@
 package com.huefin.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -64,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import coil.compose.AsyncImage
+import com.huefin.app.admin.MetadataEditor
+import com.huefin.app.admin.isAdministratorCached
 import com.huefin.app.core.AppState
 import com.huefin.app.core.BaseItem
 import com.huefin.app.core.MediaSource
@@ -93,6 +98,9 @@ fun DetailScreen(initial: BaseItem, nav: NavHostController) {
     val context = LocalContext.current
     val c = AppState.client
     val wide = LocalWidthClass.current == WidthClass.Expanded
+    var isAdmin by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { isAdmin = c?.isAdministratorCached() == true }
 
     LaunchedEffect(initial.id) {
         val cl = c ?: return@LaunchedEffect
@@ -122,6 +130,16 @@ fun DetailScreen(initial: BaseItem, nav: NavHostController) {
             val target = nextUp ?: episodes.firstOrNull() ?: return
             Player.play(context, target, target.resumeTicks)
         } else Player.play(context, item, item.resumeTicks, version)
+    }
+
+    if (editing) {
+        BackHandler { editing = false }
+        Box(Modifier.fillMaxSize().background(Hue.night).statusBarsPadding().imePadding()) {
+            MetadataEditor(item.id, item.displayTitle, onClose = { editing = false }, onChanged = {
+                scope.launch { c?.let { cl -> runCatching { cl.item(item.id) }.onSuccess { item = it } } }
+            })
+        }
+        return
     }
 
     LazyColumn(Modifier.fillMaxSize()) {
@@ -161,6 +179,9 @@ fun DetailScreen(initial: BaseItem, nav: NavHostController) {
                         }, padding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
                             Icon(if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (favorite) "Remove from My List" else "Add to My List",
                                 tint = if (favorite) Hue.coral else Hue.text)
+                        }
+                        if (isAdmin) SoftButton({ editing = true }, padding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
+                            Icon(Icons.Filled.Edit, "Edit metadata")
                         }
                     }
                     item.progress?.let { ProgressBar(it, Modifier.widthIn(max = 260.dp).fillMaxWidth()) }
