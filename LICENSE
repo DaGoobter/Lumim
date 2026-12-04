@@ -1,0 +1,37 @@
+Huefin
+Copyright (c) 2026 DaGoobter. All rights reserved.
+
+This licence covers Huefin's own source code, artwork and other material in this
+repository ("the Software"), except the third-party components described below.
+
+1. What you may do
+   You may view the Software's source code on GitHub.
+
+2. What you may not do
+   Without written permission from DaGoobter, you may not copy, modify, build,
+   compile, distribute, publish, sublicense or sell the Software, or any work
+   based on it, in whole or in part.
+
+3. Third-party components
+   Huefin includes and uses open-source components made by other people (for
+   example libraries, fonts and media software). Each of them is licensed under
+   its own licence, not under this one. They are listed, with their licences,
+   in THIRD-PARTY-NOTICES.md, in android/THIRD-PARTY-NOTICES.md and
+   desktop/THIRD-PARTY-NOTICES.md, and on the "Open-source licences" screen in
+   each app's Settings.
+
+   Nothing in this licence limits or restricts any right that those licences
+   give you. In particular, where Huefin uses a library under the GNU Lesser
+   General Public License (LGPL), such as libmpv and FFmpeg (included through
+   MPVKit), you may modify that library and use a modified version of it with
+   Huefin, and you may reverse-engineer Huefin to the extent needed to debug
+   such modifications, as the LGPL requires. Where to get the source code of
+   those libraries is given in the notices.
+
+4. No warranty
+   The Software is provided "as is", without warranty of any kind. To the
+   extent the law allows, DaGoobter is not liable for any claim, damages or
+   other liability arising from the Software or its use.
+
+For permission to use the Software in ways this licence does not allow, contact
+DaGoobter through https://github.com/DaGoobter.

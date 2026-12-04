@@ -1,3 +1,5 @@
+> **Licence:** Huefin is © 2026 DaGoobter, all rights reserved: you may read the code here, but not copy, build, share or sell it without permission (see [LICENSE](LICENSE)). The open-source parts it uses keep their own licences (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
+
 # Lumen: a Jellyfin client (v0.1 test build)
 
 A native SwiftUI Jellyfin client for iPhone and iPad, built around untouched playback:
