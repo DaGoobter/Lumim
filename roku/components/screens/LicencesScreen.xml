@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Settings → Open-source licences: Huefin's copyright, the open-source parts it's built with, and their licences. -->
+<component name="LicencesScreen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" />
+    <field id="action" type="assocarray" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+  </interface>
+  <script type="text/brightscript" uri="LicencesScreen.brs" />
+  <children>
+    <Label text="Open-source licences" translation="[60,60]" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="44" /></Label>
+    <Label text="Up and down scroll" translation="[60,122]" color="0x8D88A3FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="20" /></Label>
+    <ScrollableText id="text" translation="[60,170]" width="1440" height="850" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="22" /></ScrollableText>
+  </children>
+</component>

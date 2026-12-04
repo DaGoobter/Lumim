@@ -1,4 +1,4 @@
-' Settings: who's signed in, streaming quality, sign out.
+' Settings: who's signed in, streaming quality, open-source licences, sign out.
 sub init()
     m.buttons = m.top.findNode("buttons")
     m.buttons.observeField("buttonSelected", "onButton")
@@ -28,6 +28,7 @@ sub render()
     m.buttons.buttons = [
         "Signed in as " + m.global.userName + " on " + sn,
         "Streaming quality: " + qualityLabel(),
+        "Open-source licences",
         "Sign out"
     ]
 end sub
@@ -41,6 +42,8 @@ sub onButton()
         end for
         showChoice("Streaming quality", "Keep Maximum at home. Lower it only if playback stutters away from home.", labels, "onQuality")
     else if i = 2
+        m.top.action = { kind: "licences" }
+    else if i = 3
         showChoice("Sign out?", "You can sign back in any time.", ["Sign out", "Cancel"], "onSignOut")
     end if
 end sub

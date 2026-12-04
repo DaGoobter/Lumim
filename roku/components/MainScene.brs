@@ -171,6 +171,8 @@ sub onAction(e as Object)
         showLogin()
     else if a.kind = "play"
         play(a)
+    else if a.kind = "licences"
+        push(CreateObject("roSGNode", "LicencesScreen"), false)
     else if a.kind = "grid"
         g = CreateObject("roSGNode", "GridScreen")
         g.params = { title: a.title, query: a.query }
