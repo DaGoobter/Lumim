@@ -420,6 +420,12 @@ struct SettingsView: View {
                 capability("AV1 hardware decode", DeviceCapabilities.av1)
             }
 
+            Section("About") {
+                NavigationLink { OpenSourceLicensesView() } label: {
+                    Label("Open-source licences", systemImage: "doc.text")
+                }
+            }
+
             Section {
                 Button("Sign Out", role: .destructive) { Task { await app.logout() } }
             } footer: {

@@ -414,6 +414,11 @@ struct TVSettingsView: View {
                 LabeledContent("Server", value: app.session?.serverURL ?? "")
                 Button("Check connection") { Task { await app.recheckConnection() } }
             }
+            Section("About") {
+                NavigationLink { TVLicensesView() } label: {
+                    Label("Open-source licences", systemImage: "doc.text")
+                }
+            }
             Section {
                 Button("Sign out", role: .destructive) { Task { await app.logout() } }
             } footer: { Text("Huefin for Apple TV \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") }

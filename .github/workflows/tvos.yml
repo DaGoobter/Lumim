@@ -3,7 +3,7 @@ name: Build Apple TV app
 on:
   push:
     branches: [main]
-    paths: ['VERSION', 'scripts/version.sh', 'HuefinTV/**', 'Lumen/Core/**', 'Lumen/Playback/**', 'project.yml', '.github/workflows/tvos.yml']
+    paths: ['VERSION', 'scripts/version.sh', 'HuefinTV/**', 'Lumen/Core/**', 'Lumen/Playback/**', 'Lumen/Licenses/**', 'project.yml', '.github/workflows/tvos.yml']
   workflow_dispatch:
 
 permissions:

@@ -127,6 +127,7 @@ targets:
       - path: Lumen/UI/LyricsView.swift
       - path: Lumen/Fonts
         optional: true
+      - path: Lumen/Licenses
       - path: Lumen/Playback/MPVCore.swift
       - path: Lumen/Playback/NativeCore.swift
       - path: Lumen/Playback/Upscaler.swift
