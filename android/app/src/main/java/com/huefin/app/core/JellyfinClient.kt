@@ -198,10 +198,12 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
         "fields" to "PrimaryImageAspectRatio"))
     suspend fun playlistItems(playlistId: String): List<BaseItem> = get<ItemsResult>("Playlists/$playlistId/Items",
         mapOf("userId" to userId, "fields" to LIST_FIELDS)).items
+    /** Music/audiobook stream. Plays the original file whenever Android can (FLAC and WAV untouched, so lossless
+     *  stays lossless); anything else, such as ALAC or AIFF, the server converts to FLAC, which is lossless too. */
     fun audioURL(itemId: String): String = url("Audio/$itemId/universal", mapOf(
-        "userId" to userId, "deviceId" to deviceId, "ApiKey" to accessToken, "maxStreamingBitrate" to "320000",
-        "container" to "opus,mp3,aac,m4a,flac,ogg,wav", "transcodingContainer" to "aac", "audioCodec" to "aac",
-        "transcodingProtocol" to "http"))
+        "userId" to userId, "deviceId" to deviceId, "ApiKey" to accessToken, "maxStreamingBitrate" to "320000000",
+        "container" to "opus,webm|opus,mp3,aac,m4a|aac,m4b|aac,mp4|aac,flac,ogg,wav",
+        "transcodingContainer" to "flac", "audioCodec" to "flac", "transcodingProtocol" to "http"))
 
     // MARK: Live TV
 
