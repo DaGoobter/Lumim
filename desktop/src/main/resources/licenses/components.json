@@ -1,1 +1,596 @@
-{"header":"Huefin © 2026 DaGoobter. All rights reserved.","intro":"","components":[]}
+{
+ "header": "Huefin © 2026 DaGoobter. All rights reserved.",
+ "intro": "Huefin's own code is not open source. It is built with the open-source parts below, each under its own licence. Nothing in Huefin's licence limits the rights these licences give you. For the LGPL libraries (mpv, FFmpeg and the others marked LGPL) you may modify them and use your modified version with Huefin (they are separate DLLs in the app folder you can replace), and reverse-engineer Huefin as far as needed to debug such changes. Their exact source code is attached to every Windows download (Huefin-Engine-LGPL-sources.zip).",
+ "components": [
+  {
+   "name": "mpv (libmpv)",
+   "version": "0.41.0",
+   "license": "GNU LGPL 2.1 or later",
+   "copyright": "Copyright the mpv developers, and MPlayer and mplayer2 contributors",
+   "url": "https://mpv.io",
+   "source": "https://github.com/mpv-player/mpv/archive/refs/tags/v0.41.0.tar.gz; build script desktop/packaging/build-libmpv.sh; both also in Huefin-Engine-LGPL-sources.zip, attached to every Windows download at https://github.com/DaGoobter/lumim/releases/tag/windows-latest",
+   "note": "The Huefin Engine's player, for video and music. Built by Huefin's Windows build with -Dgpl=false (the LGPL build), as libmpv-2.dll. You may replace this DLL (and the FFmpeg DLLs) in the app folder with your own build.",
+   "texts": [
+    "mpv.txt",
+    "LGPL-2.1.txt"
+   ]
+  },
+  {
+   "name": "FFmpeg (libavcodec, libavformat, libavutil, libavfilter, libavdevice, libswresample, libswscale)",
+   "version": "8.0.1",
+   "license": "GNU LGPL 2.1 or later",
+   "copyright": "Copyright the FFmpeg developers",
+   "url": "https://ffmpeg.org",
+   "source": "https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz; also in Huefin-Engine-LGPL-sources.zip, attached to every Windows download at https://github.com/DaGoobter/lumim/releases/tag/windows-latest",
+   "note": "Decodes audio and video. Configured without --enable-gpl and --enable-nonfree (each DLL reports \"LGPL version 2.1 or later\"); the exact configure line is in LIBMPV-BUILD-INFO.txt.",
+   "texts": [
+    "FFmpeg.txt",
+    "LGPL-2.1.txt"
+   ]
+  },
+  {
+   "name": "libplacebo",
+   "version": "7.387.0",
+   "license": "GNU LGPL 2.1 or later",
+   "copyright": "Copyright Niklas Haas and the libplacebo contributors",
+   "url": "https://code.videolan.org/videolan/libplacebo",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-libplacebo-7.387.0-1.src.tar.zst (MSYS2 source package; also in Huefin-Engine-LGPL-sources.zip)",
+   "note": "Draws the picture: HDR, tone mapping, Dolby Vision. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "LGPL-2.1.txt"
+   ]
+  },
+  {
+   "name": "FriBidi",
+   "version": "1.0.18",
+   "license": "GNU LGPL 2.1 or later",
+   "copyright": "Copyright Behdad Esfahbod, Dov Grobgeld, Roozbeh Pournader and the FriBidi contributors",
+   "url": "https://github.com/fribidi/fribidi",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-fribidi-1.0.18-1.src.tar.zst (MSYS2 source package; also in Huefin-Engine-LGPL-sources.zip)",
+   "note": "Right-to-left subtitle text. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "LGPL-2.1.txt"
+   ]
+  },
+  {
+   "name": "GLib",
+   "version": "2.90.2",
+   "license": "GNU LGPL 2.1 or later",
+   "copyright": "Copyright the GLib authors",
+   "url": "https://gitlab.gnome.org/GNOME/glib",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-glib2-2.90.2-1.src.tar.zst (MSYS2 source package; also in Huefin-Engine-LGPL-sources.zip)",
+   "note": "Used by HarfBuzz. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "LGPL-2.1.txt"
+   ]
+  },
+  {
+   "name": "Graphite2",
+   "version": "1.3.15",
+   "license": "GNU LGPL 2.1 or later (offered as LGPL 2.1+, MPL 2.0 or GPL 2+; used under LGPL 2.1+)",
+   "copyright": "Copyright SIL International",
+   "url": "https://github.com/silnrsi/graphite",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-graphite2-1.3.15-1.src.tar.zst (MSYS2 source package; also in Huefin-Engine-LGPL-sources.zip)",
+   "note": "Used by HarfBuzz. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "LGPL-2.1.txt"
+   ]
+  },
+  {
+   "name": "GNU libiconv",
+   "version": "1.19.1",
+   "license": "GNU LGPL 2.1 or later",
+   "copyright": "Copyright Free Software Foundation, Inc.",
+   "url": "https://www.gnu.org/software/libiconv/",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-libiconv-1.19.1-1.src.tar.zst (MSYS2 source package; also in Huefin-Engine-LGPL-sources.zip)",
+   "note": "Subtitle character sets. Only the library ships (the GPL iconv program does not). Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "LGPL-2.1.txt"
+   ]
+  },
+  {
+   "name": "GNU gettext runtime (libintl)",
+   "version": "1.0",
+   "license": "GNU LGPL 2.1 or later",
+   "copyright": "Copyright Free Software Foundation, Inc.",
+   "url": "https://www.gnu.org/software/gettext/",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-gettext-1.0-1.src.tar.zst (MSYS2 source package; also in Huefin-Engine-LGPL-sources.zip)",
+   "note": "Used by GLib. Only the libintl library ships (gettext's GPL programs do not). Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "LGPL-2.1.txt"
+   ]
+  },
+  {
+   "name": "uchardet",
+   "version": "0.0.8",
+   "license": "Mozilla Public License 1.1 (offered as MPL 1.1, GPL 2+ or LGPL 2.1+; used under MPL 1.1)",
+   "copyright": "Copyright Netscape Communications Corporation and the uchardet contributors",
+   "url": "https://www.freedesktop.org/wiki/Software/uchardet/",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-uchardet-0.0.8-2.src.tar.zst (MSYS2 source package; also in Huefin-Engine-LGPL-sources.zip)",
+   "note": "Guesses a subtitle file's character set. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "MPL-1.1.txt"
+   ]
+  },
+  {
+   "name": "libass",
+   "version": "0.17.5",
+   "license": "ISC",
+   "copyright": "Copyright (C) 2006-2016 libass contributors",
+   "url": "https://github.com/libass/libass",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-libass-0.17.5-1.src.tar.zst (MSYS2 source package)",
+   "note": "Draws subtitles. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "libass.txt"
+   ]
+  },
+  {
+   "name": "FreeType",
+   "version": "2.15.0",
+   "license": "FreeType License (offered as FTL or GPL 2; used under FTL)",
+   "copyright": "Copyright The FreeType Project (www.freetype.org)",
+   "url": "https://freetype.org",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-freetype-2.15.0-1.src.tar.zst (MSYS2 source package)",
+   "note": "Fonts for subtitles. Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "FreeType.txt"
+   ]
+  },
+  {
+   "name": "HarfBuzz",
+   "version": "15.2.0",
+   "license": "MIT (\"Old MIT\")",
+   "copyright": "Copyright Google, Inc., Red Hat, Inc., Behdad Esfahbod and the other HarfBuzz authors",
+   "url": "https://github.com/harfbuzz/harfbuzz",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-harfbuzz-15.2.0-1.src.tar.zst (MSYS2 source package)",
+   "note": "Text shaping for subtitles. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "HarfBuzz.txt"
+   ]
+  },
+  {
+   "name": "Fontconfig",
+   "version": "2.18.4",
+   "license": "MIT-style (Fontconfig licence)",
+   "copyright": "Copyright Keith Packard, Red Hat, Inc., Google, Inc. and others",
+   "url": "https://www.freedesktop.org/wiki/Software/fontconfig/",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-fontconfig-2.18.4-1.src.tar.zst (MSYS2 source package)",
+   "note": "Finds fonts for subtitles. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "fontconfig.txt"
+   ]
+  },
+  {
+   "name": "Expat",
+   "version": "2.11.0",
+   "license": "MIT",
+   "copyright": "Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper; Copyright (c) 2001-2025 Expat maintainers",
+   "url": "https://libexpat.github.io",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-expat-2.11.0-1.src.tar.zst (MSYS2 source package)",
+   "note": "Used by Fontconfig. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "expat.txt"
+   ]
+  },
+  {
+   "name": "PCRE2",
+   "version": "10.49",
+   "license": "BSD 3-Clause (with the PCRE2 exception)",
+   "copyright": "Copyright (c) 1997-2025 University of Cambridge and Philip Hazel",
+   "url": "https://github.com/PCRE2Project/pcre2",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-pcre2-10.49-2.src.tar.zst (MSYS2 source package)",
+   "note": "Used by GLib. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "pcre2.txt"
+   ]
+  },
+  {
+   "name": "Brotli",
+   "version": "1.2.1",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors",
+   "url": "https://github.com/google/brotli",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-brotli-1.2.1-1.src.tar.zst (MSYS2 source package)",
+   "note": "Used by FreeType. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "brotli.txt"
+   ]
+  },
+  {
+   "name": "bzip2",
+   "version": "1.0.8",
+   "license": "bzip2 licence (BSD-style)",
+   "copyright": "Copyright (C) 1996-2019 Julian R Seward",
+   "url": "https://sourceware.org/bzip2/",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-bzip2-1.0.8-4.src.tar.zst (MSYS2 source package)",
+   "note": "Used by FreeType. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "bzip2.txt"
+   ]
+  },
+  {
+   "name": "XZ Utils (liblzma)",
+   "version": "5.8.5",
+   "license": "BSD Zero Clause (0BSD)",
+   "copyright": "Copyright Lasse Collin, Jia Tan and the XZ Utils contributors",
+   "url": "https://tukaani.org/xz/",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-xz-5.8.5-1.src.tar.zst (MSYS2 source package)",
+   "note": "Only liblzma ships (0BSD); xz's tools, which have other licences, do not. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "liblzma.txt"
+   ]
+  },
+  {
+   "name": "zlib",
+   "version": "1.4",
+   "license": "zlib",
+   "copyright": "Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler",
+   "url": "https://zlib.net",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-zlib-1.4-2.src.tar.zst (MSYS2 source package)",
+   "note": "Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "zlib.txt"
+   ]
+  },
+  {
+   "name": "libpng",
+   "version": "1.6.59",
+   "license": "PNG Reference Library License version 2 (libpng)",
+   "copyright": "Copyright (c) 1995-2025 The PNG Reference Library Authors",
+   "url": "http://www.libpng.org/pub/png/libpng.html",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-libpng-1.6.59-2.src.tar.zst (MSYS2 source package)",
+   "note": "Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "libpng.txt"
+   ]
+  },
+  {
+   "name": "libjpeg-turbo",
+   "version": "3.2.1",
+   "license": "IJG License, BSD 3-Clause and zlib",
+   "copyright": "Copyright (C) 2009-2025 D. R. Commander; Copyright (C) 1991-2020 Thomas G. Lane, Guido Vollbeding. This software is based in part on the work of the Independent JPEG Group.",
+   "url": "https://libjpeg-turbo.org",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-libjpeg-turbo-3.2.1-1.src.tar.zst (MSYS2 source package)",
+   "note": "Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "libjpeg-turbo.txt"
+   ]
+  },
+  {
+   "name": "dav1d",
+   "version": "1.5.5",
+   "license": "BSD 2-Clause",
+   "copyright": "Copyright (c) 2018-2025, VideoLAN and dav1d authors",
+   "url": "https://code.videolan.org/videolan/dav1d",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-dav1d-1.5.5-1.src.tar.zst (MSYS2 source package)",
+   "note": "AV1 video decoding. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "dav1d.txt"
+   ]
+  },
+  {
+   "name": "libdovi",
+   "version": "3.4.0",
+   "license": "MIT",
+   "copyright": "Copyright (c) quietvoid",
+   "url": "https://github.com/quietvoid/dovi_tool",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-libdovi-3.4.0-1.src.tar.zst (MSYS2 source package)",
+   "note": "Dolby Vision metadata. Built from Rust; includes Rust standard library code (MIT / Apache 2.0). Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "libdovi.txt"
+   ]
+  },
+  {
+   "name": "Little CMS (lcms2)",
+   "version": "2.20",
+   "license": "MIT",
+   "copyright": "Copyright (c) 1998-2025 Marti Maria Saguer",
+   "url": "https://www.littlecms.com",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-lcms2-2.20-1.src.tar.zst (MSYS2 source package)",
+   "note": "Colour management. Only the MIT core library ships (not the GPL fast-float plugin). Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "lcms2.txt"
+   ]
+  },
+  {
+   "name": "shaderc (with glslang and SPIRV-Tools)",
+   "version": "2026.4",
+   "license": "Apache 2.0 (glslang: BSD 3-Clause and others, see its text)",
+   "copyright": "Copyright Google Inc., The Khronos Group Inc. and others",
+   "url": "https://github.com/google/shaderc",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-shaderc-2026.4-1.src.tar.zst (MSYS2 source package)",
+   "note": "Compiles the picture's shaders for Direct3D 11. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "Apache-2.0.txt",
+    "glslang.txt"
+   ]
+  },
+  {
+   "name": "SPIRV-Cross",
+   "version": "1.4.363.0",
+   "license": "Apache 2.0",
+   "copyright": "Copyright The Khronos Group Inc., ARM Limited and others",
+   "url": "https://github.com/KhronosGroup/SPIRV-Cross",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-spirv-cross-1~1.4.363.0-1.src.tar.zst (MSYS2 source package)",
+   "note": "Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "libunibreak",
+   "version": "7.0",
+   "license": "zlib",
+   "copyright": "Copyright (C) Wu Yongwei, Tom Hacohen, Petr Filipsky, Andreas Röver",
+   "url": "https://github.com/adah1972/libunibreak",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-libunibreak-7.0-1.src.tar.zst (MSYS2 source package)",
+   "note": "Line breaking for subtitles. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "libunibreak.txt"
+   ]
+  },
+  {
+   "name": "GCC runtime libraries (libgcc_s_seh-1, libstdc++-6)",
+   "version": "16.2.0",
+   "license": "GNU GPL 3 or later WITH the GCC Runtime Library Exception 3.1",
+   "copyright": "Copyright Free Software Foundation, Inc.",
+   "url": "https://gcc.gnu.org",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst (MSYS2 source package)",
+   "note": "C and C++ runtime the engine's libraries were compiled against. The GCC Runtime Library Exception allows these to ship with programs under any licence, closed source included. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "GCC-exception-3.1.txt",
+    "GPL-3.0.txt"
+   ]
+  },
+  {
+   "name": "mingw-w64 winpthreads",
+   "version": "14.0.0",
+   "license": "MIT and BSD 3-Clause",
+   "copyright": "Copyright (c) 2011 mingw-w64 project; Copyright (c) 2010 Kai Tietz and others",
+   "url": "https://www.mingw-w64.org",
+   "source": "https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r777.g38da246f8-1.src.tar.zst (MSYS2 source package)",
+   "note": "Threads for the engine's libraries. Part of the Huefin Engine (video and music), as a DLL in the app folder (app\\resources\\mpv).",
+   "texts": [
+    "winpthreads.txt"
+   ]
+  },
+  {
+   "name": "Java runtime (Eclipse Temurin, OpenJDK)",
+   "version": "17.0.21",
+   "license": "GNU GPL 2 with the Classpath Exception",
+   "copyright": "Copyright (c) Oracle and/or its affiliates, and the OpenJDK and Eclipse Adoptium contributors",
+   "url": "https://adoptium.net",
+   "source": "https://github.com/adoptium/jdk17u (tag jdk-17.0.21+)",
+   "note": "Runs the app (bundled, in the runtime folder). The Classpath Exception lets programs under any licence, closed source included, run on it unchanged. The runtime's own third-party notices are in the install folder under runtime\\legal.",
+   "texts": [
+    "OpenJDK-GPL-2.0-with-Classpath-exception.txt"
+   ]
+  },
+  {
+   "name": "Kotlin standard library",
+   "version": "2.1.0",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2010-2024 JetBrains s.r.o. and Kotlin Programming Language contributors",
+   "url": "https://kotlinlang.org",
+   "note": "Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "kotlinx.coroutines",
+   "version": "1.9.0",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2016-2024 JetBrains s.r.o. and contributors",
+   "url": "https://github.com/Kotlin/kotlinx.coroutines",
+   "note": "Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "kotlinx.serialization",
+   "version": "1.7.3",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2017-2024 JetBrains s.r.o. and contributors",
+   "url": "https://github.com/Kotlin/kotlinx.serialization",
+   "note": "Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "kotlinx-datetime",
+   "version": "0.6.0",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2019-2024 JetBrains s.r.o. and contributors",
+   "url": "https://github.com/Kotlin/kotlinx-datetime",
+   "note": "Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "kotlinx-atomicfu",
+   "version": "0.23.2",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2017-2024 JetBrains s.r.o. and contributors",
+   "url": "https://github.com/Kotlin/kotlinx-atomicfu",
+   "note": "Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "JetBrains Java Annotations",
+   "version": "23.0.0",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2000-2021 JetBrains s.r.o.",
+   "url": "https://github.com/JetBrains/java-annotations",
+   "note": "Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "Compose Multiplatform (runtime, UI, foundation, animation, Material, Material 3, Material icons)",
+   "version": "1.7.3",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2020-2024 JetBrains s.r.o. and respective authors and developers; based on Jetpack Compose, Copyright The Android Open Source Project; Material icons Copyright Google LLC",
+   "url": "https://github.com/JetBrains/compose-multiplatform",
+   "note": "The app's user interface. Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "AndroidX libraries (lifecycle 2.8.5 and JetBrains' 2.8.4 port, collection 1.4.0, annotation 1.8.0, arch core 2.2.0)",
+   "version": "see name",
+   "license": "Apache 2.0",
+   "copyright": "Copyright The Android Open Source Project; JetBrains s.r.o.",
+   "url": "https://developer.android.com/jetpack/androidx",
+   "note": "Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "Skiko",
+   "version": "0.8.18",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2021-2024 JetBrains s.r.o. and respective authors and developers",
+   "url": "https://github.com/JetBrains/skiko",
+   "note": "Draws the user interface with Skia (next entry). Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "Skia (inside Skiko)",
+   "version": "Skiko 0.8.18 build",
+   "license": "BSD 3-Clause",
+   "copyright": "Copyright (c) 2011 Google Inc. All rights reserved.",
+   "url": "https://skia.org",
+   "note": "Graphics engine compiled into Skiko's Windows library, together with third-party libraries Skia uses; see the entries marked \"inside Skia\".",
+   "texts": [
+    "Skia.txt"
+   ]
+  },
+  {
+   "name": "HarfBuzz (inside Skia)",
+   "version": "Skiko 0.8.18 build",
+   "license": "MIT (\"Old MIT\")",
+   "copyright": "Copyright Google, Inc., Red Hat, Inc., Behdad Esfahbod and the other HarfBuzz authors",
+   "url": "https://github.com/harfbuzz/harfbuzz",
+   "note": "Text shaping for the user interface.",
+   "texts": [
+    "HarfBuzz.txt"
+   ]
+  },
+  {
+   "name": "ICU (inside Skia)",
+   "version": "Skiko 0.8.18 build",
+   "license": "Unicode License",
+   "copyright": "Copyright © 1991-2024 Unicode, Inc.",
+   "url": "https://icu.unicode.org",
+   "note": "Unicode text handling for the user interface.",
+   "texts": [
+    "ICU.txt"
+   ]
+  },
+  {
+   "name": "libpng, libjpeg-turbo, libwebp, zlib, Expat (inside Skia)",
+   "version": "Skiko 0.8.18 build",
+   "license": "libpng; IJG, BSD 3-Clause and zlib; BSD 3-Clause; zlib; MIT",
+   "copyright": "Copyright The PNG Reference Library Authors; D. R. Commander, Thomas G. Lane, Guido Vollbeding; Google Inc.; Jean-loup Gailly and Mark Adler; Expat maintainers",
+   "url": "https://skia.org",
+   "note": "Image decoding for the user interface (posters, artwork).",
+   "texts": [
+    "libpng.txt",
+    "libjpeg-turbo.txt",
+    "libwebp.txt",
+    "zlib.txt",
+    "expat.txt"
+   ]
+  },
+  {
+   "name": "OkHttp",
+   "version": "4.12.0",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2019 Square, Inc.",
+   "url": "https://square.github.io/okhttp/",
+   "note": "Talks to your server. Contains the Public Suffix List (publicsuffix.org), Mozilla Public License 2.0. Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt",
+    "MPL-2.0.txt"
+   ]
+  },
+  {
+   "name": "Okio",
+   "version": "3.9.1",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2013 Square, Inc.",
+   "url": "https://square.github.io/okio/",
+   "note": "Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "Coil",
+   "version": "3.0.4",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2024 Coil Contributors",
+   "url": "https://coil-kt.github.io/coil/",
+   "note": "Loads posters and artwork. Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "Apache PDFBox (pdfbox, fontbox, pdfbox-io)",
+   "version": "3.0.3",
+   "license": "Apache 2.0 (with the third-party notices in its text)",
+   "copyright": "Copyright 2002-2024 The Apache Software Foundation",
+   "url": "https://pdfbox.apache.org",
+   "note": "Opens PDF books. Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt",
+    "PDFBox-NOTICE.txt"
+   ]
+  },
+  {
+   "name": "Apache Commons Logging",
+   "version": "1.3.3",
+   "license": "Apache 2.0",
+   "copyright": "Copyright 2001-2024 The Apache Software Foundation",
+   "url": "https://commons.apache.org/proper/commons-logging/",
+   "note": "Used by PDFBox. Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "Java Native Access (JNA)",
+   "version": "5.14.0",
+   "license": "Apache 2.0 (offered as LGPL 2.1+ or Apache 2.0; used under Apache 2.0)",
+   "copyright": "Copyright (c) 2007-2023 Timothy Wall, Wayne Meissner and the JNA contributors",
+   "url": "https://github.com/java-native-access/jna",
+   "note": "Connects the app to the Huefin Engine. Inside the app (Java library).",
+   "texts": [
+    "Apache-2.0.txt"
+   ]
+  },
+  {
+   "name": "Sora (typeface)",
+   "version": "2.0",
+   "license": "SIL Open Font License 1.1",
+   "copyright": "Copyright 2019 The Sora Project Authors",
+   "url": "https://github.com/sora-xor/sora-font",
+   "note": "The app's font (bundled).",
+   "texts": [
+    "Sora-OFL-1.1.txt"
+   ]
+  }
+ ]
+}

@@ -118,7 +118,7 @@ for f in "$OUT"/*.dll; do
 done
 echo >> "$OUT/LIBMPV-BUILD-INFO.txt"
 echo "Licence texts of these libraries: the licenses folder next to this file." >> "$OUT/LIBMPV-BUILD-INFO.txt"
-for f in "$OUT"/licenses/*/*; do echo "=== LICENCE FILE $f"; cat "$f"; echo; done
+find "$OUT/licenses" -type f | sort | while read -r f; do echo "=== LICENCE FILE $f"; cat "$f"; echo; done
 ls -la "$SRC_OUT"
 cat "$OUT/LIBMPV-BUILD-INFO.txt"
 ls -la "$OUT"

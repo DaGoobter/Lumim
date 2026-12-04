@@ -260,7 +260,13 @@ object AudioPlayer {
     }
 
     fun pause() { if (mp?.set("pause", "yes") == 0 && isPlaying) { isPlaying = false; report("Sessions/Playing/Progress", true) } }
-    fun resume() { if (queue.isNotEmpty() && mp?.set("pause", "no") == 0) isPlaying = true }
+    fun resume() {
+        if (queue.isEmpty()) return
+        val p = mp ?: return
+        // After the last song finished mpv is idle: start the current song again, like a CD player.
+        if ((p.long("playlist-pos") ?: -1L) < 0) { playAt(index); return }
+        if (p.set("pause", "no") == 0) isPlaying = true
+    }
     fun togglePlay() { if (isPlaying) pause() else resume() }
     fun pauseForVideo() { DJVoice.stop(); pause() }
     fun next() = advance(auto = false)
