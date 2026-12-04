@@ -355,7 +355,7 @@ private fun DetailScreen(start: BaseItem) {
                 }
             }
             item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 40.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScrollRow(contentPadding = PaddingValues(horizontal = 40.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(seasons, key = { it.id }) { s ->
                         val sel = s.id == season?.id
                         Text(s.name ?: "Season", Modifier.clip(RoundedCornerShape(12.dp)).background(if (sel) LocalHue.current else Hue.card).clickable { season = s }.padding(horizontal = 16.dp, vertical = 9.dp),

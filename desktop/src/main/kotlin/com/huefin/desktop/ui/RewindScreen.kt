@@ -83,7 +83,9 @@ fun RewindScreen(nav: NavHostController) {
                 if (r.topMovies.isNotEmpty()) item {
                     RewindCard(Hue.violet) {
                         Text("Movies you loved", fontWeight = FontWeight.Bold)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val moviesScroll = rememberScrollState()
+                        HoverScrollBox(moviesScroll) {
+                        Row(Modifier.horizontalScroll(moviesScroll), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             r.topMovies.forEach { (item, detail) ->
                                 Column(Modifier.width(100.dp)) {
                                     RemoteImage(AppState.client?.posterURL(item, 240), Modifier.size(100.dp, 150.dp).clip(RoundedCornerShape(12.dp)))
@@ -91,6 +93,7 @@ fun RewindScreen(nav: NavHostController) {
                                     Text(detail, fontSize = 11.sp)
                                 }
                             }
+                        }
                         }
                     }
                 }

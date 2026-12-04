@@ -102,13 +102,16 @@ fun AdminDashboardScreen(nav: NavHostController) {
         }
         status?.let { item { Text(it, color = Hue.secondaryText, modifier = Modifier.padding(8.dp)) } }
         counts?.let { k -> item {
-            Row(Modifier.widthIn(max = 900.dp).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val countsScroll = rememberScrollState()
+            com.huefin.desktop.ui.HoverScrollBox(countsScroll, Modifier.widthIn(max = 900.dp).fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(countsScroll).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf("Movies" to k.movieCount, "Shows" to k.seriesCount, "Episodes" to k.episodeCount, "Albums" to k.albumCount, "Songs" to k.songCount, "Books" to k.bookCount)
                     .filter { (it.second ?: 0) > 0 }.forEach { (l, n) ->
                         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(Hue.card).padding(horizontal = 18.dp, vertical = 12.dp)) {
                             Text("%,d".format(n), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold); Text(l, color = Hue.secondaryText, style = MaterialTheme.typography.bodySmall)
                         }
                     }
+            }
             }
         } }
         item {

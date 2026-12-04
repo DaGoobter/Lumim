@@ -303,7 +303,7 @@ fun MusicLibraryScreen(library: BaseItem, nav: NavHostController) {
             contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScrollRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(MusicSection.entries) { s ->
                         FilterChip(s == section, { section = s }, { Text(s.label) },
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = LocalHue.current, selectedLabelColor = Hue.ink))
@@ -389,7 +389,7 @@ private fun ForYou(library: BaseItem, nav: NavHostController) {
         }
         if (artists.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Artist Radio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ScrollRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(artists, key = { it.id }) { a ->
                     Column(Modifier.width(96.dp).clickable { start(Stations.radio("${a.name ?: "Artist"} Radio", a.id)) }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box { RemoteImage(AppState.client?.imageURL(a.id, maxWidth = 240), Modifier.size(96.dp).clip(CircleShape))
@@ -401,7 +401,7 @@ private fun ForYou(library: BaseItem, nav: NavHostController) {
         }
         if (genres.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Genre Radio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ScrollRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(genres, key = { it.id }) { g ->
                     val hue = (kotlin.math.abs((g.name ?: "").hashCode()) % 360).toFloat()
                     Text(g.name ?: "", fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(14.dp))

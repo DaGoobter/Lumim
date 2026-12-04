@@ -227,7 +227,7 @@ fun StudioBrandScreen(id: String, nav: NavHostController) {
                 }
             }
             if (brand.members.size > 1) item(span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScrollRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { BrandChip("All", member == null) { member = null } }
                     items(brand.members, key = { it.id }) { m -> BrandChip(m.name, member == m.id) { member = m.id } }
                 }

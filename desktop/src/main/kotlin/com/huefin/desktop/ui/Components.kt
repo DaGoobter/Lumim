@@ -1,6 +1,14 @@
 package com.huefin.desktop.ui
 
 import androidx.compose.foundation.background
+import kotlinx.coroutines.launch
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -158,7 +166,7 @@ fun ShelfTitle(title: String, modifier: Modifier = Modifier) {
 fun Shelf(title: String, content: LazyListScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         ShelfTitle(title, Modifier.padding(horizontal = PageMargin))
-        LazyRow(contentPadding = PaddingValues(horizontal = PageMargin, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), content = content)
+        ScrollRow(contentPadding = PaddingValues(horizontal = PageMargin, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), content = content)
     }
 }
 
@@ -225,5 +233,59 @@ fun Wordmark(size: androidx.compose.ui.unit.TextUnit) {
             }
         }
         Text("huefin", fontSize = size, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.035f * size.value).sp, color = Color.White)
+    }
+}
+
+/**
+ * A sideways row for a mouse: hovering it shows ‹ › buttons at its edges that page it along, and Shift + the
+ * mouse wheel (or a trackpad's sideways swipe) scrolls it too. Use it instead of LazyRow everywhere in the app.
+ */
+@Composable
+fun ScrollRow(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+    verticalAlignment: Alignment.Vertical = Alignment.Top,
+    content: LazyListScope.() -> Unit,
+) {
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    HoverScrollBox(state, modifier) {
+        LazyRow(state = state, contentPadding = contentPadding, horizontalArrangement = horizontalArrangement,
+            verticalAlignment = verticalAlignment, content = content)
+    }
+}
+
+/** Wraps anything that scrolls sideways (a ScrollRow, or a Row with horizontalScroll) with the hover ‹ › buttons. */
+@Composable
+fun HoverScrollBox(state: androidx.compose.foundation.gestures.ScrollableState, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.hoverable(hover)) {
+        // One press moves most of a screen's width, keeping a card of overlap so you don't lose your place.
+        val step = with(androidx.compose.ui.platform.LocalDensity.current) {
+            if (constraints.hasBoundedWidth) (maxWidth * 0.8f).toPx() else 600.dp.toPx()
+        }
+        content()
+        if (hovered && state.canScrollBackward)
+            RowArrow(left = true, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) {
+                scope.launch { state.animateScrollBy(-step) }
+            }
+        if (hovered && state.canScrollForward)
+            RowArrow(left = false, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) {
+                scope.launch { state.animateScrollBy(step) }
+            }
+    }
+}
+
+@Composable
+private fun RowArrow(left: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.65f))
+        .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+        .clickable(onClick = onClick)
+        .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand),
+        contentAlignment = Alignment.Center) {
+        Icon(if (left) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = if (left) "Scroll left" else "Scroll right", tint = Color.White, modifier = Modifier.size(30.dp))
     }
 }
