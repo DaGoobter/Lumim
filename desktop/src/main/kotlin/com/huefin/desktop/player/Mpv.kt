@@ -10,6 +10,10 @@ import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
 
+internal interface Kernel32 : Library {
+    @Suppress("FunctionName") fun SetDllDirectoryW(path: com.sun.jna.WString): Boolean
+}
+
 /** The parts of libmpv's C API Huefin uses (client.h). */
 @Suppress("FunctionName")
 interface MpvApi : Library {
@@ -50,6 +54,8 @@ interface MpvApi : Library {
                 val res = System.getProperty("compose.application.resources.dir")
                 res?.let { File(it, "mpv") }?.takeIf { File(it, "libmpv-2.dll").exists() }?.let {
                     NativeLibrary.addSearchPath("libmpv-2", it.absolutePath)
+                    // libmpv's own DLLs (FFmpeg, libass, libplacebo, ...) sit next to it; let Windows find them there.
+                    runCatching { Native.load("kernel32", Kernel32::class.java).SetDllDirectoryW(com.sun.jna.WString(it.absolutePath)) }
                 }
                 Native.load("libmpv-2", MpvApi::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8")).also { api = it }
             } catch (t: Throwable) {

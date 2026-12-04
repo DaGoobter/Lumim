@@ -101,11 +101,23 @@ def allowed(expr: str) -> bool:
     return True
 
 
+# Where an MSYS2 package's licence field also covers programs or docs that don't ship, the DLL's own licence:
+DLL_LICENCE = {
+    "libiconv-2.dll": "LGPL-2.1-or-later",    # GPL-3 covers only the iconv program and docs
+    "libintl-8.dll": "LGPL-2.1-or-later",     # libintl; GPL-3 covers only gettext's programs
+    "liblcms2-2.dll": "MIT",                  # the core library; GPL-3 covers only the separate fast-float plugin
+    "liblzma-5.dll": "0BSD",                  # liblzma; LGPL/GPL cover only xz's command-line tools and scripts
+}
+for dll in glob.glob(os.path.join(folder, "*.dll")):
+    if "fast_float" in os.path.basename(dll).lower():
+        problems.append(f"{os.path.basename(dll)} is the GPL-3 lcms2 fast-float plugin")
+
 say("  DLLs and licences:")
 for row in open(os.path.join(folder, "dlls.tsv"), encoding="utf-8"):
     dll, pkg, ver, lic, url = (row.rstrip("\n").split("\t") + [""] * 5)[:5]
-    ok = allowed(lic)
-    say(f"    {dll}  {pkg} {ver}  [{lic}]  {'ok' if ok else 'NOT OK'}")
+    own = DLL_LICENCE.get(dll)
+    ok = allowed(own or lic)
+    say(f"    {dll}  {pkg} {ver}  [{lic}]" + (f" -> this DLL: {own}" if own else "") + f"  {'ok' if ok else 'NOT OK'}")
     if not ok:
         problems.append(f"{dll} ({pkg}) is licensed {lic}")
 

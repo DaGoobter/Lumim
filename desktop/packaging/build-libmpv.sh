@@ -99,8 +99,26 @@ for f in "$OUT"/*.dll; do
     ver=$(pacman -Q "$pkg" | awk '{print $2}')
     lic=$(LC_ALL=C pacman -Qi "$pkg" | sed -n 's/^Licenses *: *//p')
     url=$(LC_ALL=C pacman -Qi "$pkg" | sed -n 's/^URL *: *//p')
+    base=$(LC_ALL=C pacman -Si "$pkg" 2>/dev/null | sed -n 's/^Base *: *//p' | head -1)
+    base=${base:-${pkg/-ucrt-x86_64-/-}}
+    srcurl="https://repo.msys2.org/mingw/sources/$base-$ver.src.tar.zst"
     printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$pkg" "$ver" "$lic" "$url" >> "$OUT/dlls.tsv"
-    echo "  $name  <- $pkg $ver  [$lic]  $url  (source: https://repo.msys2.org/mingw/sources/${pkg/-ucrt-x86_64-/-}-$ver.src.tar.zst)" >> "$OUT/LIBMPV-BUILD-INFO.txt"
+    echo "  $name  <- $pkg $ver  [$lic]  $url  (source: $srcurl)" >> "$OUT/LIBMPV-BUILD-INFO.txt"
+    # The package's own licence files (MSYS2 installs them in share/licenses).
+    if [ -d "/ucrt64/share/licenses/${pkg#mingw-w64-ucrt-x86_64-}" ] && [ ! -d "$OUT/licenses/${pkg#mingw-w64-ucrt-x86_64-}" ]; then
+        mkdir -p "$OUT/licenses"
+        cp -r "/ucrt64/share/licenses/${pkg#mingw-w64-ucrt-x86_64-}" "$OUT/licenses/"
+    fi
+    # Exact source of the (L)GPL/MPL libraries goes with the engine's source archive.
+    case "$lic" in *GPL*|*MPL*|LGPL*)
+        if [ ! -f "$SRC_OUT/$base-$ver.src.tar.zst" ]; then
+            curl -L --fail --retry 3 -s -o "$SRC_OUT/$base-$ver.src.tar.zst" "$srcurl" || { rm -f "$SRC_OUT/$base-$ver.src.tar.zst"; echo "warning: no source archive at $srcurl"; }
+        fi ;;
+    esac
 done
+echo >> "$OUT/LIBMPV-BUILD-INFO.txt"
+echo "Licence texts of these libraries: the licenses folder next to this file." >> "$OUT/LIBMPV-BUILD-INFO.txt"
+for f in "$OUT"/licenses/*/*; do echo "=== LICENCE FILE $f"; cat "$f"; echo; done
+ls -la "$SRC_OUT"
 cat "$OUT/LIBMPV-BUILD-INFO.txt"
 ls -la "$OUT"

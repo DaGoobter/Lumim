@@ -478,6 +478,8 @@ fun PathScreen(path: String) {
         path == "requests" -> RequestsScreen(nav)
         path == "family" -> FamilyScreen(nav)
         path == "quickconnect" -> QuickConnectApproveScreen(nav)
+        path == "licences" -> LicencesScreen(nav)
+        path.startsWith("licences/") -> LicenceTextScreen(path.removePrefix("licences/").toIntOrNull() ?: -1, nav)
         path == "nowplaying" -> NowPlayingScreen(nav)
         path == "admin" -> com.huefin.desktop.admin.AdminDashboardScreen(nav)
         path.startsWith("admin/user/") -> com.huefin.desktop.admin.AdminUserScreen(path.removePrefix("admin/user/"), nav)

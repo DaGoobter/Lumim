@@ -70,6 +70,7 @@ jobs:
           python packaging/verify-libmpv.py libmpv-out
           mkdir -p appres/windows/mpv
           cp libmpv-out/*.dll libmpv-out/LIBMPV-BUILD-INFO.txt appres/windows/mpv/
+          cp -r libmpv-out/licenses appres/windows/mpv/
           du -sh appres/windows/mpv
           (cd libmpv-sources && 7z a -tzip ../Huefin-Engine-LGPL-sources.zip . > /dev/null) && ls -la Huefin-Engine-LGPL-sources.zip
 
@@ -79,8 +80,27 @@ jobs:
       - name: Libraries inside the app (for the licence list)
         run: |
           gradle -q dependencies --configuration runtimeClasspath --console=plain | tee runtime-dependencies.txt
-          ls build/compose/binaries/main/app/Huefin/app 2>/dev/null | head -100 || true
-          find build/compose -path '*app/resources*' | head -50 || true
+          find build/compose -maxdepth 4 | head -60 || true
+          # Which libraries Skia (inside Skiko's Windows DLL) was built with, for the licence list.
+          jar=$(find "$GRADLE_USER_HOME" -name 'skiko-awt-runtime-windows-x64-*.jar' | head -1)
+          python - "$jar" <<'PY'
+          import re, sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          print("\n".join(n for n in z.namelist() if not n.endswith(".class"))[:3000])
+          dll = next(n for n in z.namelist() if n.endswith(".dll"))
+          data = z.read(dll)
+          for name, pat in {"libpng": rb"libpng version [0-9.]+", "libjpeg-turbo": rb"libjpeg-turbo version [0-9.]+|LIBJPEG_TURBO", "zlib": rb"(?:in|de)flate [0-9.]+ Copyright[^\0]{0,60}",
+                            "FreeType": rb"FreeType|FT_Init_FreeType", "HarfBuzz": rb"HarfBuzz|hb_buffer_create", "ICU": rb"icudt\d+|ICU \d+|u_errorName",
+                            "expat": rb"expat_[0-9.]+|XML_ParserCreate", "libwebp": rb"WebPDecode|WebPGetInfo", "wuffs": rb"wuffs", "dng_sdk": rb"dng_", "piex": rb"piex",
+                            "SkParagraph": rb"skparagraph|SkParagraph", "skcms": rb"skcms", "brotli": rb"[Bb]rotli", "libavif/dav1d": rb"dav1d|avif", "sfntly": rb"sfntly",
+                            "Angle/GL": rb"libGLESv2|ANGLE", "Vulkan": rb"vkCreateInstance", "D3D12": rb"D3D12CreateDevice"}.items():
+              hits = sorted(set(m.decode("latin1") for m in re.findall(pat, data)))[:4]
+              print(f"{name}: {len(re.findall(pat, data))} {hits}")
+          PY
+          for j in $(find "$GRADLE_USER_HOME" -name 'pdfbox-3*.jar' -o -name 'fontbox-3*.jar' -o -name 'okhttp-4*.jar' -o -name 'jna-5*.jar' | grep -v sources); do
+            echo "=== $j"; unzip -l "$j" | grep -iE 'license|notice|publicsuffix' || true
+            unzip -p "$j" 'META-INF/NOTICE*' 2>/dev/null | head -60 || true
+          done
 
       - name: Licence gate (no GPL inside the app)
         run: |
