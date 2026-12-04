@@ -11,8 +11,31 @@ struct StudioBrand: Identifiable, Hashable {
     let members: [Member]
     let movieCount: Int
     let showCount: Int
+    /// The picture on the brand's tile: the studio's own artwork from the server when it has some, otherwise a
+    /// backdrop from one of the brand's best-rated titles, so every studio and network has a picture.
+    var art: Art? = nil
 
     struct Member: Hashable { let id: String; let name: String; let count: Int }
+
+    enum Art: Hashable {
+        /// The studio's 16:9 card from the server (fills the tile).
+        case thumb(id: String, tag: String)
+        /// The studio's logo from the server (shown whole, on the brand's colours).
+        case logo(id: String, tag: String)
+        /// A backdrop from one of the brand's titles (fills the tile, name drawn over it).
+        case backdrop(id: String, tag: String)
+
+        var isLogo: Bool { if case .logo = self { return true }; return false }
+        var isBackdrop: Bool { if case .backdrop = self { return true }; return false }
+
+        func url(_ client: JellyfinClient, width: Int) -> URL {
+            switch self {
+            case .thumb(let id, let tag): return client.imageURL(id, type: "Thumb", maxWidth: width, tag: tag)
+            case .logo(let id, let tag): return client.imageURL(id, type: "Primary", maxWidth: width, tag: tag)
+            case .backdrop(let id, let tag): return client.imageURL(id, type: "Backdrop", maxWidth: width, tag: tag)
+            }
+        }
+    }
 
     var id: String { kind.rawValue + ":" + name }
     var studioIds: String { members.map(\.id).joined(separator: ",") }
@@ -40,7 +63,12 @@ struct StudioTaggedItem: Decodable {
     let id: String
     let type: String?
     let studios: [Tag]?
+    let backdropImageTags: [String]?
+    let communityRating: Double?
 }
+
+/// A studio's own pictures on the server (Jellyfin's studio artwork), by studio id.
+struct StudioImages: Hashable { var thumb: String?; var primary: String? }
 
 enum StudioBrands {
     /// Brand, kind, and the Jellyfin studio names that belong to it (matched ignoring case and punctuation).
@@ -122,7 +150,7 @@ enum StudioBrands {
     /// Below this many titles, a company that isn't in the catalog stays out of the grid.
     static let autoThreshold = 10
 
-    static func build(from items: [StudioTaggedItem]) -> [StudioBrand] {
+    static func build(from items: [StudioTaggedItem], images: [String: StudioImages] = [:]) -> [StudioBrand] {
         // Count titles per studio, split by type.
         struct Tally { var id: String; var name: String; var movies = 0; var shows = 0 }
         var tallies: [String: Tally] = [:]
@@ -151,15 +179,36 @@ enum StudioBrands {
         var brands: [StudioBrand] = []
         for (brand, g) in groups {
             var movieIds = Set<String>(), showIds = Set<String>()
+            var titles: [StudioTaggedItem] = []
             for item in items where (item.studios ?? []).contains(where: { g.keys.contains(key($0.name ?? "")) }) {
                 if item.type == "Series" { showIds.insert(item.id) } else { movieIds.insert(item.id) }
+                titles.append(item)
             }
             let members = g.keys.compactMap { tallies[$0] }
                 .map { StudioBrand.Member(id: $0.id, name: $0.name, count: $0.movies + $0.shows) }
                 .sorted { $0.count > $1.count }
-            brands.append(StudioBrand(name: brand, kind: g.kind, members: members,
-                                      movieCount: movieIds.count, showCount: showIds.count))
+            var b = StudioBrand(name: brand, kind: g.kind, members: members,
+                                movieCount: movieIds.count, showCount: showIds.count)
+            b.art = art(kind: g.kind, members: members, titles: titles, images: images)
+            brands.append(b)
         }
         return brands.filter { $0.total > 0 }.sorted { $0.total == $1.total ? $0.name < $1.name : $0.total > $1.total }
+    }
+
+    /// The studio's own card, then its logo, then a backdrop from its best-rated title (shows first for a
+    /// network, movies first for a studio).
+    static func art(kind: StudioBrand.Kind, members: [StudioBrand.Member], titles: [StudioTaggedItem],
+                    images: [String: StudioImages]) -> StudioBrand.Art? {
+        for m in members { if let t = images[m.id]?.thumb { return .thumb(id: m.id, tag: t) } }
+        for m in members { if let t = images[m.id]?.primary { return .logo(id: m.id, tag: t) } }
+        let preferred = kind == .network ? "Series" : "Movie"
+        let best = titles.filter { !($0.backdropImageTags ?? []).isEmpty }.max { a, b in
+            let pa = a.type == preferred ? 1 : 0, pb = b.type == preferred ? 1 : 0
+            if pa != pb { return pa < pb }
+            if (a.communityRating ?? 0) != (b.communityRating ?? 0) { return (a.communityRating ?? 0) < (b.communityRating ?? 0) }
+            return a.id > b.id
+        }
+        if let best, let tag = best.backdropImageTags?.first { return .backdrop(id: best.id, tag: tag) }
+        return nil
     }
 }

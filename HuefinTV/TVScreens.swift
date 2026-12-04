@@ -251,7 +251,7 @@ struct TVLibrariesView: View {
                         ForEach(views) { lib in
                             NavigationLink(value: lib) {
                                 ZStack(alignment: .bottomLeading) {
-                                    TVImage(url: app.client?.imageURL(lib.id, maxWidth: 900, tag: lib.imageTag("Primary")))
+                                    TVLibraryArt(library: lib)
                                     LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
                                     Text(lib.name ?? "").font(.sora(.headline)).padding(20)
                                 }.frame(height: 200)
@@ -558,6 +558,36 @@ struct TVLiveView: View {
             channels = (try? await app.client?.liveChannels()) ?? []
             guide = (try? await app.client?.liveGuide(hours: 4)) ?? [:]
             loaded = true
+        }
+    }
+}
+
+/// A library's picture, or (for one without its own, like music and book libraries often are) up to three covers
+/// from inside it side by side.
+struct TVLibraryArt: View {
+    let library: BaseItem
+    @Environment(AppState.self) private var app
+    @State private var covers: [URL] = []
+
+    var body: some View {
+        let own = library.imageTag("Primary")
+        Group {
+            if own != nil || covers.isEmpty {
+                TVImage(url: own != nil ? app.client?.imageURL(library.id, maxWidth: 900, tag: own) : nil)
+            } else {
+                GeometryReader { geo in
+                    HStack(spacing: 3) {
+                        ForEach(covers, id: \.self) { u in
+                            TVImage(url: u)
+                                .frame(width: (geo.size.width - CGFloat(covers.count - 1) * 3) / CGFloat(covers.count), height: geo.size.height)
+                        }
+                    }
+                }
+            }
+        }
+        .task(id: library.id) {
+            guard own == nil, covers.isEmpty, let c = app.client else { return }
+            covers = await c.libraryCovers(library)
         }
     }
 }

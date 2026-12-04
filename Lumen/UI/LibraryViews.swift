@@ -59,12 +59,21 @@ struct LibraryTile: View {
     @Environment(AppState.self) private var app
     let library: BaseItem
     @State private var color: ArtColor?
+    /// Covers from inside the library, for one without its own picture (music and book libraries often).
+    @State private var covers: [URL] = []
 
     var body: some View {
-        let url = app.client?.imageURL(library.id, maxWidth: 700, tag: library.imageTag("primary"))
+        let hasOwn = library.imageTag("primary") != nil
+        let url = hasOwn ? app.client?.imageURL(library.id, maxWidth: 700, tag: library.imageTag("primary")) : covers.first
         Color.clear
             .aspectRatio(16 / 9, contentMode: .fit)
-            .overlay { RemoteImage(url: url) }
+            .overlay {
+                if hasOwn || covers.isEmpty {
+                    RemoteImage(url: hasOwn ? url : nil)
+                } else {
+                    CoverStrip(urls: covers)
+                }
+            }
             .overlay {
                 LinearGradient(colors: [.clear, (color?.background ?? Color.accentColor.opacity(0.5)).opacity(0.95)],
                                startPoint: .center, endPoint: .bottom)
@@ -77,6 +86,26 @@ struct LibraryTile: View {
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .outlined(20)
             .artColor(from: url, into: $color)
+            .task(id: library.id) {
+                guard !hasOwn, covers.isEmpty, let c = app.client else { return }
+                covers = await c.libraryCovers(library)
+            }
+    }
+}
+
+/// Up to three covers side by side, filling a library card that has no picture of its own.
+struct CoverStrip: View {
+    let urls: [URL]
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 2) {
+                ForEach(urls, id: \.self) { u in
+                    RemoteImage(url: u)
+                        .frame(width: (geo.size.width - CGFloat(urls.count - 1) * 2) / CGFloat(urls.count), height: geo.size.height)
+                        .clipped()
+                }
+            }
+        }
     }
 }
 

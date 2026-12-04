@@ -63,6 +63,7 @@ import com.huefin.desktop.core.AppState
 import com.huefin.desktop.core.BaseItem
 import com.huefin.desktop.core.StudioBrand
 import com.huefin.desktop.core.StudioCatalog
+import com.huefin.desktop.core.libraryCovers
 import kotlinx.coroutines.launch
 
 private val spectrum = listOf(Hue.coral, Hue.amber, Hue.sun, Hue.mint, Hue.sky, Hue.violet)
@@ -125,11 +126,17 @@ fun StudioHomeCard(brand: StudioBrand, onClick: () -> Unit, width: androidx.comp
             .background(Brush.radialGradient(listOf(spectrum[a], Color.Transparent), center = Offset(80f, 50f), radius = 460f))
             .background(Brush.radialGradient(listOf(spectrum[b].copy(alpha = 0.85f), Color.Transparent), center = Offset(600f, 330f), radius = 440f)),
             contentAlignment = Alignment.Center) {
-            Text(brand.name, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, lineHeight = 22.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 14.dp))
-            brand.members.firstOrNull()?.let { m ->
-                AppState.client?.let { c -> RemoteImage(c.imageURL(m.id, type = "Thumb", maxWidth = 640), Modifier.fillMaxSize()) }
+            if (brand.art == null) {
+                Text(brand.name, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, lineHeight = 22.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 14.dp))
+            }
+            StudioArt(brand, 640, logoPadding = 22.dp, logoBottom = 22.dp)
+            // A backdrop from one of its titles doesn't say which studio it is: name it on the picture.
+            if (brand.art?.isBackdrop == true) {
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
+                Text(brand.name, color = Color.White, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
             }
         }
         Text(brand.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -140,12 +147,14 @@ fun StudioHomeCard(brand: StudioBrand, onClick: () -> Unit, width: androidx.comp
 @Composable
 fun StudioTile(brand: StudioBrand, onClick: () -> Unit) {
     val (a, b) = brand.hues
+    val dark = if (brand.art == null || brand.art.isLogo) 0.55f else 0.8f
     Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(18.dp)).background(Hue.card)
         .background(Brush.radialGradient(listOf(spectrum[a], Color.Transparent), center = Offset(80f, 40f), radius = 420f))
         .background(Brush.radialGradient(listOf(spectrum[b].copy(alpha = 0.9f), Color.Transparent), center = Offset(560f, 300f), radius = 400f))
-        .background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f)))
-        .clickable(onClick = onClick).padding(14.dp), contentAlignment = Alignment.BottomStart) {
-        Column {
+        .clickable(onClick = onClick), contentAlignment = Alignment.BottomStart) {
+        StudioArt(brand, 500, logoPadding = 12.dp, logoBottom = 50.dp)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = dark))))
+        Column(Modifier.padding(14.dp)) {
             Text(brand.name, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
             Text(brand.countText, color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
         }
@@ -245,5 +254,36 @@ private fun BrandChip(text: String, on: Boolean, onClick: () -> Unit) {
         .border(1.dp, if (on) Color.Transparent else Hue.hairline, RoundedCornerShape(20.dp))
         .clickable(onClick = onClick).padding(horizontal = 14.dp), Alignment.Center) {
         Text(text, color = if (on) Hue.night else Hue.text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    }
+}
+
+/** The brand's picture: the studio's own card or a title's backdrop fill the space; a studio logo is shown whole. */
+@Composable
+fun StudioArt(brand: StudioBrand, width: Int, logoPadding: androidx.compose.ui.unit.Dp, logoBottom: androidx.compose.ui.unit.Dp) {
+    val art = brand.art ?: return
+    val c = AppState.client ?: return
+    val url = remember(art, width) { art.url(c, width) }
+    if (art.isLogo) {
+        RemoteImage(url, Modifier.fillMaxSize().padding(start = logoPadding, end = logoPadding, top = logoPadding, bottom = logoBottom),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+    } else {
+        RemoteImage(url, Modifier.fillMaxSize())
+    }
+}
+
+/** A library's picture, or (for one without its own, as music and book libraries often are) up to three covers
+ *  from inside it side by side. */
+@Composable
+fun LibraryArt(lib: com.huefin.desktop.core.BaseItem, width: Int, modifier: Modifier = Modifier) {
+    val c = AppState.client
+    val own = lib.imageTag("Primary")
+    var covers by remember(lib.id) { mutableStateOf<List<String>>(emptyList()) }
+    if (own == null) LaunchedEffect(lib.id, c) { if (c != null) covers = c.libraryCovers(lib) }
+    if (own != null || covers.isEmpty()) {
+        RemoteImage(if (own != null) c?.imageURL(lib.id, maxWidth = width, tag = own) else null, modifier)
+    } else {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            covers.forEach { RemoteImage(it, Modifier.weight(1f).fillMaxSize()) }
+        }
     }
 }

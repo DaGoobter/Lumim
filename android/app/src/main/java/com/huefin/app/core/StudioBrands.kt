@@ -3,6 +3,8 @@ package com.huefin.app.core
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 
 /**
@@ -11,9 +13,21 @@ import kotlinx.serialization.Serializable
  * Walt Disney Animation Studios = Disney) and splits them into movie studios and TV networks.
  * (Same rules as the iPhone app's StudioBrands.swift.)
  */
-data class StudioBrand(val name: String, val kind: Kind, val members: List<Member>, val movieCount: Int, val showCount: Int) {
+data class StudioBrand(
+    val name: String, val kind: Kind, val members: List<Member>, val movieCount: Int, val showCount: Int,
+    /** The tile's picture: the studio's own artwork from the server when it has some, otherwise a backdrop from one
+     *  of the brand's best-rated titles, so every studio and network has a picture. */
+    val art: Art? = null,
+) {
     enum class Kind { Studio, Network }
     data class Member(val id: String, val name: String, val count: Int)
+
+    /** thumb: the studio's 16:9 card (fills); logo: its logo (shown whole); backdrop: a title's backdrop (fills). */
+    data class Art(val kind: String, val itemId: String, val tag: String) {
+        val isLogo get() = kind == "logo"
+        val isBackdrop get() = kind == "backdrop"
+        fun url(c: JellyfinClient, width: Int) = c.imageURL(itemId, type = when (kind) { "thumb" -> "Thumb"; "logo" -> "Primary"; else -> "Backdrop" }, maxWidth = width, tag = tag)
+    }
 
     val id: String get() = kind.name.lowercase() + ":" + name
     val studioIds: String get() = members.joinToString(",") { it.id }
@@ -35,15 +49,51 @@ data class StudioBrand(val name: String, val kind: Kind, val members: List<Membe
 }
 
 @Serializable data class StudioTag(val name: String? = null, val id: String? = null)
-@Serializable data class StudioTaggedItem(val id: String, val type: String? = null, val studios: List<StudioTag>? = null)
+@Serializable data class StudioTaggedItem(
+    val id: String, val type: String? = null, val studios: List<StudioTag>? = null,
+    val backdropImageTags: List<String>? = null, val communityRating: Double? = null,
+)
 @Serializable data class StudioIndexResult(val items: List<StudioTaggedItem> = emptyList())
 
-/** Every movie and show with just its studio/network tags. */
+/** Every movie and show with its studio/network tags (and one backdrop, for studios without their own picture). */
 suspend fun JellyfinClient.studioIndex(): List<StudioTaggedItem> =
     get<StudioIndexResult>("Items", mapOf(
         "userId" to userId, "recursive" to "true", "includeItemTypes" to "Movie,Series", "fields" to "Studios",
-        "enableImages" to "false", "enableUserData" to "false",
+        "enableImageTypes" to "Backdrop", "imageTypeLimit" to "1", "enableUserData" to "false",
     )).items
+
+/** A studio's own pictures on the server (Jellyfin's studio artwork). */
+data class StudioImages(val thumb: String?, val primary: String?)
+@Serializable data class StudioImageEntry(val id: String, val imageTags: Map<String, String>? = null)
+@Serializable data class StudioImagesResult(val items: List<StudioImageEntry> = emptyList())
+
+/** Which studios have their own pictures on the server (Thumb card, Primary logo), by studio id. */
+suspend fun JellyfinClient.studioImages(): Map<String, StudioImages> = runCatching {
+    get<StudioImagesResult>("Studios", mapOf(
+        "userId" to userId, "includeItemTypes" to "Movie,Series", "recursive" to "true",
+        "enableImageTypes" to "Thumb,Primary", "enableUserData" to "false",
+    )).items.mapNotNull { s ->
+        val tags = s.imageTags.orEmpty()
+        fun tag(k: String) = tags[k] ?: tags.entries.firstOrNull { it.key.equals(k, true) }?.value
+        val img = StudioImages(tag("Thumb"), tag("Primary"))
+        if (img.thumb == null && img.primary == null) null else s.id to img
+    }.toMap()
+}.getOrDefault(emptyMap())
+
+/** Up to three covers from inside a library, for a library with no picture of its own (music and book
+ *  libraries often don't have one). */
+suspend fun JellyfinClient.libraryCovers(library: BaseItem, count: Int = 3): List<String> = runCatching {
+    val types = when (library.collectionType) {
+        "music" -> "MusicAlbum"; "books" -> "Book,AudioBook"; "tvshows" -> "Series"; "movies" -> "Movie"
+        "musicvideos" -> "MusicVideo"; "playlists" -> "Playlist"; "boxsets" -> "BoxSet"
+        else -> "Movie,Series,MusicAlbum,Book,AudioBook,Video"
+    }
+    get<ItemsResult>("Items", mapOf(
+        "userId" to userId, "parentId" to library.id, "recursive" to "true", "includeItemTypes" to types,
+        "imageTypes" to "Primary", "sortBy" to "DateCreated,SortName", "sortOrder" to "Descending",
+        "limit" to count.toString(), "enableImageTypes" to "Primary", "enableUserData" to "false",
+    )).items.map { imageURL(it.id, maxWidth = 500, tag = it.imageTag("Primary")) }
+}.getOrDefault(emptyList())
 
 object StudioBrands {
     val catalog: List<Triple<String, StudioBrand.Kind, List<String>>> = listOf(
@@ -108,7 +158,7 @@ object StudioBrands {
     /** Below this many titles, a company that isn't in the catalog stays out of the grid. */
     const val AUTO_THRESHOLD = 10
 
-    fun build(items: List<StudioTaggedItem>): List<StudioBrand> {
+    fun build(items: List<StudioTaggedItem>, images: Map<String, StudioImages> = emptyMap()): List<StudioBrand> {
         class Tally(val id: String, val name: String) { var movies = 0; var shows = 0 }
         val tallies = HashMap<String, Tally>()
         for (item in items) {
@@ -131,12 +181,26 @@ object StudioBrands {
         }
         return groups.map { (brand, g) ->
             val movies = HashSet<String>(); val shows = HashSet<String>()
+            val titles = ArrayList<StudioTaggedItem>()
             for (item in items) if (item.studios.orEmpty().any { key(it.name ?: "") in g.second }) {
                 if (item.type == "Series") shows += item.id else movies += item.id
+                titles += item
             }
             val members = g.second.mapNotNull { tallies[it] }.map { StudioBrand.Member(it.id, it.name, it.movies + it.shows) }.sortedByDescending { it.count }
-            StudioBrand(brand, g.first, members, movies.size, shows.size)
+            StudioBrand(brand, g.first, members, movies.size, shows.size, art(g.first, members, titles, images))
         }.filter { it.total > 0 }.sortedWith(compareByDescending<StudioBrand> { it.total }.thenBy { it.name })
+    }
+
+    /** The studio's own card, then its logo, then a backdrop from its best-rated title (shows first for a network,
+     *  movies first for a studio). */
+    fun art(kind: StudioBrand.Kind, members: List<StudioBrand.Member>, titles: List<StudioTaggedItem>, images: Map<String, StudioImages>): StudioBrand.Art? {
+        members.firstNotNullOfOrNull { m -> images[m.id]?.thumb?.let { StudioBrand.Art("thumb", m.id, it) } }?.let { return it }
+        members.firstNotNullOfOrNull { m -> images[m.id]?.primary?.let { StudioBrand.Art("logo", m.id, it) } }?.let { return it }
+        val preferred = if (kind == StudioBrand.Kind.Network) "Series" else "Movie"
+        val best = titles.filter { !it.backdropImageTags.isNullOrEmpty() }
+            .maxWithOrNull(compareBy<StudioTaggedItem>({ if (it.type == preferred) 1 else 0 }, { it.communityRating ?: 0.0 }, { it.id }))
+            ?: return null
+        return StudioBrand.Art("backdrop", best.id, best.backdropImageTags!!.first())
     }
 }
 
@@ -149,7 +213,7 @@ object StudioCatalog {
 
     suspend fun load(client: JellyfinClient, force: Boolean = false) {
         if (!force && loadedFor === client) return
-        runCatching { StudioBrands.build(client.studioIndex()) }
+        runCatching { coroutineScope { val images = async { client.studioImages() }; StudioBrands.build(client.studioIndex(), images.await()) } }
             .onSuccess { brands = it; loaded = true; loadedFor = client; error = null }
             .onFailure { error = it.message ?: "Couldn't load studios" }
     }

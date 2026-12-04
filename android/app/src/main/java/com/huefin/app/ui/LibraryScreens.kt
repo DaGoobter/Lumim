@@ -98,7 +98,7 @@ fun LibrariesScreen(nav: NavHostController) {
             items(views, key = { it.id }) { lib ->
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(20.dp))
                     .border(1.dp, Hue.hairline, RoundedCornerShape(20.dp)).clickable { nav.openItem(lib) }) {
-                    RemoteImage(AppState.client?.imageURL(lib.id, maxWidth = 700, tag = lib.imageTag("Primary")), Modifier.fillMaxSize())
+                    LibraryArt(lib, 700, Modifier.fillMaxSize())
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
                     Text(lib.name ?: "", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.align(Alignment.BottomStart).padding(16.dp))

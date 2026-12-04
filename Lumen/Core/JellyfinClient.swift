@@ -221,9 +221,48 @@ final class JellyfinClient {
         struct Result: Decodable { let items: [StudioTaggedItem] }
         let r: Result = try await get("Items", query: [
             "userId": userId, "recursive": "true", "includeItemTypes": "Movie,Series", "fields": "Studios",
-            "enableImages": "false", "enableUserData": "false",
+            "enableImageTypes": "Backdrop", "imageTypeLimit": "1", "enableUserData": "false",
         ])
         return r.items
+    }
+
+    /// Which studios have their own pictures on the server (Thumb card, Primary logo).
+    func studioImages() async -> [String: StudioImages] {
+        struct Studio: Decodable { let id: String; let imageTags: [String: String]? }
+        struct Result: Decodable { let items: [Studio] }
+        guard let r: Result = try? await get("Studios", query: [
+            "userId": userId, "includeItemTypes": "Movie,Series", "recursive": "true",
+            "enableImageTypes": "Thumb,Primary", "enableUserData": "false",
+        ]) else { return [:] }
+        var out: [String: StudioImages] = [:]
+        for s in r.items {
+            let tags = s.imageTags ?? [:]
+            let img = StudioImages(thumb: tags["Thumb"] ?? tags["thumb"], primary: tags["Primary"] ?? tags["primary"])
+            if img.thumb != nil || img.primary != nil { out[s.id] = img }
+        }
+        return out
+    }
+
+    /// Up to three covers from inside a library, for a library that has no picture of its own (music and book
+    /// libraries often don't).
+    func libraryCovers(_ library: BaseItem, count: Int = 3) async -> [URL] {
+        let types: String
+        switch library.collectionType {
+        case "music": types = "MusicAlbum"
+        case "books": types = "Book,AudioBook"
+        case "tvshows": types = "Series"
+        case "movies": types = "Movie"
+        case "musicvideos": types = "MusicVideo"
+        case "playlists": types = "Playlist"
+        case "boxsets": types = "BoxSet"
+        default: types = "Movie,Series,MusicAlbum,Book,AudioBook,Video"
+        }
+        guard let r: ItemsResult = try? await get("Items", query: [
+            "userId": userId, "parentId": library.id, "recursive": "true", "includeItemTypes": types,
+            "imageTypes": "Primary", "sortBy": "DateCreated,SortName", "sortOrder": "Descending",
+            "limit": String(count), "enableImageTypes": "Primary", "enableUserData": "false",
+        ]) else { return [] }
+        return r.items.map { imageURL($0.id, maxWidth: 500, tag: $0.imageTag("primary")) }
     }
 
     func genres(parentId: String?) async -> [String] {

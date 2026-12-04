@@ -12,7 +12,9 @@ final class StudioCatalog {
         let key = client.baseURL.absoluteString + (client.userId ?? "")
         guard force || loadedFor != key else { return }
         do {
-            brands = StudioBrands.build(from: try await client.studioIndex())
+            async let images = client.studioImages()
+            let items = try await client.studioIndex()
+            brands = StudioBrands.build(from: items, images: await images)
             loadedFor = key
             error = nil
         } catch {
@@ -80,7 +82,8 @@ struct StudioGridView: View {
     }
 }
 
-/// A brand card washed in two spectrum colours.
+/// A brand card: the studio's picture (its own artwork, or a backdrop from one of its titles) over two spectrum
+/// colours, with the name and count.
 struct StudioTile: View {
     let brand: StudioBrand
 
@@ -92,7 +95,9 @@ struct StudioTile: View {
                            startRadius: 0, endRadius: 170)
             RadialGradient(colors: [Theme.spectrumColors[b].opacity(0.9), .clear], center: UnitPoint(x: 0.85, y: 0.95),
                            startRadius: 0, endRadius: 160)
-            LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+            StudioArt(brand: brand, width: 500, logoPadding: 12, logoBottom: 50)
+            LinearGradient(colors: [.clear, .black.opacity(brand.art == nil || brand.art?.isLogo == true ? 0.55 : 0.8)],
+                           startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 2) {
                 Text(brand.name).font(.sora(.title3).weight(.heavy)).lineLimit(2).minimumScaleFactor(0.7)
                 Text(brand.countText).font(.sora(.caption).weight(.semibold)).foregroundStyle(.white.opacity(0.82))
@@ -101,6 +106,8 @@ struct StudioTile: View {
             .padding(14)
         }
         .frame(height: 104)
+        .frame(maxWidth: .infinity)
+        .clipped()
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .outlined(18)
         .accessibilityElement(children: .combine)
@@ -127,15 +134,21 @@ struct StudioHomeCard: View {
                                        startRadius: 0, endRadius: 150)
                         RadialGradient(colors: [Theme.spectrumColors[b].opacity(0.85), .clear], center: UnitPoint(x: 0.85, y: 0.95),
                                        startRadius: 0, endRadius: 140)
-                        Text(brand.name).font(.sora(.headline).weight(.heavy)).foregroundStyle(.white)
-                            .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 12)
-                            .shadow(color: .black.opacity(0.4), radius: 6)
+                        if brand.art == nil {
+                            Text(brand.name).font(.sora(.headline).weight(.heavy)).foregroundStyle(.white)
+                                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 12)
+                                .shadow(color: .black.opacity(0.4), radius: 6)
+                        }
                     }
                 }
-                .overlay {
-                    if let id = brand.members.first?.id, let client = app.client {
-                        AsyncImage(url: client.imageURL(id, type: "Thumb", maxWidth: 600)) { phase in
-                            if case .success(let image) = phase { image.resizable().scaledToFill() }
+                .overlay { StudioArt(brand: brand, width: 600, logoPadding: 22, logoBottom: 22) }
+                .overlay(alignment: .bottomLeading) {
+                    // A backdrop from one of its titles doesn't say which studio it is: name it on the picture.
+                    if brand.art?.isBackdrop == true {
+                        ZStack(alignment: .bottomLeading) {
+                            LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
+                            Text(brand.name).font(.sora(.headline).weight(.heavy)).foregroundStyle(.white)
+                                .lineLimit(1).minimumScaleFactor(0.7).padding(10)
                         }
                     }
                 }
@@ -147,6 +160,35 @@ struct StudioHomeCard: View {
         }
         .frame(width: width)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The brand's picture: the studio's own card or a title's backdrop fill the space; a studio logo is shown whole.
+struct StudioArt: View {
+    @Environment(AppState.self) private var app
+    let brand: StudioBrand
+    var width = 600
+    var logoPadding: CGFloat = 20
+    /// Room left under a logo (for the name drawn there).
+    var logoBottom: CGFloat = 20
+
+    var body: some View {
+        if let art = brand.art, let client = app.client {
+            AsyncImage(url: art.url(client, width: width), transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
+                if case .success(let image) = phase {
+                    if art.isLogo {
+                        image.resizable().scaledToFit()
+                            .padding(.horizontal, logoPadding).padding(.top, logoPadding).padding(.bottom, logoBottom)
+                            .shadow(color: .black.opacity(0.35), radius: 6)
+                    } else {
+                        image.resizable().scaledToFill()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .allowsHitTesting(false)
+        }
     }
 }
 

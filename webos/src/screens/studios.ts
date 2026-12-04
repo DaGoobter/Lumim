@@ -6,6 +6,9 @@ interface StudioBrand {
     name: string; kind: 'studio' | 'network';
     members: { id: string; name: string; count: number }[];
     movies: number; shows: number;
+    /** The tile's picture: the studio's own card (thumb) or logo from the server, else a backdrop from one of its
+     *  best-rated titles, so every studio and network has a picture. */
+    art?: { kind: 'thumb' | 'logo' | 'backdrop'; id: string; tag: string };
 }
 
 const StudioBrands = (() => {
@@ -61,7 +64,22 @@ const StudioBrands = (() => {
         'nippontelevisionnetworkcorporation', 'shueisha', 'kodansha', 'aniplex', 'tohoanimation', 'fujitelevision'];
     const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-    function build(items: Item[]): StudioBrand[] {
+    type Pics = { [studioId: string]: { thumb?: string; primary?: string } };
+    function pick(kind: string, members: { id: string }[], titles: Item[], pics: Pics): StudioBrand['art'] {
+        for (const m of members) { const p = pics[m.id]; if (p && p.thumb) return { kind: 'thumb', id: m.id, tag: p.thumb }; }
+        for (const m of members) { const p = pics[m.id]; if (p && p.primary) return { kind: 'logo', id: m.id, tag: p.primary }; }
+        const preferred = kind === N ? 'Series' : 'Movie';
+        let best: Item | null = null;
+        for (const t of titles) {
+            if (!t.BackdropImageTags || !t.BackdropImageTags.length) continue;
+            if (!best) { best = t; continue; }
+            const a = t.Type === preferred ? 1 : 0, b = best.Type === preferred ? 1 : 0;
+            if (a > b || (a === b && (t.CommunityRating || 0) > (best.CommunityRating || 0))) best = t;
+        }
+        return best ? { kind: 'backdrop', id: best.Id, tag: (best.BackdropImageTags as string[])[0] } : undefined;
+    }
+
+    function build(items: Item[], pics: Pics): StudioBrand[] {
         const tallies: { [k: string]: { id: string; name: string; movies: number; shows: number } } = {};
         for (const it of items) {
             for (const tag of (it.Studios || []) as any[]) {
@@ -84,11 +102,12 @@ const StudioBrands = (() => {
         for (const name in groups) {
             const g = groups[name];
             let movies = 0, shows = 0;
+            const titles: Item[] = [];
             for (const it of items) {
-                if (((it.Studios || []) as any[]).some(s => !!s && !!s.Name && g.keys.indexOf(key(s.Name)) >= 0)) { if (it.Type === 'Series') shows++; else movies++; }
+                if (((it.Studios || []) as any[]).some(s => !!s && !!s.Name && g.keys.indexOf(key(s.Name)) >= 0)) { if (it.Type === 'Series') shows++; else movies++; titles.push(it); }
             }
             const members = g.keys.map(k => ({ id: tallies[k].id, name: tallies[k].name, count: tallies[k].movies + tallies[k].shows })).sort((a, b) => b.count - a.count);
-            if (movies + shows > 0) out.push({ name, kind: g.kind as any, members, movies, shows });
+            if (movies + shows > 0) out.push({ name, kind: g.kind as any, members, movies, shows, art: pick(g.kind, members, titles, pics) });
         }
         return out.sort((a, b) => (b.movies + b.shows) - (a.movies + a.shows) || (a.name < b.name ? -1 : 1));
     }
@@ -101,8 +120,18 @@ const StudioBrands = (() => {
         if (brands && forUser === who) return Promise.resolve(brands);
         if (loading && forUser === who) return loading;
         forUser = who;
-        loading = api.get('Items', { userId: api.userId, recursive: true, includeItemTypes: 'Movie,Series', fields: 'Studios', enableImages: false, enableUserData: false })
-            .then(r => { brands = build((r && r.Items) || []); loading = null; return brands; })
+        // Which studios have their own pictures on the server; a failure here just means backdrops instead.
+        const pics: Promise<Pics> = api.get('Studios', { userId: api.userId, includeItemTypes: 'Movie,Series', recursive: true, enableImageTypes: 'Thumb,Primary', enableUserData: false })
+            .then(r => {
+                const out: Pics = {};
+                for (const s of ((r && r.Items) || []) as Item[]) {
+                    const t = s.ImageTags || {};
+                    if (t.Thumb || t.Primary) out[s.Id] = { thumb: t.Thumb, primary: t.Primary };
+                }
+                return out;
+            }, () => ({} as Pics));
+        loading = api.get('Items', { userId: api.userId, recursive: true, includeItemTypes: 'Movie,Series', fields: 'Studios', enableImageTypes: 'Backdrop', imageTypeLimit: 1, enableUserData: false })
+            .then(r => pics.then(p => { brands = build((r && r.Items) || [], p); loading = null; return brands; }))
             .catch(e => { loading = null; throw e; });
         return loading;
     }
@@ -130,12 +159,16 @@ function studioCard(b: StudioBrand): HTMLElement {
     const hh = StudioBrands.hues(b.name);
     const tile = h('div', { class: 'studio-tile', style: {
         backgroundImage: 'radial-gradient(circle at 25% 20%, ' + HUES[hh[0]] + ', rgba(20,18,48,0) 62%), radial-gradient(circle at 85% 95%, ' + HUES[hh[1]] + ', rgba(20,18,48,0) 60%)',
-    } }, h('div', { class: 'nm' }, b.name));
-    const first = b.members[0];
-    if (first) {
-        const pic = h('img', { src: api.url('Items/' + first.id + '/Images/Thumb', { maxWidth: 520, quality: 90 }), alt: '' }) as HTMLImageElement;
-        pic.onerror = () => { if (pic.parentNode) pic.parentNode.removeChild(pic); };
+    } }, b.art ? null : h('div', { class: 'nm' }, b.name));
+    const art = b.art;
+    if (art) {
+        const type = art.kind === 'thumb' ? 'Thumb' : art.kind === 'logo' ? 'Primary' : 'Backdrop';
+        const pic = h('img', { src: api.image(art.id, type, art.tag, 520) || '', alt: '', class: art.kind === 'logo' ? 'logo' : '' }) as HTMLImageElement;
+        // If the picture won't load, fall back to the name on the glow.
+        pic.onerror = () => { if (pic.parentNode) pic.parentNode.removeChild(pic); if (!tile.querySelector('.nm')) tile.appendChild(h('div', { class: 'nm' }, b.name)); };
         tile.appendChild(pic);
+        // A backdrop from one of its titles doesn't say which studio it is: name it on the picture.
+        if (art.kind === 'backdrop') tile.appendChild(h('div', { class: 'cap' }, b.name));
     }
     return h('div', { class: 'card land f', onclick: () => Nav.push(brandScreen(b)) },
         h('div', { class: 'art' }, tile),

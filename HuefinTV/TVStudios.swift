@@ -9,8 +9,9 @@ final class TVStudioCatalog {
 
     func load(_ client: JellyfinClient) async {
         guard !loaded else { return }
+        async let images = client.studioImages()
         if let items = try? await client.studioIndex() {
-            brands = StudioBrands.build(from: items)
+            brands = StudioBrands.build(from: items, images: await images)
             loaded = true
         }
     }
@@ -57,12 +58,18 @@ struct TVStudioHomeCard: View {
                     Theme.card
                     RadialGradient(colors: [tvSpectrum[a], .clear], center: UnitPoint(x: 0.25, y: 0.2), startRadius: 0, endRadius: 240)
                     RadialGradient(colors: [tvSpectrum[b].opacity(0.85), .clear], center: UnitPoint(x: 0.85, y: 0.95), startRadius: 0, endRadius: 220)
-                    Text(brand.name).font(.sora(.title3).weight(.heavy)).foregroundStyle(.white)
-                        .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 20)
-                        .shadow(color: .black.opacity(0.4), radius: 8)
-                    if let id = brand.members.first?.id, let client = app.client {
-                        AsyncImage(url: client.imageURL(id, type: "Thumb", maxWidth: 800)) { phase in
-                            if case .success(let image) = phase { image.resizable().scaledToFill() }
+                    if brand.art == nil {
+                        Text(brand.name).font(.sora(.title3).weight(.heavy)).foregroundStyle(.white)
+                            .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 20)
+                            .shadow(color: .black.opacity(0.4), radius: 8)
+                    }
+                    TVStudioArt(brand: brand, width: 800, logoPadding: 36, logoBottom: 36)
+                    // A backdrop from one of its titles doesn't say which studio it is: name it on the picture.
+                    if brand.art?.isBackdrop == true {
+                        ZStack(alignment: .bottomLeading) {
+                            LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
+                            Text(brand.name).font(.sora(.title3).weight(.heavy)).foregroundStyle(.white)
+                                .lineLimit(1).minimumScaleFactor(0.7).padding(18)
                         }
                     }
                 }
@@ -82,7 +89,9 @@ struct TVStudioTile: View {
             Theme.card
             RadialGradient(colors: [tvSpectrum[a], .clear], center: UnitPoint(x: 0.25, y: 0.2), startRadius: 0, endRadius: 260)
             RadialGradient(colors: [tvSpectrum[b].opacity(0.9), .clear], center: UnitPoint(x: 0.85, y: 0.95), startRadius: 0, endRadius: 240)
-            LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+            TVStudioArt(brand: brand, width: 700, logoPadding: 20, logoBottom: 80)
+            LinearGradient(colors: [.clear, .black.opacity(brand.art == nil || brand.art?.isLogo == true ? 0.55 : 0.8)],
+                           startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 4) {
                 Text(brand.name).font(.sora(.title3).weight(.heavy)).lineLimit(2).minimumScaleFactor(0.7)
                 Text(brand.countText).font(.sora(.caption).weight(.semibold)).foregroundStyle(.white.opacity(0.82))
@@ -90,6 +99,35 @@ struct TVStudioTile: View {
             .foregroundStyle(.white).padding(22)
         }
         .frame(height: 170)
+        .frame(maxWidth: .infinity)
+        .clipped()
+    }
+}
+
+/// The brand's picture: the studio's own card or a title's backdrop fill the space; a studio logo is shown whole.
+struct TVStudioArt: View {
+    @Environment(AppState.self) private var app
+    let brand: StudioBrand
+    var width = 800
+    var logoPadding: CGFloat = 30
+    var logoBottom: CGFloat = 30
+
+    var body: some View {
+        if let art = brand.art, let client = app.client {
+            AsyncImage(url: art.url(client, width: width), transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
+                if let image = phase.image {
+                    if art.isLogo {
+                        image.resizable().scaledToFit()
+                            .padding(.horizontal, logoPadding).padding(.top, logoPadding).padding(.bottom, logoBottom)
+                            .shadow(color: .black.opacity(0.35), radius: 8)
+                    } else {
+                        image.resizable().scaledToFill()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+        }
     }
 }
 

@@ -13,8 +13,11 @@ function librariesScreen(): Page {
             loaded = true;
             clear(tiles);
             for (const v of vs) {
-                tiles.appendChild(h('div', { class: 'lib f', onclick: () => openItem(v) },
-                    img(api.image(v.Id, 'Primary', v.ImageTags && v.ImageTags.Primary, 640)), h('span', null, v.Name || '')));
+                const own = v.ImageTags && v.ImageTags.Primary;
+                const tile = h('div', { class: 'lib f', onclick: () => openItem(v) },
+                    own ? img(api.image(v.Id, 'Primary', own, 640)) : null, h('span', null, v.Name || ''));
+                tiles.appendChild(tile);
+                if (!own) libraryCovers(v, tile);
             }
             if (Nav.top() === screen) Nav.focus(tiles.querySelector('.f') as HTMLElement);
             // Playlists: yours and ones shared with you (open one to play it in order).
@@ -122,4 +125,24 @@ function gridScreen(parent: Item): Page {
     grid.appendChild(loadingEl());
     more();
     return screen;
+}
+
+/** A library without its own picture (music and book libraries often) gets up to three covers from inside it. */
+function libraryCovers(lib: Item, tile: HTMLElement): void {
+    const types: { [k: string]: string } = {
+        music: 'MusicAlbum', books: 'Book,AudioBook', tvshows: 'Series', movies: 'Movie', musicvideos: 'MusicVideo', playlists: 'Playlist', boxsets: 'BoxSet',
+    };
+    api.get('Items', {
+        userId: api.userId, parentId: lib.Id, recursive: true, includeItemTypes: types[lib.CollectionType || ''] || 'Movie,Series,MusicAlbum,Book,AudioBook,Video',
+        imageTypes: 'Primary', sortBy: 'DateCreated,SortName', sortOrder: 'Descending', limit: 3, enableImageTypes: 'Primary', enableUserData: false,
+    }).then(r => {
+        const items = ((r && r.Items) || []) as Item[];
+        if (!items.length) return;
+        const strip = h('div', { class: 'covers' });
+        for (const i of items) {
+            const u = api.image(i.Id, 'Primary', i.ImageTags && i.ImageTags.Primary, 300);
+            if (u) strip.appendChild(h('div', { style: { width: (100 / items.length) + '%' } }, img(u)));
+        }
+        tile.insertBefore(strip, tile.firstChild);
+    }).catch(() => undefined);
 }
