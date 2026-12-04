@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: desktop
@@ -35,49 +35,43 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Fetch libmpv, LGPL build (the Huefin Engine, for video and music)
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: emveepee/libmpv-mingw64-builder
+      # The Huefin Engine (libmpv + FFmpeg) is built here as LGPL (no GPL or non-free parts) so Huefin can stay
+      # closed source; the usual mpv Windows builds (shinchiro, zhongfly) are GPL and are not used. The build is
+      # cached until desktop/packaging/build-libmpv.sh changes.
+      - name: Restore the Huefin Engine (libmpv, LGPL) from cache
+        id: mpvcache
+        uses: actions/cache@v4
+        with:
+          path: |
+            desktop/libmpv-out
+            desktop/libmpv-sources
+          key: libmpv-lgpl-${{ hashFiles('desktop/packaging/build-libmpv.sh') }}
+
+      - name: Set up MSYS2 (to build the Huefin Engine)
+        if: steps.mpvcache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: make diffutils tar xz curl
+          pacboy: >-
+            gcc:p pkgconf:p meson:p ninja:p nasm:p dav1d:p libass:p libplacebo:p lcms2:p shaderc:p spirv-cross:p
+            uchardet:p zlib:p libiconv:p vulkan-headers:p
+
+      - name: Build the Huefin Engine (libmpv and FFmpeg, LGPL)
+        if: steps.mpvcache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
         run: |
-          # Must be an LGPL build (FFmpeg without --enable-gpl, mpv without gpl) so Huefin can stay closed source.
-          # The common mpv Windows builds (shinchiro, zhongfly) are GPL, so they are NOT used.
-          mkdir -p mpv-lgpl appres/windows/mpv
-          gh api "repos/$REPO/releases?per_page=5" --jq '.[] | "\(.tag_name)  \(.published_at)  \([.assets[] | "\(.name) (\(.size))"] | join(", "))"'
-          tag=$(gh api "repos/$REPO/releases?per_page=20" --jq '[.[] | select(.draft == false and (.assets | length) > 0)][0].tag_name')
-          echo "Using $REPO release $tag"
-          gh release download "$tag" -R "$REPO" -D mpv-lgpl
-          ls -la mpv-lgpl
-          for f in mpv-lgpl/*; do
-            case "$f" in *.7z|*.zip|*.tar|*.tar.*|*.tgz) 7z x -y -o"mpv-lgpl/x/$(basename "$f")" "$f" > /dev/null || true ;; esac
-          done
-          find mpv-lgpl -iname '*.tar' -path '*/x/*' -exec sh -c '7z x -y -o"$(dirname "$1")" "$1" > /dev/null' _ {} \;
-          find mpv-lgpl -iname '*mpv*.dll' -exec ls -la {} \;
-          dll=""
-          for f in $(find mpv-lgpl -iname 'libmpv-2.dll' -o -iname 'mpv-2.dll'); do
-            if python -c "import struct,sys;d=open(sys.argv[1],'rb').read(4096);o=struct.unpack_from('<I',d,0x3C)[0];sys.exit(0 if struct.unpack_from('<H',d,o+4)[0]==0x8664 else 1)" "$f"; then dll="$f"; break; fi
-          done
-          test -n "$dll" || { echo "No 64-bit libmpv DLL in $REPO $tag"; exit 1; }
-          cp "$dll" appres/windows/mpv/libmpv-2.dll
-          echo "MPV_SOURCE=https://github.com/$REPO/releases/tag/$tag ($(basename "$dll"))" >> "$GITHUB_ENV"
+          rm -rf libmpv-out libmpv-sources
+          bash packaging/build-libmpv.sh libmpv-out
+
+      - name: Check the Huefin Engine is LGPL (asks the built DLLs)
+        run: |
+          python packaging/verify-libmpv.py libmpv-out
+          mkdir -p appres/windows/mpv
+          cp libmpv-out/*.dll libmpv-out/LIBMPV-BUILD-INFO.txt appres/windows/mpv/
           du -sh appres/windows/mpv
-
-      - name: Check the libmpv licence (must be LGPL)
-        run: |
-          test -f appres/windows/mpv/libmpv-2.dll || { echo "LIBMPV_LGPL=no" >> "$GITHUB_ENV"; echo "no libmpv DLL"; exit 0; }
-          python packaging/check-libmpv.py appres/windows/mpv/libmpv-2.dll --source "$MPV_SOURCE" --report appres/windows/mpv/LIBMPV-BUILD-INFO.txt --no-gate | tee libmpv-check.txt
-          grep -q '^RESULT: OK' libmpv-check.txt && echo "LIBMPV_LGPL=yes" >> "$GITHUB_ENV" || echo "LIBMPV_LGPL=no" >> "$GITHUB_ENV"
-
-      - name: For comparison, the GPL build used before (not shipped)
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p mpv-gpl
-          gh release download -R zhongfly/mpv-winbuild --pattern 'mpv-dev-x86_64-2*.7z' -D mpv-gpl
-          7z x -y -ompv-gpl/x "$(ls mpv-gpl/*.7z | head -1)" > /dev/null
-          python packaging/check-libmpv.py "$(find mpv-gpl/x -name 'libmpv-2.dll' | head -1)" --source zhongfly/mpv-winbuild --no-gate | cut -c1-2000
+          (cd libmpv-sources && 7z a -tzip ../Huefin-Engine-LGPL-sources.zip . > /dev/null) && ls -la Huefin-Engine-LGPL-sources.zip
 
       - name: Build installer
         run: gradle packageMsi packageExe --stacktrace --console=plain
@@ -90,7 +84,6 @@ jobs:
 
       - name: Licence gate (no GPL inside the app)
         run: |
-          test "$LIBMPV_LGPL" = yes || { echo "The libmpv DLL is not a verified LGPL build (see the check above). Not publishing."; exit 1; }
           if find build/compose -iname '*vlc*' | grep -q .; then echo "VLC is still in the app"; exit 1; fi
           if grep -qi 'vlcj' runtime-dependencies.txt; then echo "vlcj (GPL) is still a dependency"; exit 1; fi
 
@@ -110,4 +103,4 @@ jobs:
           cp build/compose/binaries/main/exe/*.exe Huefin-Setup.exe
           cp build/compose/binaries/main/msi/*.msi Huefin.msi
           gh release view windows-latest >/dev/null 2>&1 || gh release create windows-latest --title "Huefin for Windows (latest)" --notes "Newest Windows build. Download Huefin-Setup.exe and run it to install or update." --prerelease
-          gh release upload windows-latest Huefin-Setup.exe Huefin.msi --clobber
+          gh release upload windows-latest Huefin-Setup.exe Huefin.msi Huefin-Engine-LGPL-sources.zip --clobber
