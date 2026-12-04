@@ -1,0 +1,3 @@
+Google Play services (play-services-cast-framework and the Play services libraries it uses) is not open-source
+software. Copyright Google LLC. It is included in Huefin under the Android Software Development Kit License
+Agreement, available at https://developer.android.com/studio/terms, and is listed here for completeness.

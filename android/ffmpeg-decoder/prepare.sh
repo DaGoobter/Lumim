@@ -3,12 +3,12 @@
 #
 # Media3's decoder_ffmpeg isn't published on Maven, so it is built here from source:
 #   * Java + JNI code: https://github.com/androidx/media, tag $MEDIA3 (libraries/decoder_ffmpeg), Apache-2.0
-#   * FFmpeg: https://github.com/FFmpeg/FFmpeg, branch $FFMPEG (the version Media3's README recommends), configured
+#   * FFmpeg: https://github.com/FFmpeg/FFmpeg, tag $FFMPEG (6.0, the version Media3's README recommends), configured
 #     like Media3's build_ffmpeg.sh: audio decoders only, and NO --enable-gpl / --enable-nonfree -> LGPL-2.1-or-later.
 # Run it once before building the app (CI does). Needs git and the Android NDK (ANDROID_NDK_HOME).
 set -euo pipefail
 MEDIA3=1.5.1
-FFMPEG=release/6.0
+FFMPEG=n6.0.1
 DECODERS=(vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd)
 ABIS=(arm64-v8a x86_64)
 MIN_API=26

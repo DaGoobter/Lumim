@@ -207,6 +207,8 @@ fun NavGraphBuilder.sharedRoutes(nav: NavHostController) {
     composable("requests") { RequestsScreen(nav) }
     composable("family") { FamilyScreen(nav) }
     composable("quickconnect") { QuickConnectApproveScreen(nav) }
+    composable("licences") { LicencesScreen(nav) }
+    composable("licences/{index}") { LicenceDetailScreen(it.arguments?.getString("index")?.toIntOrNull() ?: -1, nav) }
     composable("admin") { com.huefin.app.admin.AdminDashboardScreen(nav) }
     composable("admin/{section}") { com.huefin.app.admin.AdminSectionScreen(it.arguments?.getString("section") ?: "", nav) }
     composable("admin/user/{id}") { com.huefin.app.admin.AdminUserScreen(it.arguments?.getString("id") ?: "", nav) }

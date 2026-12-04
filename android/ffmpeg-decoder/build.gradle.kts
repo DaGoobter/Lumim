@@ -6,7 +6,10 @@ plugins {
 android {
     namespace = "androidx.media3.decoder.ffmpeg"
     compileSdk = 36
-    System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
+    // Use the same NDK that prepare.sh built FFmpeg with.
+    System.getenv("ANDROID_NDK_HOME")?.let { File(it, "source.properties") }?.takeIf { it.exists() }?.let { f ->
+        ndkVersion = f.readLines().first { it.startsWith("Pkg.Revision") }.substringAfter("=").trim()
+    }
 
     defaultConfig {
         minSdk = 26

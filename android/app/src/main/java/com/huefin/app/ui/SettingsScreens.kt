@@ -185,6 +185,11 @@ fun SettingsScreen(nav: NavHostController) {
             }
         }
         item {
+            FormSection("About") {
+                FormRow("Open-source licences", "Huefin © 2026 DaGoobter. All rights reserved.", Icons.Filled.Description, Hue.sky, chevron = true, onClick = { nav.navigate("licences") })
+            }
+        }
+        item {
             FormSection(footer = "Huefin ${JellyfinClient.VERSION} (build ${com.huefin.app.BuildConfig.VERSION_CODE}) · Downloads stay on this device after signing out.") {
                 FormRow("Sign Out", icon = Icons.AutoMirrored.Filled.Logout, iconTint = Hue.coral, titleColor = Hue.coral, onClick = { scope.launch { AppState.logout() } })
             }
