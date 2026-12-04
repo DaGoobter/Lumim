@@ -35,6 +35,7 @@
     "src/screens/playlists.ts",
     "src/screens/livetv.ts",
     "src/screens/requests.ts",
+    "src/screens/licences.ts",
     "src/screens/settings.ts",
     "src/screens/profiles.ts",
     "src/player.ts",

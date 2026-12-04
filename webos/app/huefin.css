@@ -149,6 +149,10 @@ html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hid
 .srow .v { float: right; color: rgba(246,244,255,.6); }
 .srow.focus { background: #F6F4FF; color: #07060F; }
 .srow.focus .v { color: rgba(7,6,15,.65); }
+.lic { font-size: 24px; line-height: 1.5; white-space: pre-wrap; padding: 14px 30px; margin-bottom: 6px; border-radius: 14px; color: rgba(246,244,255,.8); }
+.lic.lic-head { font-size: 30px; font-weight: 700; color: #F6F4FF; }
+.lic.lic-part { background: rgba(246,244,255,.06); }
+.lic.focus { background: rgba(246,244,255,.16); color: #F6F4FF; }
 .note { font-size: 23px; color: rgba(246,244,255,.5); margin: 6px 30px 14px; line-height: 1.45; }
 
 /* ---- Profiles ---- */

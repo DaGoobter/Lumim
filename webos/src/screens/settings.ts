@@ -88,6 +88,7 @@ function settingsScreen(): Page {
         body.appendChild(h('div', { class: 'note' }, 'Plays untouched: ' + String(dp.VideoCodec).toUpperCase().split(',').join(', ') + ' video; '
             + String(dp.AudioCodec).toUpperCase().split(',').filter((c: string) => !/PCM|LPCM|MP2|MLP|DCA/.test(c)).join(', ') + ' sound; MKV, MP4 and TS files.'));
         body.appendChild(row('Huefin', 'Version ' + VERSION, () => undefined));
+        body.appendChild(row('Open-source licences', '', () => Nav.push(licencesScreen())));
         const items = body.querySelectorAll('.f');
         if (keep >= 0 && items[keep]) Nav.focus(items[keep] as HTMLElement, { noScroll: true });
     }
