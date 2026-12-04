@@ -1,29 +1,123 @@
-Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler
+Copyright notice:
 
-This software is provided 'as-is', without any express or implied
-warranty.  In no event will the authors be held liable for any damages
-arising from the use of this software.
+ (C) 1995-2026 Jean-loup Gailly and Mark Adler
 
-Permission is granted to anyone to use this software for any purpose,
-including commercial applications, and to alter it and redistribute it
-freely, subject to the following restrictions:
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the authors be held liable for any damages
+  arising from the use of this software.
 
-1. The origin of this software must not be misrepresented; you must not
-   claim that you wrote the original software. If you use this software
-   in a product, an acknowledgment in the product documentation would be
-   appreciated but is not required.
-2. Altered source versions must be plainly marked as such, and must not be
-   misrepresented as being the original software.
-3. This notice may not be removed or altered from any source distribution.
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
 
-Jean-loup Gailly        Mark Adler
-jloup@gzip.org          madler@alumni.caltech.edu
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
 
-If you use the zlib library in a product, we would appreciate *not* receiving
-lengthy legal documents to sign.  The sources are provided for free but without
-warranty of any kind.  The library has been entirely written by Jean-loup
-Gailly and Mark Adler; it does not include third-party code.
+  Jean-loup Gailly        Mark Adler
+  jloup@gzip.org          madler@alumni.caltech.edu
 
-If you redistribute modified sources, we would appreciate that you include in
-the file ChangeLog history information documenting your changes.  Please read
-the FAQ for more information on the distribution of modified source versions.
+total 53980
+drwxr-xr-x 1 runneradmin None        0 Dec  4 18:58 .
+drwxr-xr-x 1 runneradmin None        0 Dec  4 18:47 ..
+-rwxr-xr-x 1 runneradmin None     6543 Dec  4 18:47 build-libmpv.sh
+-rw-r--r-- 1 runneradmin None 11388848 Dec  4 18:47 ffmpeg-8.0.1.tar.xz
+-rw-r--r-- 1 runneradmin None  2720468 Dec  4 18:57 mingw-w64-freetype-2.15.0-1.src.tar.zst
+-rw-r--r-- 1 runneradmin None  1224214 Dec  4 18:57 mingw-w64-fribidi-1.0.18-1.src.tar.zst
+-rw-r--r-- 1 runneradmin None  5884999 Dec  4 18:57 mingw-w64-glib2-2.90.2-1.src.tar.zst
+-rw-r--r-- 1 runneradmin None 13317053 Dec  4 18:58 mingw-w64-graphite2-1.3.15-1.src.tar.zst
+-rw-r--r-- 1 runneradmin None  5456512 Dec  4 18:58 mingw-w64-lcms2-2.20-1.src.tar.zst
+-rw-r--r-- 1 runneradmin None  5104269 Dec  4 18:58 mingw-w64-libiconv-1.19.1-1.src.tar.zst
+-rw-r--r-- 1 runneradmin None   974700 Dec  4 18:58 mingw-w64-libplacebo-7.387.0-1.src.tar.zst
+-rw-r--r-- 1 runneradmin None   224333 Dec  4 18:58 mingw-w64-uchardet-0.0.8-2.src.tar.zst
+-rw-r--r-- 1 runneradmin None  1681546 Dec  4 18:58 mingw-w64-xz-5.8.5-1.src.tar.zst
+-rw-r--r-- 1 runneradmin None  7262018 Dec  4 18:47 mpv-0.41.0.tar.gz
+Huefin Engine for Windows (libmpv), LGPL build
+Built 2026-12-04T18:57Z by desktop/packaging/build-libmpv.sh in MSYS2 UCRT64.
+
+mpv 0.41.0   source: https://github.com/mpv-player/mpv/archive/refs/tags/v0.41.0.tar.gz
+  meson options: --prefix=/d/a/Lumim/Lumim/desktop/libmpv-build/prefix --buildtype=release -Dstrip=true -Ddefault_library=shared -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dd3d11=enabled -Dshaderc=enabled -Dspirv-cross=enabled -Dlcms2=enabled -Dlua=disabled -Djavascript=disabled -Dlibarchive=disabled -Dlibbluray=disabled -Ddvdnav=disabled -Dcdda=disabled -Ddvbin=disabled -Drubberband=disabled -Dvapoursynth=disabled -Dsdl2-audio=disabled -Dsdl2-video=disabled -Dsdl2-gamepad=disabled -Dopenal=disabled -Dmanpage-build=disabled -Dhtml-build=disabled -Dpdf-build=disabled
+FFmpeg 8.0.1   source: https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz
+  configure: --prefix=/d/a/Lumim/Lumim/desktop/libmpv-build/prefix --enable-shared --disable-static --disable-programs --disable-doc --disable-debug --disable-encoders --disable-muxers --enable-muxer=spdif --disable-indevs --disable-outdevs --disable-sdl2 --enable-schannel --enable-d3d11va --enable-dxva2 --enable-libdav1d --disable-vulkan --disable-cuda --disable-cuvid --disable-nvdec --disable-nvenc --disable-ffnvcodec --disable-amf
+
+Other DLLs (from MSYS2 packages; exact sources: https://repo.msys2.org/mingw/sources/<package>-<version>.src.tar.zst):
+  libass-9.dll  <- mingw-w64-ucrt-x86_64-libass 0.17.5-1  [spdx:ISC]  https://github.com/libass/libass  (source: https://repo.msys2.org/mingw/sources/mingw-w64-libass-0.17.5-1.src.tar.zst)
+  libbrotlicommon.dll  <- mingw-w64-ucrt-x86_64-brotli 1.2.1-1  [spdx:MIT]  https://github.com/google/brotli  (source: https://repo.msys2.org/mingw/sources/mingw-w64-brotli-1.2.1-1.src.tar.zst)
+  libbrotlidec.dll  <- mingw-w64-ucrt-x86_64-brotli 1.2.1-1  [spdx:MIT]  https://github.com/google/brotli  (source: https://repo.msys2.org/mingw/sources/mingw-w64-brotli-1.2.1-1.src.tar.zst)
+  libbz2-1.dll  <- mingw-w64-ucrt-x86_64-bzip2 1.0.8-4  [custom]  https://sourceware.org/bzip2/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-bzip2-1.0.8-4.src.tar.zst)
+  libdav1d-7.dll  <- mingw-w64-ucrt-x86_64-dav1d 1.5.5-1  [spdx:BSD-2-Clause]  https://code.videolan.org/videolan/dav1d  (source: https://repo.msys2.org/mingw/sources/mingw-w64-dav1d-1.5.5-1.src.tar.zst)
+  libdovi.dll  <- mingw-w64-ucrt-x86_64-libdovi 3.4.0-1  [spdx:MIT]  https://github.com/quietvoid/dovi_tool/tree/main/dolby_vision  (source: https://repo.msys2.org/mingw/sources/mingw-w64-libdovi-3.4.0-1.src.tar.zst)
+  libexpat-1.dll  <- mingw-w64-ucrt-x86_64-expat 2.11.0-1  [spdx:MIT]  https://libexpat.github.io/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-expat-2.11.0-1.src.tar.zst)
+  libfontconfig-1.dll  <- mingw-w64-ucrt-x86_64-fontconfig 2.18.4-1  [custom]  https://wiki.freedesktop.org/www/Software/fontconfig/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-fontconfig-2.18.4-1.src.tar.zst)
+  libfreetype-6.dll  <- mingw-w64-ucrt-x86_64-freetype 2.15.0-1  [spdx:GPL-2.0-or-later OR FTL]  https://www.freetype.org/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-freetype-2.15.0-1.src.tar.zst)
+  libfribidi-0.dll  <- mingw-w64-ucrt-x86_64-fribidi 1.0.18-1  [spdx:LGPL-2.1-or-later]  https://github.com/fribidi/fribidi  (source: https://repo.msys2.org/mingw/sources/mingw-w64-fribidi-1.0.18-1.src.tar.zst)
+  libgcc_s_seh-1.dll  <- mingw-w64-ucrt-x86_64-libgcc 16.2.0-7  [spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later]  https://gcc.gnu.org  (source: https://repo.msys2.org/mingw/sources/mingw-w64-libgcc-16.2.0-7.src.tar.zst)
+  libglib-2.0-0.dll  <- mingw-w64-ucrt-x86_64-glib2 2.90.2-1  [spdx:LGPL-2.1-or-later]  https://gitlab.gnome.org/GNOME/glib  (source: https://repo.msys2.org/mingw/sources/mingw-w64-glib2-2.90.2-1.src.tar.zst)
+  libgraphite2.dll  <- mingw-w64-ucrt-x86_64-graphite2 1.3.15-1  [spdx:LGPL-2.1-or-later]  https://github.com/silnrsi/graphite  (source: https://repo.msys2.org/mingw/sources/mingw-w64-graphite2-1.3.15-1.src.tar.zst)
+  libharfbuzz-0.dll  <- mingw-w64-ucrt-x86_64-harfbuzz 15.2.0-1  [spdx:MIT]  https://harfbuzz.github.io/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-harfbuzz-15.2.0-1.src.tar.zst)
+  libiconv-2.dll  <- mingw-w64-ucrt-x86_64-libiconv 1.19.1-1  [spdx:LGPL-2.1-or-later  documentation:spdx:GPL-3.0-or-later]  https://www.gnu.org/software/libiconv/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-libiconv-1.19.1-1.src.tar.zst)
+  libintl-8.dll  <- mingw-w64-ucrt-x86_64-gettext-runtime 1.0-1  [spdx:GPL-3.0-or-later AND LGPL-2.1-or-later]  https://www.gnu.org/software/gettext/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-gettext-runtime-1.0-1.src.tar.zst)
+  libjpeg-8.dll  <- mingw-w64-ucrt-x86_64-libjpeg-turbo 3.2.1-1  [custom:BSD-like]  https://libjpeg-turbo.virtualgl.org/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-libjpeg-turbo-3.2.1-1.src.tar.zst)
+  liblcms2-2.dll  <- mingw-w64-ucrt-x86_64-lcms2 2.20-1  [spdx:MIT AND GPL-3.0-or-later]  https://www.littlecms.com/color-engine/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-lcms2-2.20-1.src.tar.zst)
+  liblzma-5.dll  <- mingw-w64-ucrt-x86_64-xz 5.8.5-1  [spdx:0BSD AND LGPL-2.1-or-later AND GPL-2.0-or-later]  https://tukaani.org/xz  (source: https://repo.msys2.org/mingw/sources/mingw-w64-xz-5.8.5-1.src.tar.zst)
+  libpcre2-8-0.dll  <- mingw-w64-ucrt-x86_64-pcre2 10.49-2  [spdx:BSD-3-Clause]  https://pcre.org/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-pcre2-10.49-2.src.tar.zst)
+  libplacebo-387.dll  <- mingw-w64-ucrt-x86_64-libplacebo 7.387.0-1  [LGPL2.1]  https://code.videolan.org/videolan/libplacebo  (source: https://repo.msys2.org/mingw/sources/mingw-w64-libplacebo-7.387.0-1.src.tar.zst)
+  libpng16-16.dll  <- mingw-w64-ucrt-x86_64-libpng 1.6.59-2  [custom]  http://www.libpng.org/pub/png/libpng.html  (source: https://repo.msys2.org/mingw/sources/mingw-w64-libpng-1.6.59-2.src.tar.zst)
+  libshaderc_shared.dll  <- mingw-w64-ucrt-x86_64-shaderc 2026.4-1  [spdx:Apache-2.0]  https://github.com/google/shaderc  (source: https://repo.msys2.org/mingw/sources/mingw-w64-shaderc-2026.4-1.src.tar.zst)
+  libspirv-cross-c-shared.dll  <- mingw-w64-ucrt-x86_64-spirv-cross 1~1.4.363.0-1  [spdx:Apache-2.0]  https://github.com/KhronosGroup/SPIRV-Cross/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-spirv-cross-1~1.4.363.0-1.src.tar.zst)
+  libstdc++-6.dll  <- mingw-w64-ucrt-x86_64-libstdc++ 16.2.0-7  [spdx:GPL-3.0-or-later WITH GCC-exception-3.1 AND GFDL-1.3-or-later]  https://gcc.gnu.org  (source: https://repo.msys2.org/mingw/sources/mingw-w64-libstdc++-16.2.0-7.src.tar.zst)
+  libuchardet.dll  <- mingw-w64-ucrt-x86_64-uchardet 0.0.8-2  [spdx:MPL-1.1]  https://www.freedesktop.org/wiki/Software/uchardet/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-uchardet-0.0.8-2.src.tar.zst)
+  libunibreak-7.dll  <- mingw-w64-ucrt-x86_64-libunibreak 7.0-1  [spdx:Zlib]  https://github.com/adah1972/libunibreak/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-libunibreak-7.0-1.src.tar.zst)
+  libwinpthread-1.dll  <- mingw-w64-ucrt-x86_64-libwinpthread 14.0.0.r777.g38da246f8-1  [spdx:MIT AND BSD-3-Clause]  https://www.mingw-w64.org/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-libwinpthread-14.0.0.r777.g38da246f8-1.src.tar.zst)
+  libz-1.dll  <- mingw-w64-ucrt-x86_64-zlib 1.4-2  [spdx:Zlib]  https://www.zlib.net/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-zlib-1.4-2.src.tar.zst)
+  zlib1.dll  <- mingw-w64-ucrt-x86_64-zlib 1.4-2  [spdx:Zlib]  https://www.zlib.net/  (source: https://repo.msys2.org/mingw/sources/mingw-w64-zlib-1.4-2.src.tar.zst)
+
+Licence texts of these libraries: the licenses folder next to this file.
+total 60704
+drwxr-xr-x 1 runneradmin None        0 Dec  4 18:57 .
+drwxr-xr-x 1 runneradmin None        0 Dec  4 18:47 ..
+-rwxr-xr-x 1 runneradmin None 16797696 Dec  4 18:57 avcodec-62.dll
+-rwxr-xr-x 1 runneradmin None    13312 Dec  4 18:57 avdevice-62.dll
+-rwxr-xr-x 1 runneradmin None  5540352 Dec  4 18:57 avfilter-11.dll
+-rwxr-xr-x 1 runneradmin None  1884160 Dec  4 18:57 avformat-62.dll
+-rwxr-xr-x 1 runneradmin None  1117696 Dec  4 18:57 avutil-60.dll
+-rw-r--r-- 1 runneradmin None     3891 Dec  4 18:58 dlls.tsv
+-rwxr-xr-x 1 runneradmin None   345174 Dec  4 18:57 libass-9.dll
+-rwxr-xr-x 1 runneradmin None   140697 Dec  4 18:57 libbrotlicommon.dll
+-rwxr-xr-x 1 runneradmin None    60224 Dec  4 18:57 libbrotlidec.dll
+-rwxr-xr-x 1 runneradmin None   107741 Dec  4 18:57 libbz2-1.dll
+-rwxr-xr-x 1 runneradmin None  1928165 Dec  4 18:57 libdav1d-7.dll
+-rwxr-xr-x 1 runneradmin None  1370861 Dec  4 18:57 libdovi.dll
+-rwxr-xr-x 1 runneradmin None   246931 Dec  4 18:57 libexpat-1.dll
+-rwxr-xr-x 1 runneradmin None   505218 Dec  4 18:57 libfontconfig-1.dll
+-rwxr-xr-x 1 runneradmin None   808305 Dec  4 18:57 libfreetype-6.dll
+-rwxr-xr-x 1 runneradmin None   153053 Dec  4 18:57 libfribidi-0.dll
+-rwxr-xr-x 1 runneradmin None   150025 Dec  4 18:57 libgcc_s_seh-1.dll
+-rwxr-xr-x 1 runneradmin None  1568604 Dec  4 18:57 libglib-2.0-0.dll
+-rwxr-xr-x 1 runneradmin None   167857 Dec  4 18:57 libgraphite2.dll
+-rwxr-xr-x 1 runneradmin None  1949817 Dec  4 18:57 libharfbuzz-0.dll
+-rwxr-xr-x 1 runneradmin None  1139262 Dec  4 18:57 libiconv-2.dll
+-rwxr-xr-x 1 runneradmin None   298164 Dec  4 18:57 libintl-8.dll
+-rwxr-xr-x 1 runneradmin None   963471 Dec  4 18:57 libjpeg-8.dll
+-rwxr-xr-x 1 runneradmin None   451042 Dec  4 18:57 liblcms2-2.dll
+-rwxr-xr-x 1 runneradmin None   190842 Dec  4 18:57 liblzma-5.dll
+-rwxr-xr-x 1 runneradmin None  2473984 Dec  4 18:57 libmpv-2.dll
+-rw-r--r-- 1 runneradmin None     7789 Dec  4 18:58 LIBMPV-BUILD-INFO.txt
+-rwxr-xr-x 1 runneradmin None   706022 Dec  4 18:57 libpcre2-8-0.dll
+-rwxr-xr-x 1 runneradmin None  1328772 Dec  4 18:57 libplacebo-387.dll
+-rwxr-xr-x 1 runneradmin None   254777 Dec  4 18:57 libpng16-16.dll
+-rwxr-xr-x 1 runneradmin None 10657197 Dec  4 18:57 libshaderc_shared.dll
+-rwxr-xr-x 1 runneradmin None  3433687 Dec  4 18:57 libspirv-cross-c-shared.dll
+-rwxr-xr-x 1 runneradmin None  2659194 Dec  4 18:57 libstdc++-6.dll
+-rwxr-xr-x 1 runneradmin None   202040 Dec  4 18:57 libuchardet.dll
+-rwxr-xr-x 1 runneradmin None   141442 Dec  4 18:57 libunibreak-7.dll
+-rwxr-xr-x 1 runneradmin None    73341 Dec  4 18:57 libwinpthread-1.dll
+-rwxr-xr-x 1 runneradmin None   148154 Dec  4 18:57 libz-1.dll
+drwxr-xr-x 1 runneradmin None        0 Dec  4 18:58 licenses
+-rwxr-xr-x 1 runneradmin None   176128 Dec  4 18:57 swresample-6.dll
+-rwxr-xr-x 1 runneradmin None  1715712 Dec  4 18:57 swscale-9.dll
+-rwxr-xr-x 1 runneradmin None   190835 Dec  4 18:57 zlib1.dll

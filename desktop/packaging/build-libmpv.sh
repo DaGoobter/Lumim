@@ -99,8 +99,12 @@ for f in "$OUT"/*.dll; do
     ver=$(pacman -Q "$pkg" | awk '{print $2}')
     lic=$(LC_ALL=C pacman -Qi "$pkg" | sed -n 's/^Licenses *: *//p')
     url=$(LC_ALL=C pacman -Qi "$pkg" | sed -n 's/^URL *: *//p')
-    base=$(LC_ALL=C pacman -Si "$pkg" 2>/dev/null | sed -n 's/^Base *: *//p' | head -1)
-    base=${base:-${pkg/-ucrt-x86_64-/-}}
+    case "$pkg" in   # MSYS2 source package (pkgbase) when it differs from the binary package's name
+        *-gettext-runtime) base=mingw-w64-gettext ;;
+        *-libgcc|*-libstdc++) base=mingw-w64-gcc ;;
+        *-libwinpthread) base=mingw-w64-winpthreads ;;
+        *) base=${pkg/-ucrt-x86_64-/-} ;;
+    esac
     srcurl="https://repo.msys2.org/mingw/sources/$base-$ver.src.tar.zst"
     printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$pkg" "$ver" "$lic" "$url" >> "$OUT/dlls.tsv"
     echo "  $name  <- $pkg $ver  [$lic]  $url  (source: $srcurl)" >> "$OUT/LIBMPV-BUILD-INFO.txt"
@@ -110,9 +114,10 @@ for f in "$OUT"/*.dll; do
         cp -r "/ucrt64/share/licenses/${pkg#mingw-w64-ucrt-x86_64-}" "$OUT/licenses/"
     fi
     # Exact source of the (L)GPL/MPL libraries goes with the engine's source archive.
-    case "$lic" in *GPL*|*MPL*|LGPL*)
+    # (Not GCC's runtime: its Runtime Library Exception asks for no source, and the GCC source is very large.)
+    case "$pkg:$lic" in *-libgcc:*|*-libstdc++:*) ;; *GPL*|*MPL*)
         if [ ! -f "$SRC_OUT/$base-$ver.src.tar.zst" ]; then
-            curl -L --fail --retry 3 -s -o "$SRC_OUT/$base-$ver.src.tar.zst" "$srcurl" || { rm -f "$SRC_OUT/$base-$ver.src.tar.zst"; echo "warning: no source archive at $srcurl"; }
+            curl -L --fail --retry 3 -s -o "$SRC_OUT/$base-$ver.src.tar.zst" "$srcurl" || { rm -f "$SRC_OUT/$base-$ver.src.tar.zst"; echo "No source archive at $srcurl (needed: $name is $lic)"; exit 1; }
         fi ;;
     esac
 done

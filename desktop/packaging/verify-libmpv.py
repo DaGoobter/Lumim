@@ -121,6 +121,20 @@ for row in open(os.path.join(folder, "dlls.tsv"), encoding="utf-8"):
     if not ok:
         problems.append(f"{dll} ({pkg}) is licensed {lic}")
 
+# Every DLL must be in the app's licence list (src/main/resources/licenses/components.json). A new one appears when
+# MSYS2's packages change; add it to the list (and here) after checking its licence.
+LISTED = {
+    "avcodec", "avdevice", "avfilter", "avformat", "avutil", "swresample", "swscale", "libmpv", "libass", "libbrotlicommon",
+    "libbrotlidec", "libbz2", "libdav1d", "libdovi", "libexpat", "libfontconfig", "libfreetype", "libfribidi", "libgcc_s_seh",
+    "libglib", "libgraphite2", "libharfbuzz", "libiconv", "libintl", "libjpeg", "liblcms2", "liblzma", "libpcre2",
+    "libplacebo", "libpng16", "libshaderc_shared", "libspirv-cross-c-shared", "libstdc++", "libuchardet", "libunibreak",
+    "libwinpthread", "libz", "zlib1",
+}
+for dll in sorted(glob.glob(os.path.join(folder, "*.dll"))):
+    stem = re.sub(r"(-\d+(\.\d+)*)*\.dll$", "", os.path.basename(dll), flags=re.I)
+    if stem not in LISTED:
+        problems.append(f"{os.path.basename(dll)} is new: check its licence and add it to the open-source licences list")
+
 say()
 say("RESULT: " + ("NOT OK: " + "; ".join(problems) if problems else "OK, LGPL. FFmpeg and libmpv report LGPL builds; no GPL-only library ships."))
 with open(os.path.join(folder, "LIBMPV-BUILD-INFO.txt"), "a", encoding="utf-8") as f:
