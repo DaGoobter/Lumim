@@ -30,20 +30,16 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}
         run: |
-          set -x
+          set +e +o pipefail
           M=https://repo1.maven.org/maven2
-          curl -sSfL $M/dev/jdtech/mpv/libmpv/1.0.0/libmpv-1.0.0.pom
-          curl -sSfL $M/org/jellyfin/media3/media3-ffmpeg-decoder/1.5.0+1/media3-ffmpeg-decoder-1.5.0+1.pom
-          curl -sSfL -o mpv.aar $M/dev/jdtech/mpv/libmpv/1.0.0/libmpv-1.0.0.aar
-          curl -sSfL -o ff.aar "$M/org/jellyfin/media3/media3-ffmpeg-decoder/1.5.0+1/media3-ffmpeg-decoder-1.5.0+1.aar"
-          mkdir mpv ff; (cd mpv && unzip -q ../mpv.aar); (cd ff && unzip -q ../ff.aar)
-          find mpv ff -type f | xargs ls -la
-          for f in $(find mpv ff -name '*.so' -path '*arm64*'); do echo "### $f"; strings -n 8 $f | grep -i -E "configuration:|--enable-|gpl|libplacebo|mpv v?0\.|ffmpeg version|Copyright" | sort -u | head -60; done
-          for f in $(find mpv ff -iname '*licen*' -o -iname '*notice*' -o -iname '*copying*'); do echo "### $f"; head -40 $f; done
-          git clone --depth 1 https://github.com/jarnedemeulemeester/libmpv-android lmpv || true
-          (cd lmpv && git log -1 --format='%H %ci' && find . -path ./.git -prune -o -type f -print | head -100 && cat LICENSE* README* 2>/dev/null | head -80)
-          for f in $(cd lmpv && grep -rl -E "configure|meson" --include=*.sh . ); do echo "### $f"; cat lmpv/$f; done
-          (cd lmpv && cat buildscripts/include/depinfo.sh 2>/dev/null; cat gradle.properties libmpv/build.gradle* 2>/dev/null; git tag | tail; git log --oneline | head -20)
+          curl -sSfL -o ff.aar "$M/org/jellyfin/media3/media3-ffmpeg-decoder/1.5.0+1/media3-ffmpeg-decoder-1.5.0+1.aar"; mkdir ff; (cd ff && unzip -q ../ff.aar)
+          strings -n 8 ff/jni/arm64-v8a/libffmpegJNI.so | grep -i -E 'configuration|--enable-|license:|ffmpeg version' | sort -u | head
+          git clone https://github.com/jarnedemeulemeester/libmpv-android lmpv
+          cd lmpv; git log -1 --format='%H %ci'; git tag; git log --oneline | head -25; git log --format='%h %ci %s' -- libmpv/build.gradle.kts | head
+          find . -path ./.git -prune -o -type f -print | grep -v -E '\.(png|xml)$' | head -150
+          for f in LICENSE* README* $(find buildscripts .github -type f -name '*.sh' -o -name '*.yml' -o -name '*.txt' -o -name '*.kts' -o -name 'Makefile' | grep -v -E '/(prefix|deps)/') libmpv/build.gradle* build.gradle* settings.gradle* gradle.properties; do echo "######## $f"; cat $f; done
+          find . -name '*.java' -o -name '*.kt' -o -name '*.cpp' -o -name '*.c' -o -name 'Android.mk' -o -name 'CMakeLists.txt' | grep -v -E '/(prefix|deps)/'
+          cd ..
           git clone --depth 1 -b 1.5.1 https://github.com/androidx/media amedia || true
           D=amedia/libraries/decoder_ffmpeg
           find $D -type f | head -50
