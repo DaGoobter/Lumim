@@ -28,6 +28,10 @@ if grep -n -E 'enable-gpl|\{gpl' scripts/ffmpeg.sh; then echo "FFmpeg is still c
 grep -q -- '--enable-version3' scripts/ffmpeg.sh
 sed -i 's/-Dlibmpv=true/-Dgpl=false -Dlibmpv=true/' scripts/mpv.sh
 grep -q -- '-Dgpl=false' scripts/mpv.sh
+# Night mode needs two of FFmpeg's audio filters (both LGPL); upstream turns every filter off. Keep that, but add
+# back just these, plus the plumbing mpv's "lavfi=[...]" audio filter needs.
+sed -i 's/--disable-{muxers,encoders,devices,filters} \\/--disable-{muxers,encoders,devices,filters} \\\n\t--enable-filter=acompressor,alimiter,abuffer,abuffersink,aformat,anull,aresample \\/' scripts/ffmpeg.sh
+grep -q -- '--enable-filter=acompressor' scripts/ffmpeg.sh
 # Only the ABIs the app ships.
 sed -i 's/^archs=(.*)/archs=(arm64 x86_64)/' build.sh
 sed -i 's/minSdk = \([0-9]*\)/minSdk = \1\n        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }/' ../libmpv/build.gradle.kts
@@ -56,6 +60,9 @@ for so in "$CHECK"/jni/*/libmpv.so; do
   case " $feats " in *" gpl "*|"  ") fail=1 ;; esac
 done
 strings "$CHECK"/jni/arm64-v8a/libavcodec.so | grep -E -- '--target-os=android' | head -1
+for f in acompressor alimiter; do
+  strings "$CHECK"/jni/arm64-v8a/libavfilter.so | grep -qx "$f" || { echo "Night mode filter $f missing" >&2; fail=1; }
+done
 [ "$fail" = 0 ] || { echo "Not an LGPL build" >&2; exit 1; }
 
 mkdir -p "$(dirname "$OUT")"; cp "$AAR" "$OUT"; ls -l "$OUT"
