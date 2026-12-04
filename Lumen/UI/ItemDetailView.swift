@@ -25,6 +25,8 @@ struct ItemDetailView: View {
     @State private var parts: [BaseItem] = []
     @State private var version: String?
     @State private var playability: Playability?
+    @State private var isAdmin = false
+    @State private var editingMetadata = false
 
     private var shown: BaseItem? { item ?? preview }
 
@@ -109,7 +111,29 @@ struct ItemDetailView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $playOn) { PlayOnSheet(item: $0) }
+        .toolbar {
+            if isAdmin, app.client != nil, shown != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { editingMetadata = true } label: {
+                        Image(systemName: "pencil")
+                    }
+                    .accessibilityLabel("Edit metadata")
+                }
+            }
+        }
+        .sheet(isPresented: $editingMetadata, onDismiss: { Task { await load() } }) {
+            if let client = app.client {
+                MetadataEditorSheet(client: client, itemId: itemId, itemType: shown?.type,
+                                    title: shown?.name ?? "Edit metadata") {
+                    Task { await load() }
+                }
+            }
+        }
         .task { await load() }
+        .task {
+            // Only administrators may change a title's details, so only they see the pencil.
+            if let client = app.client { isAdmin = await client.adminIsAdministrator() }
+        }
         .task(id: version) {
             guard let client = app.client, let it = shown, it.isPlayable, !it.isLiveChannel else { return }
             if downloads.records[it.id]?.state == .completed {
