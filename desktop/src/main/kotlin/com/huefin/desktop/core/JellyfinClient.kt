@@ -203,7 +203,7 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
         "fields" to "PrimaryImageAspectRatio"))
     suspend fun playlistItems(playlistId: String): List<BaseItem> = get<ItemsResult>("Playlists/$playlistId/Items",
         mapOf("userId" to userId, "fields" to LIST_FIELDS)).items
-    /** Music/audiobook stream. The Windows player (VLC) plays nearly every format, so the original file is sent
+    /** Music/audiobook stream. The Windows player (the Huefin Engine, libmpv with FFmpeg) plays nearly every format, so the original file is sent
      *  untouched, lossless included (FLAC, ALAC, WAV, AIFF, APE, WavPack, DSD); anything else the server converts to
      *  FLAC, which is lossless too. */
     fun audioURL(itemId: String): String = url("Audio/$itemId/universal", mapOf(

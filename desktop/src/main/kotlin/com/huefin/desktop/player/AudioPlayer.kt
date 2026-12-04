@@ -14,10 +14,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import uk.co.caprica.vlcj.player.base.MediaPlayer
-import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
+import java.util.Locale
 
-/** Music, audiobooks and the DJ on Windows, played by VLC in the background while you browse. */
+/**
+ * Music, audiobooks and the DJ on Windows, played in the background while you browse by the Huefin Engine (libmpv,
+ * the same engine as video, in its own audio-only player). The next song waits in mpv's playlist so it starts
+ * without a gap.
+ */
 object AudioPlayer {
     var queue by mutableStateOf<List<QueueEntry>>(emptyList()); private set
     var index by mutableStateOf(0); private set
@@ -33,7 +36,10 @@ object AudioPlayer {
 
     val current: BaseItem? get() = queue.getOrNull(index)?.item
     private val played = mutableSetOf<String>()
-    private var mp: MediaPlayer? = null
+    private var mp: Mpv? = null
+    private var currentEntry = -1L          // mpv playlist entry of the song playing now
+    private var nextEntry: Long? = null      // mpv playlist entry waiting to play next (gapless)
+    private var nextIndex: Int? = null       // its place in the queue
     private var ticker: Job? = null
     private var djJob: Job? = null
     private var refilling = false
@@ -41,15 +47,35 @@ object AudioPlayer {
     private var reportedId: String? = null
     private var order: List<Int> = emptyList()   // play order when shuffled
 
-    private fun player(): MediaPlayer? = mp ?: Vlc.factory()?.mediaPlayers()?.newMediaPlayer()?.also { p ->
+    var loadError: String? = null; private set
+
+    private fun player(): Mpv? = mp ?: Mpv.create(buildMap {
+        put("vid", "no"); put("vo", "null"); put("audio-display", "no"); put("force-window", "no")
+        put("idle", "yes"); put("keep-open", "no"); put("terminal", "no"); put("msg-level", "all=warn")
+        put("input-default-bindings", "no"); put("osc", "no"); put("ytdl", "no")
+        put("audio-client-name", "Huefin"); put("user-agent", "Huefin for Windows"); put("network-timeout", "30")
+        put("cache", "yes"); put("gapless-audio", "weak"); put("prefetch-playlist", "yes")
+        put("volume", "100"); put("volume-max", "100")
+    })?.also { p ->
         mp = p
-        p.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
-            override fun playing(mediaPlayer: MediaPlayer) { AppState.scope.launch { isPlaying = true } }
-            override fun paused(mediaPlayer: MediaPlayer) { AppState.scope.launch { isPlaying = false; report("Sessions/Playing/Progress", true) } }
-            override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) { AppState.scope.launch { duration = newLength } }
-            override fun finished(mediaPlayer: MediaPlayer) { AppState.scope.launch { advance(auto = true) } }
-            override fun error(mediaPlayer: MediaPlayer) { AppState.scope.launch { advance(auto = true) } }
-        })
+        p.onEntryEvent = { id, entry, reason -> AppState.scope.launch { onEntryEvent(id, entry, reason) } }
+    }.also { if (it == null) loadError = MpvApi.loadError ?: "Couldn't start the Huefin Engine." }
+
+    private fun onEntryEvent(id: Int, entry: Long, reason: Int) {
+        when (id) {
+            MpvApi.EVENT_START_FILE -> if (entry == nextEntry) {
+                // mpv moved on to the song we lined up: no gap, no reload.
+                val i = nextIndex ?: return
+                currentEntry = entry; nextEntry = null; nextIndex = null
+                mp?.command("playlist-clear")   // drops the finished song; the playing one stays
+                started(i)
+                lineUpNext()
+            }
+            MpvApi.EVENT_END_FILE -> if (entry == currentEntry && (reason == MpvApi.END_EOF || reason == MpvApi.END_ERROR) && nextEntry == null) {
+                // Nothing lined up (end of the queue, or the next song couldn't be prepared): carry on the old way.
+                advance(auto = true)
+            }
+        }
     }
 
     fun play(context: Any?, items: List<BaseItem>, start: Int = 0, shuffled: Boolean = false) {
@@ -79,16 +105,61 @@ object AudioPlayer {
 
     private fun playAt(i: Int) {
         val e = queue.getOrNull(i) ?: return
-        val p = player() ?: return
+        val p = player() ?: run { SessionSocket.notice = SessionSocket.Notice(header = "Music", text = loadError ?: "Couldn't start the Huefin Engine."); return }
+        val url = urlFor(e) ?: return
+        p.command("loadfile", url, "replace")
+        currentEntry = p.long("playlist/0/id") ?: -1L; nextEntry = null; nextIndex = null
+        p.set("pause", "no")
+        p.set("speed", speed.toString())
+        started(i)
+        lineUpNext()
+        isPlaying = true
+    }
+
+    private fun urlFor(e: QueueEntry): String? = DownloadManager.localFile(e.id)?.absolutePath ?: AppState.client?.audioURL(e.id)
+
+    /** Bookkeeping when a song starts, whether we started it or mpv moved on to it by itself. */
+    private fun started(i: Int) {
+        val e = queue.getOrNull(i) ?: return
         val old = queue.getOrNull(index)
         if (old != null && reportedId == old.id) report("Sessions/Playing/Stopped", true, old)
         index = i; position = 0; duration = (e.item.runTimeTicks ?: 0) / 10_000; reportedId = null
         played += e.id
-        val local = DownloadManager.localFile(e.id)?.absolutePath
-        p.media().play(local ?: AppState.client?.audioURL(e.id) ?: return)
-        p.controls().setRate(speed)
         onEntryStarted(e)
         maybeRefill()
+    }
+
+    /** The song that plays after this one, by the same rules as [advance]. */
+    private fun upcoming(): Int? {
+        if (queue.isEmpty()) return null
+        val nextPos = order.indexOf(index) + 1
+        return when {
+            nextPos < order.size -> order[nextPos]
+            repeat && station == null -> order.firstOrNull()
+            else -> null
+        }
+    }
+
+    /** Puts the next song in mpv's playlist so it follows without a gap. */
+    private fun lineUpNext() {
+        val p = mp ?: return
+        val i = upcoming() ?: return
+        val url = queue.getOrNull(i)?.let { urlFor(it) } ?: return
+        if (p.command("loadfile", url, "append") < 0) return
+        val count = p.long("playlist-count") ?: return
+        nextEntry = p.long("playlist/${count - 1}/id"); nextIndex = i
+    }
+
+    /** The queue, its order or repeat changed: line up the right next song. */
+    private fun refreshNext() {
+        val p = mp ?: return
+        if (queue.isEmpty() || currentEntry < 0) return
+        if (nextEntry != null && upcoming() == nextIndex) return   // already right
+        // mpv already moved on to the lined-up song; its start-file event lines up the one after.
+        if ((p.long("playlist-pos") ?: 0L) != 0L) return
+        p.command("playlist-clear")
+        nextEntry = null; nextIndex = null
+        lineUpNext()
     }
 
     private fun advance(auto: Boolean) {
@@ -106,13 +177,13 @@ object AudioPlayer {
         djJob?.cancel(); DJVoice.stop()
         val p = mp ?: return
         val line = e.intro
-        if (line == null) { djLine = null; p.audio().setVolume(100); return }
+        if (line == null) { djLine = null; p.set("volume", "100"); return }
         djJob = AppState.scope.launch {
             djLine = DJVoice.display(line)
-            p.audio().setVolume(18)
+            p.set("volume", "18")
             DJVoice.say(line)
-            for (i in 1..10) { if (!isActive) break; p.audio().setVolume(18 + (82 * i) / 10); delay(60) }
-            p.audio().setVolume(100)
+            for (i in 1..10) { if (!isActive) break; p.set("volume", (18 + (82 * i) / 10).toString()); delay(60) }
+            p.set("volume", "100")
             delay(2500); djLine = null
         }
     }
@@ -130,6 +201,7 @@ object AudioPlayer {
                 val start = queue.size
                 queue = queue + more
                 order = order + (start until queue.size)
+                refreshNext()
             } finally { refilling = false }
         }
     }
@@ -138,7 +210,13 @@ object AudioPlayer {
         if (ticker?.isActive == true) return
         ticker = AppState.scope.launch {
             while (isActive) {
-                mp?.let { position = it.status().time().coerceAtLeast(0); it.status().length().takeIf { l -> l > 0 }?.let { l -> duration = l } }
+                mp?.let { m ->
+                    m.double("time-pos")?.let { position = (it * 1000).toLong().coerceAtLeast(0) }
+                    m.double("duration")?.takeIf { it > 0 }?.let { duration = (it * 1000).toLong() }
+                    val was = isPlaying
+                    isPlaying = queue.isNotEmpty() && !m.flag("pause") && (m.long("playlist-pos") ?: -1L) >= 0
+                    if (was && !isPlaying) report("Sessions/Playing/Progress", true)
+                }
                 report("Sessions/Playing/Progress")
                 delay(500)
             }
@@ -170,17 +248,20 @@ object AudioPlayer {
         val pos = order.indexOf(index)
         val shifted = order.map { if (it >= at) it + items.size else it }
         order = shifted.take(pos + 1) + (at until at + items.size) + shifted.drop(pos + 1)
+        nextIndex = nextIndex?.let { if (it >= at) it + items.size else it }
+        refreshNext()
     }
     fun addToQueue(items: List<BaseItem>) {
         if (queue.isEmpty()) return play(null, items)
         val start = queue.size
         queue = queue + items.map { QueueEntry(it) }
         order = order + (start until queue.size)
+        refreshNext()
     }
 
-    fun pause() { mp?.controls()?.setPause(true) }
-    fun resume() { mp?.controls()?.play() }
-    fun togglePlay() { mp?.controls()?.pause() }
+    fun pause() { if (mp?.set("pause", "yes") == 0 && isPlaying) { isPlaying = false; report("Sessions/Playing/Progress", true) } }
+    fun resume() { if (queue.isNotEmpty() && mp?.set("pause", "no") == 0) isPlaying = true }
+    fun togglePlay() { if (isPlaying) pause() else resume() }
     fun pauseForVideo() { DJVoice.stop(); pause() }
     fun next() = advance(auto = false)
     fun previous() {
@@ -188,22 +269,26 @@ object AudioPlayer {
         val pos = order.indexOf(index)
         if (pos > 0) playAt(order[pos - 1]) else seek(0)
     }
-    fun seek(ms: Long) { mp?.controls()?.setTime(ms.coerceAtLeast(0)); position = ms }
+    fun seek(ms: Long) {
+        val to = ms.coerceAtLeast(0)
+        mp?.command("seek", String.format(Locale.US, "%.3f", to / 1000.0), "absolute+exact"); position = to
+    }
     /** Where the song is right now, to the millisecond (for synced lyrics). */
-    val exactPosition: Long get() = mp?.let { runCatching { it.status().time() }.getOrNull() }?.coerceAtLeast(0) ?: position
+    val exactPosition: Long get() = mp?.double("time-pos")?.let { (it * 1000).toLong().coerceAtLeast(0) } ?: position
     fun jump(to: Int) { if (to in queue.indices) playAt(to) }
     fun toggleShuffle() {
         shuffle = !shuffle
         order = if (shuffle) listOf(index) + (queue.indices - index).shuffled() else queue.indices.toList()
+        refreshNext()
     }
-    fun toggleRepeat() { repeat = !repeat }
-    fun changeSpeed(s: Float) { speed = s; mp?.controls()?.setRate(s) }
+    fun toggleRepeat() { repeat = !repeat; refreshNext() }
+    fun changeSpeed(s: Float) { speed = s; mp?.set("speed", s.toString()) }
 
     fun stop() {
         report("Sessions/Playing/Stopped", true)
         djJob?.cancel(); DJVoice.stop(); ticker?.cancel()
-        val p = mp
-        if (p != null) Thread { runCatching { p.controls().stop() } }.start()
+        mp?.command("stop")   // also empties mpv's playlist
+        currentEntry = -1L; nextEntry = null; nextIndex = null
         queue = emptyList(); station = null; djLine = null; isPlaying = false; reportedId = null; showNowPlaying = false
     }
 }

@@ -18,7 +18,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
-    implementation("uk.co.caprica:vlcj:4.8.3")
+    implementation("net.java.dev.jna:jna:5.14.0")   // calls libmpv (Apache-2.0 / LGPL-2.1 dual licence; used under Apache-2.0)
     implementation("org.apache.pdfbox:pdfbox:3.0.3")
 }
 
@@ -32,13 +32,22 @@ tasks.register("writeVersion") {
 sourceSets.main { resources.srcDir(layout.buildDirectory.dir("generated/version")) }
 tasks.named("processResources") { dependsOn("writeVersion") }
 
+// Third-party licence texts and notices, also put loose in the installed app folder (app/resources/licenses).
+val copyLicenses by tasks.registering(Copy::class) {
+    from("src/main/resources/licenses")
+    from("THIRD-PARTY-NOTICES.md")
+    into(layout.projectDirectory.dir("appres/common/licenses"))
+}
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(copyLicenses) }
+
 compose.desktop {
     application {
         mainClass = "com.huefin.desktop.MainKt"
         jvmArgs += listOf("-Dsun.java2d.uiScale.enabled=true")
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
-            // libmpv (video) and VLC (music), fetched by the build, ship inside the app (appres/windows/mpv and /vlc).
+            // libmpv (LGPL build, video and music), fetched by the build, ships inside the app (appres/windows/mpv).
+            // The open-source licence texts go in too (appres/common/licenses, copied by copyLicenses).
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appres"))
             packageName = "Huefin"
             packageVersion = appVersion

@@ -47,7 +47,7 @@ object DJVoice {
 
     private val cache = ConcurrentHashMap<String, File>()
     private var preferredKokoro: String? = null
-    private var player: uk.co.caprica.vlcj.player.base.MediaPlayer? = null
+    @Volatile private var player: Mpv? = null
     private var tts: Process? = null
 
     private fun normalize(raw: String): String {
@@ -116,22 +116,21 @@ object DJVoice {
     suspend fun say(text: String) {
         val f = if (engine == Engine.Phone) null else audio(text)
         if (f != null) {
-            val factory = Vlc.factory() ?: return speakSystem(display(text))
-            suspendCancellableCoroutine { cont ->
-                val mp = factory.mediaPlayers().newMediaPlayer()
-                player = mp
-                mp.events().addMediaPlayerEventListener(object : uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter() {
-                    override fun finished(mediaPlayer: uk.co.caprica.vlcj.player.base.MediaPlayer) { done() }
-                    override fun error(mediaPlayer: uk.co.caprica.vlcj.player.base.MediaPlayer) { done() }
-                    override fun stopped(mediaPlayer: uk.co.caprica.vlcj.player.base.MediaPlayer) { done() }
-                    fun done() {
-                        if (cont.isActive) cont.resume(Unit)
-                        Thread { runCatching { mp.release() } }.start()
-                        if (player === mp) player = null
-                    }
-                })
-                if (!mp.media().play(f.absolutePath)) { if (cont.isActive) cont.resume(Unit) }
-                cont.invokeOnCancellation { Thread { runCatching { mp.controls().stop() } }.start() }
+            // A small audio-only Huefin Engine player of its own, so the music keeps playing (ducked) underneath.
+            val mp = withContext(Dispatchers.IO) {
+                Mpv.create(mapOf("vid" to "no", "vo" to "null", "audio-display" to "no", "force-window" to "no", "idle" to "yes",
+                    "keep-open" to "no", "terminal" to "no", "msg-level" to "all=warn", "input-default-bindings" to "no",
+                    "audio-client-name" to "Huefin DJ"))
+            } ?: return speakSystem(display(text))
+            player = mp
+            try {
+                suspendCancellableCoroutine { cont ->
+                    mp.onEntryEvent = { id, _, _ -> if (id == MpvApi.EVENT_END_FILE && cont.isActive) cont.resume(Unit) }
+                    if (mp.command("loadfile", f.absolutePath, "replace") < 0 && cont.isActive) cont.resume(Unit)
+                }
+            } finally {
+                if (player === mp) player = null
+                Thread { runCatching { mp.destroy() } }.start()
             }
         } else speakSystem(display(text))
     }
@@ -151,7 +150,7 @@ object DJVoice {
 
     fun stop() {
         val p = player; player = null
-        if (p != null) Thread { runCatching { p.controls().stop() } }.start()
+        if (p != null) Thread { runCatching { p.destroy() } }.start()
         tts?.destroy(); tts = null
     }
 }

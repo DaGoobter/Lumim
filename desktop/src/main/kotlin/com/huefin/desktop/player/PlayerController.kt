@@ -67,7 +67,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
             put("Name", "Huefin for Windows")
             put("MaxStreamingBitrate", AppState.playbackBitrate)
             put("MaxStaticBitrate", 400_000_000)
-            // VLC plays every container and codec, so the server always sends the original file.
+            // The Huefin Engine (mpv) plays every container and codec, so the server always sends the original file.
             putJsonArray("DirectPlayProfiles") {
                 add(buildJsonObject { put("Type", "Video") })
                 add(buildJsonObject { put("Type", "Audio") })

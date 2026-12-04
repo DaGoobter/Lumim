@@ -31,11 +31,13 @@ interface MpvApi : Library {
         const val FORMAT_DOUBLE = 5
         const val EVENT_NONE = 0
         const val EVENT_SHUTDOWN = 1
+        const val EVENT_START_FILE = 6
         const val EVENT_END_FILE = 7
         const val EVENT_FILE_LOADED = 8
         const val EVENT_VIDEO_RECONFIG = 17
         const val EVENT_PLAYBACK_RESTART = 21
         const val END_EOF = 0
+        const val END_STOP = 2
         const val END_ERROR = 4
 
         @Volatile private var api: MpvApi? = null
@@ -68,6 +70,8 @@ class Mpv private constructor(private val api: MpvApi, private val h: Pointer) {
     private val gone = java.util.concurrent.CountDownLatch(1)
     /** (event id, end-file reason or -1, mpv error code). Called on mpv's thread. */
     var onEvent: (Int, Int, Int) -> Unit = { _, _, _ -> }
+    /** Start-file and end-file events with the playlist entry they belong to: (event id, entry id, end-file reason or -1). */
+    var onEntryEvent: (Int, Long, Int) -> Unit = { _, _, _ -> }
 
     companion object {
         fun create(options: Map<String, String>): Mpv? {
@@ -86,9 +90,12 @@ class Mpv private constructor(private val api: MpvApi, private val h: Pointer) {
                 val id = ev.getInt(0)
                 if (id == MpvApi.EVENT_NONE) continue
                 if (id == MpvApi.EVENT_SHUTDOWN) break
-                var reason = -1; var err = 0
-                if (id == MpvApi.EVENT_END_FILE) ev.getPointer(16)?.let { d -> reason = d.getInt(0); err = d.getInt(4) }
+                var reason = -1; var err = 0; var entry = -1L
+                // mpv_event: event_id (int), error (int), reply_userdata (uint64), data (pointer at 16).
+                if (id == MpvApi.EVENT_END_FILE) ev.getPointer(16)?.let { d -> reason = d.getInt(0); err = d.getInt(4); entry = d.getLong(8) }
+                if (id == MpvApi.EVENT_START_FILE) ev.getPointer(16)?.let { d -> entry = d.getLong(0) }
                 runCatching { onEvent(id, reason, err) }
+                if (id == MpvApi.EVENT_START_FILE || id == MpvApi.EVENT_END_FILE) runCatching { onEntryEvent(id, entry, reason) }
             }
             lock.write { alive = false; api.mpv_terminate_destroy(h) }
             gone.countDown()
