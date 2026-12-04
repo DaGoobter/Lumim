@@ -10,9 +10,51 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  # The Huefin Engine (libmpv) built without GPL parts. Takes a while, so it is cached and only rebuilt when
+  # android/engine/build-libmpv-lgpl.sh changes.
+  engine:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Reuse the engine built earlier
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: android/engine/libmpv-lgpl.aar
+          key: libmpv-lgpl-${{ hashFiles('android/engine/build-libmpv-lgpl.sh') }}
+
+      - uses: actions/setup-java@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Build tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake pkg-config libtool ninja-build nasm gperf python3-pip python3-jinja2 unzip wget
+          pip3 install --user --break-system-packages meson
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build the engine (LGPL)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          android/engine/build-libmpv-lgpl.sh android/engine/libmpv-lgpl.aar "$RUNNER_TEMP/libmpv"
+          cat "$RUNNER_TEMP/libmpv/licences.txt" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-lgpl
+          path: android/engine/libmpv-lgpl.aar
+          retention-days: 7
+
+  build:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: android
@@ -25,27 +67,19 @@ jobs:
         shell: bash
         run: echo "HUEFIN_VERSION=$(../scripts/version.sh)" >> "$GITHUB_ENV"
 
-      - name: Licence investigation (temporary)
-        continue-on-error: true
-        shell: bash
-        working-directory: ${{ runner.temp }}
-        run: |
-          set +e +o pipefail
-          M=https://repo1.maven.org/maven2
-          curl -sSfL -o ff.aar "$M/org/jellyfin/media3/media3-ffmpeg-decoder/1.5.0+1/media3-ffmpeg-decoder-1.5.0+1.aar"; mkdir ff; (cd ff && unzip -q ../ff.aar)
-          strings -n 8 ff/jni/arm64-v8a/libffmpegJNI.so | grep -i -E 'configuration|--enable-|license:|ffmpeg version' | sort -u | head
-          git clone https://github.com/jarnedemeulemeester/libmpv-android lmpv
-          cd lmpv; git log -1 --format='%H %ci'; git tag; git log --oneline | head -25; git log --format='%h %ci %s' -- libmpv/build.gradle.kts | head
-          find . -path ./.git -prune -o -type f -print | grep -v -E '\.(png|xml)$' | head -150
-          for f in LICENSE* README* $(find buildscripts .github -type f -name '*.sh' -o -name '*.yml' -o -name '*.txt' -o -name '*.kts' -o -name 'Makefile' | grep -v -E '/(prefix|deps)/') libmpv/build.gradle* build.gradle* settings.gradle* gradle.properties; do echo "######## $f"; cat $f; done
-          find . -name '*.java' -o -name '*.kt' -o -name '*.cpp' -o -name '*.c' -o -name 'Android.mk' -o -name 'CMakeLists.txt' | grep -v -E '/(prefix|deps)/'
-          cd ..
-          git clone --depth 1 -b 1.5.1 https://github.com/androidx/media amedia || true
-          D=amedia/libraries/decoder_ffmpeg
-          find $D -type f | head -50
-          cat $D/build.gradle $D/README.md $D/src/main/jni/build_ffmpeg.sh $D/src/main/jni/CMakeLists.txt
-          grep -rh "^import" $D/src/main/java | sort -u
-          cat amedia/constants.gradle | head -60
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-lgpl
+          path: android/engine
+
+      - name: Reuse the FFmpeg audio decoder built earlier
+        uses: actions/cache@v4
+        with:
+          path: android/ffmpeg-decoder/src/main/jni/ffmpeg
+          key: ffmpeg-decoder-${{ hashFiles('android/ffmpeg-decoder/prepare.sh') }}
+
+      - name: FFmpeg audio decoder (LGPL)
+        run: ffmpeg-decoder/prepare.sh
 
       - uses: actions/setup-java@v4
         with:
@@ -58,6 +92,9 @@ jobs:
 
       - name: Build APK
         run: gradle :app:assembleRelease --stacktrace --console=plain
+
+      - name: Licence check (no GPL in the app)
+        run: scripts/licence-check.sh app/build/outputs/apk/release/*.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

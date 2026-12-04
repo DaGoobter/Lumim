@@ -1,0 +1,5 @@
+# Filled in by prepare.sh (Media3 decoder_ffmpeg sources and the LGPL FFmpeg build)
+/src/main/java/
+/src/main/jni/
+/proguard-rules.txt
+/_media3/

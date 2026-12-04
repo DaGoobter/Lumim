@@ -82,7 +82,7 @@ class ExoBackend(context: Context) : Backend {
     override var onEnded: () -> Unit = {}
     override var onError: (String) -> Unit = {}
     override var onReady: () -> Unit = {}
-    // FFmpeg (Jellyfin's build of Media3's decoder) adds TrueHD, DTS and other audio Android can't decode, so Dolby
+    // FFmpeg (Media3's own decoder, built against an LGPL FFmpeg: ffmpeg-decoder/prepare.sh) adds TrueHD, DTS and other audio Android can't decode, so Dolby
     // Vision and HDR files with that audio still play in Android's own player, in true DV/HDR.
     val exo: ExoPlayer = ExoPlayer.Builder(context, SafeRenderersFactory(context).setEnableDecoderFallback(true))
         .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(JellyfinClient.http)))

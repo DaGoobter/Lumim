@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Huefin"
 include(":app")
+include(":ffmpeg-decoder")   // Media3 FFmpeg audio decoder, LGPL build (run ffmpeg-decoder/prepare.sh first)
