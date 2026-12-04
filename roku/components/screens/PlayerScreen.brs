@@ -314,12 +314,25 @@ function bitrate() as Integer
     return b
 end function
 
+' Live channels are 1080p at most and get converted on the fly; 10 Mbps keeps them looking good while being
+' far easier on the Roku and on the home internet upload (it asked for nearly 20 Mbps before).
+function liveBitrate() as Integer
+    b = bitrate()
+    if b > 10000000 then b = 10000000
+    return b
+end function
+
+function requestBitrate() as Integer
+    if m.isLive then return liveBitrate()
+    return bitrate()
+end function
+
 sub load()
     m.status.text = "Starting…"
     m.status.visible = true
     m.started = false
     body = {
-        UserId: m.global.userId, DeviceProfile: deviceProfile(bitrate()), MaxStreamingBitrate: bitrate(),
+        UserId: m.global.userId, DeviceProfile: deviceProfile(requestBitrate()), MaxStreamingBitrate: requestBitrate(),
         StartTimeTicks: m.startTicks, AutoOpenLiveStream: true,
         EnableDirectPlay: not m.isLive and not m.forceConvert, EnableDirectStream: not m.isLive and not m.forceConvert, EnableTranscoding: true,
         AllowVideoStreamCopy: true, AllowAudioStreamCopy: true
@@ -385,7 +398,7 @@ sub onInfo(e as Object)
     if tracks.Count() > 0 then c.SubtitleTracks = tracks
     note(m.method + " · " + c.streamFormat + " · " + c.url)
     if src.TranscodeReasons <> invalid then note("server converts because: " + FormatJson(src.TranscodeReasons))
-    note("container " + LCase(src.Container + "") + " · bitrate " + bitrate().ToStr())
+    note("container " + LCase(src.Container + "") + " · bitrate " + requestBitrate().ToStr())
     m.video.content = c
     m.video.control = "play"
     restoreFocus()
