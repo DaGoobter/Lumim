@@ -57,23 +57,215 @@ Where to get the exact source code of the LGPL parts:
 
 | Part | Version | Licence | Copyright | Project |
 |---|---|---|---|---|
-| Jetpack Compose (UI, Foundation, Material 3, Material icons, adaptive navigation suite, window size class) | BOM 2024.12.01, Material 3 1.3.1 | Apache 2.0 | Copyright The Android Open Source Project | https://developer.android.com/jetpack/androidx/releases/compose |
-| AndroidX (Activity, AppCompat, Core, Lifecycle, Navigation, Window, Palette, WorkManager, MediaRouter, Room, Annotation and the other AndroidX libraries they use) | see THIRD-PARTY-NOTICES.md | Apache 2.0 | Copyright The Android Open Source Project | https://developer.android.com/jetpack/androidx |
-| AndroidX Media3 (ExoPlayer, HLS, UI, Session, OkHttp data source, Cast, Decoder) | 1.5.1 | Apache 2.0 | Copyright The Android Open Source Project | https://github.com/androidx/media |
+| Jetpack Compose (UI, Foundation, Animation, Runtime, Material 3, Material icons, adaptive layouts) | BOM 2024.12.01 (Compose 1.7.6, Material 3 1.3.1) | Apache 2.0 | Copyright The Android Open Source Project | https://developer.android.com/jetpack/androidx/releases/compose |
+| AndroidX Media3 (ExoPlayer, HLS, UI, Session, OkHttp data source, Cast, Decoder, Extractor) | 1.5.1 | Apache 2.0 | Copyright The Android Open Source Project | https://github.com/androidx/media |
+| AndroidX Activity, AppCompat, Core, Fragment, Emoji2 | Activity 1.9.3, AppCompat 1.7.0, Core 1.15.0, Fragment 1.5.4, Emoji2 1.3.0 | Apache 2.0 | Copyright The Android Open Source Project | https://developer.android.com/jetpack/androidx |
+| AndroidX Lifecycle and Navigation | Lifecycle 2.8.7, Navigation 2.8.5 | Apache 2.0 | Copyright The Android Open Source Project | https://developer.android.com/jetpack/androidx |
+| AndroidX WorkManager, Room and SQLite | WorkManager 2.10.0, Room 2.6.1, SQLite 2.4.0 | Apache 2.0 | Copyright The Android Open Source Project | https://developer.android.com/jetpack/androidx |
+| AndroidX Window, Palette, Media, MediaRouter | Window 1.3.0, Palette 1.0.0, Media 1.7.0, MediaRouter 1.7.0 | Apache 2.0 | Copyright The Android Open Source Project | https://developer.android.com/jetpack/androidx |
+| Other AndroidX support libraries (Annotation, Collection, Arch Core, Concurrent, SavedState, Startup, Tracing, Profile Installer, RecyclerView, VectorDrawable, Graphics Path and others) | various (each listed in THIRD-PARTY-NOTICES.md) | Apache 2.0 | Copyright The Android Open Source Project | https://developer.android.com/jetpack/androidx |
 | Kotlin standard library | 2.1.0 | Apache 2.0 | Copyright JetBrains s.r.o. and Kotlin Programming Language contributors | https://kotlinlang.org |
 | kotlinx.coroutines | 1.9.0 | Apache 2.0 | Copyright JetBrains s.r.o. and Kotlin Programming Language contributors | https://github.com/Kotlin/kotlinx.coroutines |
 | kotlinx.serialization | 1.7.3 | Apache 2.0 | Copyright JetBrains s.r.o. and Kotlin Programming Language contributors | https://github.com/Kotlin/kotlinx.serialization |
+| JetBrains Java Annotations | 23.0.0 | Apache 2.0 | Copyright JetBrains s.r.o. | https://github.com/JetBrains/java-annotations |
 | OkHttp | 4.12.0 | Apache 2.0 | Copyright Square, Inc. | https://square.github.io/okhttp/ |
-| Okio | 3.6.0 | Apache 2.0 | Copyright Square, Inc. | https://square.github.io/okio/ |
+| Okio | 3.9.0 | Apache 2.0 | Copyright Square, Inc. | https://square.github.io/okio/ |
 | Coil | 2.7.0 | Apache 2.0 | Copyright Coil Contributors | https://coil-kt.github.io/coil/ |
+| Accompanist Drawable Painter | 0.32.0 | Apache 2.0 | Copyright The Android Open Source Project | https://github.com/google/accompanist |
 | Guava (with failureaccess and listenablefuture) | 33.3.1-android | Apache 2.0 | Copyright The Guava Authors | https://github.com/google/guava |
-| Google Play services Cast framework (with the Play services libraries it uses) | 22.0.0 | Android Software Development Kit License (not open source) | Copyright Google LLC | https://developers.google.com/cast |
+| Firebase encoders and Google Data Transport (used by Play services) | encoders 17.0.0, encoders-json 18.0.0, encoders-proto 16.0.0, transport 3.0.0 / 3.1.3 | Apache 2.0 | Copyright Google LLC | https://github.com/firebase/firebase-android-sdk |
+| javax.inject | 1 | Apache 2.0 | Copyright The JSR-330 Expert Group | https://github.com/javax-inject/javax-inject |
+| Google Play services Cast framework (with Play services Base, Basement, Cast, Flags, Tasks) | Cast 22.0.0, Base 18.5.0, Basement 18.4.0, Flags 18.1.0, Tasks 18.2.0 | Android Software Development Kit License (not open source) | Copyright Google LLC | https://developers.google.com/cast |
 
 ## Font
 
 | Part | Version | Licence | Copyright | Project |
 |---|---|---|---|---|
 | Sora | 2.0 | SIL Open Font License 1.1 | Copyright 2019 The Sora Project Authors | https://github.com/sora-xor/sora-font |
+
+## Every Java/Kotlin library in the APK
+
+As resolved by Gradle (`releaseRuntimeClasspath`) for this build, with the licence each declares on Maven (printed by scripts/licence-check.sh on every build). javax.inject declares none in its POM; it is Apache 2.0.
+
+| Library | Licence |
+|---|---|
+| androidx.activity:activity:1.9.3 | The Apache Software License, Version 2.0 |
+| androidx.activity:activity-compose:1.9.3 | The Apache Software License, Version 2.0 |
+| androidx.activity:activity-ktx:1.9.3 | The Apache Software License, Version 2.0 |
+| androidx.annotation:annotation:1.9.1 | The Apache Software License, Version 2.0 |
+| androidx.annotation:annotation-experimental:1.4.1 | The Apache Software License, Version 2.0 |
+| androidx.annotation:annotation-jvm:1.9.1 | The Apache Software License, Version 2.0 |
+| androidx.appcompat:appcompat:1.7.0 | The Apache Software License, Version 2.0 |
+| androidx.appcompat:appcompat-resources:1.7.0 | The Apache Software License, Version 2.0 |
+| androidx.arch.core:core-common:2.2.0 | The Apache Software License, Version 2.0 |
+| androidx.arch.core:core-runtime:2.2.0 | The Apache Software License, Version 2.0 |
+| androidx.autofill:autofill:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.collection:collection:1.4.4 | The Apache Software License, Version 2.0 |
+| androidx.collection:collection-jvm:1.4.4 | The Apache Software License, Version 2.0 |
+| androidx.collection:collection-ktx:1.4.4 | The Apache Software License, Version 2.0 |
+| androidx.compose:compose-bom:2024.12.01 | The Apache Software License, Version 2.0 |
+| androidx.compose.animation:animation:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.animation:animation-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.animation:animation-core:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.animation:animation-core-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.foundation:foundation:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.foundation:foundation-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.foundation:foundation-layout:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.foundation:foundation-layout-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.material:material-icons-core:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.material:material-icons-core-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.material:material-icons-extended:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.material:material-icons-extended-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.material:material-ripple:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.material:material-ripple-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.material3:material3:1.3.1 | The Apache Software License, Version 2.0 |
+| androidx.compose.material3:material3-adaptive-navigation-suite:1.3.1 | The Apache Software License, Version 2.0 |
+| androidx.compose.material3:material3-adaptive-navigation-suite-android:1.3.1 | The Apache Software License, Version 2.0 |
+| androidx.compose.material3:material3-android:1.3.1 | The Apache Software License, Version 2.0 |
+| androidx.compose.material3:material3-window-size-class:1.3.1 | The Apache Software License, Version 2.0 |
+| androidx.compose.material3:material3-window-size-class-android:1.3.1 | The Apache Software License, Version 2.0 |
+| androidx.compose.material3.adaptive:adaptive:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.compose.material3.adaptive:adaptive-android:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.compose.runtime:runtime:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.runtime:runtime-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.runtime:runtime-saveable:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.runtime:runtime-saveable-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-geometry:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-geometry-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-graphics:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-graphics-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-text:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-text-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-tooling-preview:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-tooling-preview-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-unit:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-unit-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-util:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.compose.ui:ui-util-android:1.7.6 | The Apache Software License, Version 2.0 |
+| androidx.concurrent:concurrent-futures:1.1.0 | The Apache Software License, Version 2.0 |
+| androidx.concurrent:concurrent-futures-ktx:1.1.0 | The Apache Software License, Version 2.0 |
+| androidx.core:core:1.15.0 | The Apache Software License, Version 2.0 |
+| androidx.core:core-ktx:1.15.0 | The Apache Software License, Version 2.0 |
+| androidx.cursoradapter:cursoradapter:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.customview:customview:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.customview:customview-poolingcontainer:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.documentfile:documentfile:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.drawerlayout:drawerlayout:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.emoji2:emoji2:1.3.0 | The Apache Software License, Version 2.0 |
+| androidx.emoji2:emoji2-views-helper:1.3.0 | The Apache Software License, Version 2.0 |
+| androidx.exifinterface:exifinterface:1.3.7 | The Apache Software License, Version 2.0 |
+| androidx.fragment:fragment:1.5.4 | The Apache Software License, Version 2.0 |
+| androidx.graphics:graphics-path:1.0.1 | The Apache Software License, Version 2.0 |
+| androidx.interpolator:interpolator:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.legacy:legacy-support-core-utils:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-common:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-common-java8:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-common-jvm:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-livedata:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-livedata-core:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-livedata-core-ktx:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-process:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-runtime:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-runtime-android:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-runtime-compose:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-runtime-compose-android:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-runtime-ktx:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-runtime-ktx-android:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-service:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-viewmodel:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-viewmodel-android:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-viewmodel-compose-android:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7 | The Apache Software License, Version 2.0 |
+| androidx.loader:loader:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.localbroadcastmanager:localbroadcastmanager:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.media:media:1.7.0 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-cast:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-common:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-container:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-database:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-datasource:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-datasource-okhttp:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-decoder:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-exoplayer:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-exoplayer-hls:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-extractor:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-session:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.media3:media3-ui:1.5.1 | The Apache Software License, Version 2.0 |
+| androidx.mediarouter:mediarouter:1.7.0 | The Apache Software License, Version 2.0 |
+| androidx.navigation:navigation-common:2.8.5 | The Apache Software License, Version 2.0 |
+| androidx.navigation:navigation-common-ktx:2.8.5 | The Apache Software License, Version 2.0 |
+| androidx.navigation:navigation-compose:2.8.5 | The Apache Software License, Version 2.0 |
+| androidx.navigation:navigation-runtime:2.8.5 | The Apache Software License, Version 2.0 |
+| androidx.navigation:navigation-runtime-ktx:2.8.5 | The Apache Software License, Version 2.0 |
+| androidx.palette:palette:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.palette:palette-ktx:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.print:print:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.profileinstaller:profileinstaller:1.3.1 | The Apache Software License, Version 2.0 |
+| androidx.recyclerview:recyclerview:1.3.0 | The Apache Software License, Version 2.0 |
+| androidx.resourceinspection:resourceinspection-annotation:1.0.1 | The Apache Software License, Version 2.0 |
+| androidx.room:room-common:2.6.1 | The Apache Software License, Version 2.0 |
+| androidx.room:room-ktx:2.6.1 | The Apache Software License, Version 2.0 |
+| androidx.room:room-runtime:2.6.1 | The Apache Software License, Version 2.0 |
+| androidx.savedstate:savedstate:1.2.1 | The Apache Software License, Version 2.0 |
+| androidx.savedstate:savedstate-ktx:1.2.1 | The Apache Software License, Version 2.0 |
+| androidx.sqlite:sqlite:2.4.0 | The Apache Software License, Version 2.0 |
+| androidx.sqlite:sqlite-framework:2.4.0 | The Apache Software License, Version 2.0 |
+| androidx.startup:startup-runtime:1.1.1 | The Apache Software License, Version 2.0 |
+| androidx.tracing:tracing:1.2.0 | The Apache Software License, Version 2.0 |
+| androidx.tracing:tracing-ktx:1.2.0 | The Apache Software License, Version 2.0 |
+| androidx.vectordrawable:vectordrawable:1.1.0 | The Apache Software License, Version 2.0 |
+| androidx.vectordrawable:vectordrawable-animated:1.1.0 | The Apache Software License, Version 2.0 |
+| androidx.versionedparcelable:versionedparcelable:1.1.1 | The Apache Software License, Version 2.0 |
+| androidx.viewpager:viewpager:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.window:window:1.3.0 | The Apache Software License, Version 2.0 |
+| androidx.window:window-core:1.3.0 | The Apache Software License, Version 2.0 |
+| androidx.window:window-core-android:1.3.0 | The Apache Software License, Version 2.0 |
+| androidx.window.extensions.core:core:1.0.0 | The Apache Software License, Version 2.0 |
+| androidx.work:work-runtime:2.10.0 | The Apache Software License, Version 2.0 |
+| androidx.work:work-runtime-ktx:2.10.0 | The Apache Software License, Version 2.0 |
+| com.google.accompanist:accompanist-drawablepainter:0.32.0 | The Apache Software License, Version 2.0 |
+| com.google.android.datatransport:transport-api:3.0.0 | The Apache Software License, Version 2.0 |
+| com.google.android.datatransport:transport-backend-cct:3.1.3 | The Apache Software License, Version 2.0 |
+| com.google.android.datatransport:transport-runtime:3.1.3 | The Apache Software License, Version 2.0 |
+| com.google.android.gms:play-services-base:18.5.0 | Android Software Development Kit License |
+| com.google.android.gms:play-services-basement:18.4.0 | Android Software Development Kit License |
+| com.google.android.gms:play-services-cast:22.0.0 | Android Software Development Kit License |
+| com.google.android.gms:play-services-cast-framework:22.0.0 | Android Software Development Kit License |
+| com.google.android.gms:play-services-flags:18.1.0 | Android Software Development Kit License |
+| com.google.android.gms:play-services-tasks:18.2.0 | Android Software Development Kit License |
+| com.google.firebase:firebase-encoders:17.0.0 | The Apache Software License, Version 2.0 |
+| com.google.firebase:firebase-encoders-json:18.0.0 | The Apache Software License, Version 2.0 |
+| com.google.firebase:firebase-encoders-proto:16.0.0 | The Apache Software License, Version 2.0 |
+| com.google.guava:failureaccess:1.0.2 | The Apache Software License, Version 2.0 |
+| com.google.guava:guava:33.3.1-android | Apache License, Version 2.0 |
+| com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava | The Apache Software License, Version 2.0 |
+| com.squareup.okhttp3:okhttp:4.12.0 | The Apache Software License, Version 2.0 |
+| com.squareup.okio:okio:3.9.0 | The Apache Software License, Version 2.0 |
+| com.squareup.okio:okio-jvm:3.9.0 | The Apache Software License, Version 2.0 |
+| io.coil-kt:coil:2.7.0 | The Apache License, Version 2.0 |
+| io.coil-kt:coil-base:2.7.0 | The Apache License, Version 2.0 |
+| io.coil-kt:coil-compose:2.7.0 | The Apache License, Version 2.0 |
+| io.coil-kt:coil-compose-base:2.7.0 | The Apache License, Version 2.0 |
+| javax.inject:javax.inject:1 | Apache 2.0 (not declared in its POM) |
+| org.jetbrains:annotations:23.0.0 | The Apache Software License, Version 2.0 |
+| org.jetbrains.kotlin:kotlin-bom:1.8.0 | The Apache Software License, Version 2.0 |
+| org.jetbrains.kotlin:kotlin-stdlib:2.1.0 | The Apache License, Version 2.0 |
+| org.jetbrains.kotlin:kotlin-stdlib-common:2.1.0 | The Apache License, Version 2.0 |
+| org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.0 | The Apache License, Version 2.0 |
+| org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.0 | The Apache License, Version 2.0 |
+| org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0 | The Apache Software License, Version 2.0 |
+| org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.9.0 | The Apache Software License, Version 2.0 |
+| org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0 | The Apache Software License, Version 2.0 |
+| org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0 | The Apache Software License, Version 2.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-bom:1.7.3 | The Apache Software License, Version 2.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-core:1.7.3 | The Apache Software License, Version 2.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.7.3 | The Apache Software License, Version 2.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3 | The Apache Software License, Version 2.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.7.3 | The Apache Software License, Version 2.0 |
 
 ## Not open source
 
