@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import com.huefin.desktop.core.AppState
 import com.huefin.desktop.player.PlayerController
 import kotlinx.coroutines.delay
-import java.awt.Cursor
 
 private fun clock(ms: Long): String { val s = ms / 1000; return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
 
@@ -118,23 +117,32 @@ private fun PlayerControls(p: PlayerController) {
     var lastMove by remember { mutableStateOf(System.currentTimeMillis()) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var menuOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { while (true) { delay(300); now = System.currentTimeMillis() } }
-    val show = !p.playing || menuOpen || now - lastMove < 3000 || p.loading
-    val hidden = Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR)
+    var scrubbing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { while (true) { delay(250); now = System.currentTimeMillis() } }
+    // Controls hide 5 s after the last mouse move, click, scroll or key, playing or paused. They stay while a menu is
+    // open, while scrubbing and while "Are you still watching?" is up; once that ends the 5 s start again.
+    val busy = menuOpen || scrubbing || p.stillWatchingIn != null
+    LaunchedEffect(busy) { if (!busy) lastMove = System.currentTimeMillis() }
+    val show = busy || now - maxOf(lastMove, p.lastKeyAt) < 5000
     // Almost-clear (not fully clear) so Windows still sends the mouse here rather than to the video underneath.
-    // Where the mouse really is: Compose also sends "moves" when the screen changes under a still mouse.
+    // Where the mouse really is: Compose also sends "moves" when the screen changes under a still mouse, so only a
+    // real change of position counts (otherwise the controls fading out would bring themselves straight back).
     var lastPointer by remember { mutableStateOf<Offset?>(null) }
+    val noPointer = remember { PointerIcon(java.awt.Toolkit.getDefaultToolkit().createCustomCursor(
+        java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB), java.awt.Point(0, 0), "none")) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.004f))
         .onPointerEvent(PointerEventType.Move) { e ->
-            lastMove = System.currentTimeMillis()
             val at = e.changes.firstOrNull()?.position
-            if (at != null && lastPointer != null && at != lastPointer) p.userActivity()
+            if (at != null && at != lastPointer) {
+                lastMove = System.currentTimeMillis()
+                if (lastPointer != null) p.userActivity()
+            }
             lastPointer = at
         }
-        .onPointerEvent(PointerEventType.Press) { p.userActivity() }
-        .onPointerEvent(PointerEventType.Scroll) { p.userActivity() }
-        .pointerHoverIcon(if (show) PointerIcon.Default else PointerIcon(java.awt.Toolkit.getDefaultToolkit().createCustomCursor(
-            java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB), java.awt.Point(0, 0), "none")))
+        .onPointerEvent(PointerEventType.Press) { lastMove = System.currentTimeMillis(); p.userActivity() }
+        .onPointerEvent(PointerEventType.Scroll) { lastMove = System.currentTimeMillis(); p.userActivity() }
+        // The mouse pointer hides with the controls and comes back as soon as it moves.
+        .pointerHoverIcon(if (show) PointerIcon.Default else noPointer)
         .pointerInput(Unit) { detectTapGestures(onDoubleTap = { Nav.toggleFullscreen() }, onTap = { if (p.stillWatchingIn == null) p.togglePlay(); lastMove = System.currentTimeMillis() }) }) {
         if (p.item.isAudio && !p.loading && p.error == null) {
             RemoteImage(AppState.client?.albumArtURL(p.item, 800), Modifier.align(Alignment.Center).size(420.dp).clip(RoundedCornerShape(24.dp)))
@@ -205,7 +213,7 @@ private fun PlayerControls(p: PlayerController) {
                                 val x = (maxWidth * drag!! - bubbleW / 2).coerceIn(0.dp, (maxWidth - bubbleW).coerceAtLeast(0.dp))
                                 TrickplayBubble(thumb, clock(dragMs), Modifier.width(bubbleW).offset(x = x, y = if (thumb != null) (-170).dp else (-36).dp))
                             }
-                            Slider(drag ?: (p.positionMs.toFloat() / len), { drag = it }, onValueChangeFinished = { drag?.let { p.seekTo((it * len).toLong()) }; drag = null },
+                            Slider(drag ?: (p.positionMs.toFloat() / len), { drag = it; scrubbing = true }, onValueChangeFinished = { drag?.let { p.seekTo((it * len).toLong()) }; drag = null; scrubbing = false },
                                 colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Hue.coral, inactiveTrackColor = Color.White.copy(alpha = 0.25f)))
                         }
                     }

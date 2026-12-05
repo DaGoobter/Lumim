@@ -97,6 +97,10 @@ class PlayerActivity : ComponentActivity() {
     private var inPip by mutableStateOf(false)
     /** Half-folded with the hinge horizontal (laptop/"tabletop" posture on Galaxy Z Fold/Flip, Pixel Fold, Razr). */
     private var tabletopHinge by mutableStateOf<Int?>(null)
+    /** Last touch anywhere: restarts the controls' 5 s hide timer (a tap on the picture itself shows/hides them). */
+    private var lastTouchAt by mutableStateOf(0L)
+    /** Last remote, keyboard, game pad or mouse use: brings the controls back and restarts the timer. */
+    private var lastWakeAt by mutableStateOf(0L)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,7 +125,7 @@ class PlayerActivity : ComponentActivity() {
             HuefinTheme(dark = true) {
                 val m = model
                 if (m == null) Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) { CircularProgressIndicator(color = Color.White) }
-                else PlayerScreen(m, inPip, tabletopHinge, onClose = { finish() }, onPip = { enterPip() })
+                else PlayerScreen(m, inPip, tabletopHinge, lastTouchAt, lastWakeAt, onClose = { finish() }, onPip = { enterPip() })
             }
         }
         if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(true)
@@ -161,9 +165,16 @@ class PlayerActivity : ComponentActivity() {
     }
 
     // Any touch, key, remote button or mouse use counts as someone watching ("Are you still watching?").
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean { model?.userActivity(); return super.dispatchTouchEvent(ev) }
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean { model?.userActivity(); return super.dispatchKeyEvent(event) }
-    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean { model?.userActivity(); return super.dispatchGenericMotionEvent(ev) }
+    // The same input also keeps the player's controls on screen (they hide after 5 s without any).
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        model?.userActivity(); lastTouchAt = System.currentTimeMillis(); return super.dispatchTouchEvent(ev)
+    }
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        model?.userActivity(); lastWakeAt = System.currentTimeMillis(); return super.dispatchKeyEvent(event)
+    }
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        model?.userActivity(); lastWakeAt = System.currentTimeMillis(); return super.dispatchGenericMotionEvent(ev)
+    }
 
     private fun enterPip() {
         runCatching { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
@@ -198,14 +209,23 @@ private fun fmt(s: Double): String {
 }
 
 @Composable
-private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, onClose: () -> Unit, onPip: () -> Unit) {
+private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, lastTouchAt: Long, lastWakeAt: Long,
+                         onClose: () -> Unit, onPip: () -> Unit) {
     var visible by remember { mutableStateOf(true) }
     var scrubbing by remember { mutableStateOf<Float?>(null) }
     var lastTouch by remember { mutableStateOf(System.currentTimeMillis()) }
     var showSync by remember { mutableStateOf(false) }
-    LaunchedEffect(lastTouch, m.isPlaying, scrubbing) {
-        delay(4000)
-        if (m.isPlaying && scrubbing == null) visible = false
+    var menuOpen by remember { mutableStateOf(false) }
+    // Controls hide 5 s after the last touch, remote, keyboard or mouse use, playing or paused. They stay while
+    // scrubbing, while a menu, panel or dialog is open and while "Are you still watching?" is up; the 5 s start
+    // again once that closes.
+    val busy = scrubbing != null || menuOpen || showSync || m.stillWatchingIn != null
+    LaunchedEffect(busy) { if (!busy) visible = true }
+    LaunchedEffect(lastWakeAt) { if (lastWakeAt > 0) { visible = true; lastTouch = System.currentTimeMillis() } }
+    LaunchedEffect(lastTouch, lastTouchAt, busy) {
+        if (busy) return@LaunchedEffect
+        delay(5000)
+        visible = false
     }
     val touch = { visible = true; lastTouch = System.currentTimeMillis() }
 
@@ -252,11 +272,13 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, on
 
         val controlsArea = if (hingeDp != null) Modifier.fillMaxWidth().offset(y = hingeDp).height(maxHeight - hingeDp).background(Color.Black)
         else Modifier.fillMaxSize()
-        AnimatedVisibility(visible || !m.isPlaying || hingeDp != null, enter = fadeIn(), exit = fadeOut()) {
+        if (hingeDp != null) Box(controlsArea.pointerInput(Unit) {
+            detectTapGestures(onTap = { visible = !visible; lastTouch = System.currentTimeMillis() }) })
+        AnimatedVisibility(visible || busy, enter = fadeIn(), exit = fadeOut()) {
             Box(controlsArea.then(if (hingeDp == null) Modifier.background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.6f),
                 0.25f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))) else Modifier)
                 .safeDrawingPadding()) {
-                TopBar(m, onClose, onPip, onSync = { showSync = true; touch() }, onTouch = touch, modifier = Modifier.align(Alignment.TopCenter))
+                TopBar(m, onClose, onPip, onSync = { showSync = true; touch() }, onTouch = touch, onMenu = { menuOpen = it }, modifier = Modifier.align(Alignment.TopCenter))
                 Transport(m, touch, Modifier.align(Alignment.Center))
                 Scrubber(m, scrubbing, { scrubbing = it; touch() }, Modifier.align(Alignment.BottomCenter))
             }
@@ -269,7 +291,7 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, on
                 com.huefin.app.ui.SoftButton({ Cast.stop(c) }) { Text("Stop casting") }
             }
         }
-        SkipAndUpNext(m, visible, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 20.dp, bottom = if (visible) 110.dp else 40.dp))
+        SkipAndUpNext(m, visible || busy, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 20.dp, bottom = if (visible || busy) 110.dp else 40.dp))
     }
     if (showSync) WatchTogetherDialog(m) { showSync = false }
     if (!inPip) m.stillWatchingIn?.let { left -> StillWatchingDialog(m, left) }
@@ -347,12 +369,19 @@ private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 @Composable
-private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSync: () -> Unit, onTouch: () -> Unit, modifier: Modifier) {
+private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSync: () -> Unit, onTouch: () -> Unit,
+                   onMenu: (Boolean) -> Unit, modifier: Modifier) {
     var tracks by remember { mutableStateOf(false) }
     var sync by remember { mutableStateOf(false) }
     var audioSync by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
+    // While any of these is open the controls stay up; when it closes their 5 s hide timer starts again.
+    val open = tracks || sync || audioSync || more || info
+    androidx.compose.runtime.DisposableEffect(open) {
+        onMenu(open)
+        onDispose { if (open) { onMenu(false); onTouch() } }
+    }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     Row(modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         RoundIcon(Icons.Filled.Close, "Close", onClose)

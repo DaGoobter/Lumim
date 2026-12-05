@@ -99,7 +99,12 @@ class ExoBackend(context: Context) : Backend {
     private var playerView: PlayerView? = null
 
     override fun createView(context: Context): View = PlayerView(context).apply {
+        // Huefin draws its own controls (PlayerActivity), which hide after 5 s without input. Media3's built-in ones stay
+        // off, but match that rule in case they're ever turned on.
         useController = false
+        controllerShowTimeoutMs = 5000
+        controllerHideOnTouch = true
+        controllerAutoShow = false
         player = exo
         setShutterBackgroundColor(android.graphics.Color.BLACK)
         playerView = this

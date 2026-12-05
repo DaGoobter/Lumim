@@ -393,6 +393,9 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
     /** Episodes started by Up Next on its own since the last key press or mouse use. */
     private var autoplayedInARow = 0
     private var lastInputAt = System.currentTimeMillis()
+    /** Last key press meant for the player; the on-screen controls come back and their 5 s hide timer restarts. */
+    var lastKeyAt by mutableStateOf(0L); private set
+    fun keyPressed() { lastKeyAt = System.currentTimeMillis() }
     private var askWhenReady = false
     private var stillWatchingJob: Job? = null
     /** Seconds left to answer "Are you still watching?" (null when not asking). */
