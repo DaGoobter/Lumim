@@ -771,7 +771,7 @@ struct EnginePlayerScreen: View {
                     .contentShape(Rectangle())
                     .ignoresSafeArea()
                     .onTapGesture(count: 2) { withAnimation(.spring) { fill.toggle() } }
-                    .onTapGesture { controlsVisible.toggle(); scheduleHide() }
+                    .onTapGesture { controlsVisible.toggle(); if controlsVisible { scheduleHide() } else { hideTask?.cancel() } }
                 if model.isLoading && model.errorMessage == nil {
                     ProgressView().tint(.white).scaleEffect(1.5)
                 }
@@ -827,9 +827,10 @@ struct EnginePlayerScreen: View {
                     .allowsHitTesting(false)
                     .transition(.opacity)
                 }
+                // Paused or not, the controls fade after 5 s without a touch (kept up only by pinControls).
                 controls(model)
-                    .opacity(controlsVisible || !model.isPlaying ? 1 : 0)
-                    .allowsHitTesting(controlsVisible || !model.isPlaying)
+                    .opacity(controlsVisible || pinControls ? 1 : 0)
+                    .allowsHitTesting(controlsVisible || pinControls)
                     .animation(.easeInOut(duration: 0.25), value: controlsVisible)
                 if let left = model.stillWatching.secondsLeft {
                     StillWatchingCard(secondsLeft: left,
@@ -838,7 +839,13 @@ struct EnginePlayerScreen: View {
                 }
             }
         }
-        .background { InputSpy { model?.stillWatching.userActed() } }
+        .background {
+            InputSpy {
+                model?.stillWatching.userActed()
+                // Any touch while the controls are up starts their 5 s again.
+                if controlsVisible { scheduleHide() }
+            }
+        }
         .animation(.easeInOut(duration: 0.25), value: model?.stillWatching.isAsking)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -855,6 +862,8 @@ struct EnginePlayerScreen: View {
             setUpNativePiP(m)
             scheduleHide()
         }
+        // Scrubbing, the question, an error or the first load just ended: the 5 s start now.
+        .onChange(of: pinControls) { _, pinned in if !pinned && !showSubSync && !showAudioSync && !poppingOut { scheduleHide() } }
         .onChange(of: model?.coreGeneration) { _, _ in if let model { setUpNativePiP(model) } }
         .onDisappear {
             // Let go of the engine's Picture in Picture controller safely (iOS may still be talking to it).
@@ -1022,11 +1031,23 @@ struct EnginePlayerScreen: View {
         .environment(\.colorScheme, .dark)
     }
 
+    /// Keeps the controls up while scrubbing, during the "Are you still watching?" question, while first loading
+    /// or after an error. Being paused does NOT keep them up.
+    private var pinControls: Bool {
+        model == nil || scrubbing || model?.stillWatching.isAsking == true || model?.errorMessage != nil
+            || (model?.isLoading == true && (model?.duration ?? 0) <= 0)
+    }
+
     private func scheduleHide() {
         hideTask?.cancel()
+        controlsVisible = true
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, !scrubbing else { return }
+            // Wait out an open pop-up menu (speed, sleep timer, audio & subtitles, volume boost) before fading.
+            repeat {
+                try? await Task.sleep(for: .seconds(PlayerAutoHide.seconds))
+                if Task.isCancelled { return }
+            } while PlayerAutoHide.menuOpen
+            guard !pinControls else { return }
             withAnimation { controlsVisible = false }
         }
     }

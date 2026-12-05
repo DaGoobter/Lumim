@@ -414,6 +414,7 @@ final class PlayerModel {
     @ObservationIgnored private var channelList: [BaseItem] = []
     @ObservationIgnored private var channelTarget: BaseItem?
     @ObservationIgnored private var channelTask: Task<Void, Never>?
+    @ObservationIgnored private var bannerTask: Task<Void, Never>?
     /// "7 · PBS Kids · Curious George", shown over the picture while changing channel.
     var channelBanner: String?
 
@@ -429,7 +430,15 @@ final class PlayerModel {
             let i = channelList.firstIndex { $0.id == from.id } ?? 0
             let target = channelList[((i + step) % n + n) % n]
             channelTarget = target
-            channelBanner = [target.channelNumber, target.name, target.currentProgram?.name].compactMap { $0 }.joined(separator: "  ·  ")
+            let banner = [target.channelNumber, target.name, target.currentProgram?.name].compactMap { $0 }.joined(separator: "  ·  ")
+            channelBanner = banner
+            // Never longer than 5 seconds after the last press, even if the channel is slow to tune.
+            bannerTask?.cancel()
+            bannerTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, !Task.isCancelled, self.channelBanner == banner else { return }
+                self.channelBanner = nil
+            }
             trace("channel \(step > 0 ? "up" : "down") → \(target.name ?? "")")
             channelTask?.cancel()
             channelTask = Task { [weak self] in

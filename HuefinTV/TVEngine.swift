@@ -158,7 +158,12 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         back.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
         root.addGestureRecognizer(back)
         // Any click or swipe on the remote means someone is watching ("Are you still watching?").
-        root.addGestureRecognizer(InputSpyRecognizer { [weak self] in self?.model.stillWatching.userActed() })
+        // Any press or touch while the controls are up also starts their 5 seconds again.
+        root.addGestureRecognizer(InputSpyRecognizer { [weak self] in
+            guard let self else { return }
+            self.model.stillWatching.userActed()
+            if self.ui.showControls, self.ui.scrubTime == nil { self.reveal() }
+        })
     }
     @objc private func menuTapped() { onMenu() }
 
@@ -395,7 +400,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         if ui.menu != nil { ui.menu = nil; reveal() }
         else if ui.button != nil { ui.button = nil; reveal() }
         else if model.upNextCountdown != nil { model.dismissUpNext() }
-        else if ui.showControls && model.isPlaying { hideTask?.cancel(); ui.showControls = false }
+        else if ui.showControls { hideTask?.cancel(); ui.button = nil; ui.showControls = false }
         else { close() }
     }
     @objc private func swipeLeft() {
@@ -423,12 +428,22 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         reveal()
     }
 
+    /// Shows the controls; they fade after 5 seconds without a press, playing or paused. A pop-up menu, a scrub,
+    /// the first load or the "Are you still watching?" question holds them, and the 5 seconds start once it's over.
     private func reveal() {
         ui.showControls = true
         hideTask?.cancel()
         hideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled, let self, self.model.isPlaying, self.ui.menu == nil, self.ui.scrubTime == nil else { return }
+            var quiet = 0.0
+            while quiet < 5 {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, let self else { return }
+                let m = self.model
+                let busy = self.ui.menu != nil || self.ui.scrubTime != nil || m.stillWatching.isAsking
+                    || m.errorMessage != nil || (m.isLoading && m.duration <= 0)
+                quiet = busy ? 0 : quiet + 0.5
+            }
+            guard let self else { return }
             self.ui.button = nil
             self.ui.showControls = false
         }
@@ -514,7 +529,7 @@ private struct EngineOverlay: View {
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             }}.padding(.trailing, 80).padding(.bottom, ui.showControls ? 170 : 80)
         }
-        if ui.showControls || !m.isPlaying {
+        if ui.showControls {
             VStack(alignment: .leading, spacing: 10) {
                 Spacer()
                 HStack(alignment: .bottom) {

@@ -191,6 +191,28 @@ struct StillWatchingCard: View {
         .transition(.opacity)
     }
 }
+
+/// The player's controls hide on their own after this many seconds without a touch (even when paused).
+enum PlayerAutoHide {
+    static let seconds: Double = 5
+
+    /// True while one of the player's pop-up menus (speed, audio & subtitles, sleep timer, more...) is open,
+    /// so the controls underneath don't fade away while someone is choosing.
+    @MainActor static var menuOpen: Bool {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for window in ws.windows where !window.isHidden && contains(menuIn: window, depth: 0) { return true }
+        }
+        return false
+    }
+
+    @MainActor private static func contains(menuIn view: UIView, depth: Int) -> Bool {
+        let name = String(describing: type(of: view))
+        if name.contains("ContextMenuContainer") || name.contains("ContextMenuView") { return true }
+        guard depth < 4 else { return false }
+        return view.subviews.contains { contains(menuIn: $0, depth: depth + 1) }
+    }
+}
 #endif
 
 #if os(tvOS)

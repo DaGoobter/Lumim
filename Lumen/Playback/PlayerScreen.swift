@@ -88,9 +88,11 @@ struct AppleVideoPlayerScreen: View {
     @State private var scrubValue: Double = 0
     @State private var scrubThumb: UIImage?
 
+    /// Keeps the controls up while something is going on: still loading, an error, a sheet open, scrubbing, or the
+    /// "Are you still watching?" question. Being paused does NOT keep them up; they hide after 5 s like always.
     private var pinControls: Bool {
         model == nil || model?.isLoading == true || model?.errorMessage != nil || showInfo || showSubtitleSearch
-            || scrubbing || model?.isPlaying == false || showSyncPlay
+            || scrubbing || showSyncPlay || model?.stillWatching.isAsking == true
     }
 
     var body: some View {
@@ -182,7 +184,13 @@ struct AppleVideoPlayerScreen: View {
                 }
             }
         }
-        .background { InputSpy { model?.stillWatching.userActed() } }
+        .background {
+            InputSpy {
+                model?.stillWatching.userActed()
+                // Any touch while the controls are up starts their 5 s again.
+                if controlsVisible { scheduleHide() }
+            }
+        }
         .animation(.easeInOut(duration: 0.25), value: model?.stillWatching.isAsking)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -214,9 +222,10 @@ struct AppleVideoPlayerScreen: View {
             }
             if let originalBrightness { UIScreen.main.brightness = originalBrightness }
         }
-        .onChange(of: model?.isPlaying) { _, playing in if playing == true { scheduleHide() } }
-        .onChange(of: showInfo) { _, shown in if !shown { scheduleHide() } }
-        .onChange(of: showSubtitleSearch) { _, shown in if !shown { scheduleHide() } }
+        // Play/pause (also from headphones or Control Centre) shows the controls for 5 s.
+        .onChange(of: model?.isPlaying) { _, _ in if !showSubSync { scheduleHide() } }
+        // A sheet, the scrub, the question or loading just ended: the 5 s start now.
+        .onChange(of: pinControls) { _, pinned in if !pinned && !showSubSync { scheduleHide() } }
         .sheet(isPresented: $showSubtitleSearch) {
             if let model, let client = app.client {
                 SubtitleSearchView(model: model, client: client, language: app.trackPrefs.subtitleLanguage)
@@ -248,7 +257,7 @@ struct AppleVideoPlayerScreen: View {
                 }
                 Spacer()
                 if app.showVolumeSlider {
-                    VerticalSlider(value: Binding(get: { Double(volume.level) }, set: { volume.set(Float($0)) }),
+                    VerticalSlider(value: Binding(get: { Double(volume.level) }, set: { volume.set(Float($0)); scheduleHide() }),
                                    systemImage: volume.level == 0 ? "speaker.slash.fill"
                                        : (volume.level < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill"),
                                    label: "Volume")
@@ -451,8 +460,12 @@ struct AppleVideoPlayerScreen: View {
         hideTask?.cancel()
         controlsVisible = true
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, !pinControls else { return }
+            // Wait out an open pop-up menu (speed, audio & subtitles, more...) before fading.
+            repeat {
+                try? await Task.sleep(for: .seconds(PlayerAutoHide.seconds))
+                if Task.isCancelled { return }
+            } while PlayerAutoHide.menuOpen
+            guard !pinControls else { return }
             controlsVisible = false
         }
     }
