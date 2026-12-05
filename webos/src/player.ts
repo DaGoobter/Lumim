@@ -2,7 +2,7 @@
 // that's what gives true Dolby Vision, HDR10, HLG and Atmos, with the TV switching modes by itself. Anything else
 // the server converts (only what has to be), and the TV plays its HLS stream.
 //
-// Remote: OK pauses/plays, ◀ ▶ skip 10 s (hold to go faster), ▼ opens Audio / Subtitles / Info, Back closes.
+// Remote: any key shows the controls (they hide again after 5 s without one, paused too). OK pauses/plays, ◀ ▶ skip 10 s (hold to go faster), ▼ opens Audio / Subtitles / Info, Back closes.
 
 interface Cue { start: number; end: number; text: string; }
 
@@ -410,15 +410,29 @@ const Player = (() => {
             }),
         };
 
-        function showChrome(ms?: number): void {
+        // The controls (title, time bar, buttons, Info) show on any key or pointer movement and hide by themselves
+        // after 5 s without one, paused too. They stay while ◀ ▶ are held, a menu (Audio, Subtitles, Sleep, Watch
+        // Together…) or "Are you still watching?" is open; the 5 s start again once that's over.
+        const HIDE_MS = 5000;
+        let shownAt = 0, busyAt = 0;
+        function armHide(ms: number): void { clearTimeout(hideTimer); hideTimer = window.setTimeout(() => hideChrome(), ms); }
+        function showChrome(): void {
             chrome.classList.remove('off');
             subsEl.classList.add('up');
-            clearTimeout(hideTimer);
-            if (!video.paused || ms) hideTimer = window.setTimeout(hideChrome, ms || 4500);
+            shownAt = Date.now();
+            armHide(HIDE_MS);
         }
-        function hideChrome(): void {
-            if (video.paused) return;   // paused: the time and title stay up
+        function chromeBusy(): boolean { return seekAcc > 0 || Nav.hasModal() || !!stillCancel; }
+        function hideChrome(now?: boolean): void {
+            const t = Date.now();
+            if (!now) {
+                if (chromeBusy()) { busyAt = t; armHide(250); return; }
+                const quiet = Math.min(t - shownAt, t - busyAt, Activity.idleMs());
+                if (quiet < HIDE_MS) { armHide(HIDE_MS - quiet); return; }
+            }
+            clearTimeout(hideTimer);
             chrome.classList.add('off'); subsEl.classList.remove('up');
+            infoBox.classList.add('hidden');
             if (controlsOpen) closeControls();
         }
 
@@ -592,7 +606,7 @@ const Player = (() => {
             items.push(button('Info', toggleInfo, { icon: 'ⓘ' }));
             items.push(button('From Start', () => { seekTo(0); closeControls(); }, { icon: '↺' }));
             items.forEach(b => controls.appendChild(b));
-            showChrome(8000);
+            showChrome();
             Nav.focus(items[0]);
         }
         function closeControls(): void { const c = Nav.current(); controlsOpen = false; if (c && controls.contains(c)) Nav.blur(); clear(controls); }
@@ -696,7 +710,7 @@ const Player = (() => {
             if (closed) return;
             spinner.classList.add('hidden');
             if (!started) {
-                started = true; api.report('start', reportBody()); showChrome(3500);
+                started = true; api.report('start', reportBody()); showChrome();
                 if (pictureSubsSkipped) { pictureSubsSkipped = false; toast('This title’s subtitles are picture-based. Turn them on in ▼ → Subtitles (the server then draws them into the video).', 7000); }
             }
         });
@@ -732,6 +746,9 @@ const Player = (() => {
 
         function onKey(code: number): boolean {
             const cur = Nav.current();
+            // Any key (but Back) brings the controls back and starts their 5 s again.
+            const wasOff = chrome.classList.contains('off');
+            if (code !== Key.BACK && code !== Key.ESC) showChrome();
             const onButton = !!cur && (controls.contains(cur) || skipBox.contains(cur) || upNextBox.contains(cur));
             switch (code) {
                 case Key.PLAY: if (video.paused) togglePause(); return true;
@@ -755,22 +772,21 @@ const Player = (() => {
                 if (code === Key.UP) { changeChannel(1); return true; }
                 if (code === Key.DOWN) { changeChannel(-1); return true; }
                 // OK brings up the buttons (sound, subtitles, info); a second OK pauses.
-                if ((code === Key.OK || code === Key.SPACE) && chrome.classList.contains('off')) { showChrome(); openControls(); return true; }
+                if ((code === Key.OK || code === Key.SPACE) && wasOff) { openControls(); return true; }
             }
             if (onButton) {
-                if (code === Key.UP && controls.contains(cur!)) { closeControls(); showChrome(); return true; }
+                if (code === Key.UP && controls.contains(cur!)) { closeControls(); return true; }
                 if ((code === Key.LEFT || code === Key.RIGHT) && !controls.contains(cur!)) { nudge(code === Key.LEFT ? -1 : 1); return true; }
-                showChrome(controlsOpen ? 8000 : undefined);
                 return false;   // ◀ ▶ OK move between and press the buttons
             }
             switch (code) {
                 case Key.LEFT: nudge(-1); return true;
                 case Key.RIGHT: nudge(1); return true;
                 case Key.OK: case Key.SPACE:
-                    if (chrome.classList.contains('off')) { showChrome(); if (video.paused) togglePause(); } else togglePause();
+                    if (wasOff) { if (video.paused) togglePause(); } else togglePause();
                     return true;
                 case Key.DOWN: openControls(); return true;
-                case Key.UP: showChrome(); return true;
+                case Key.UP: return true;
             }
             return false;
         }
@@ -801,7 +817,7 @@ const Player = (() => {
             onKey: (code) => onKey(code),
             onBack: () => {
                 if (!infoBox.classList.contains('hidden')) { infoBox.classList.add('hidden'); return true; }
-                if (controlsOpen) { closeControls(); hideChrome(); return true; }
+                if (controlsOpen) { closeControls(); hideChrome(true); return true; }
                 close(false);
                 return false;   // Nav pops the player
             },
