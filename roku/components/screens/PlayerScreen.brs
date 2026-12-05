@@ -52,6 +52,7 @@ sub init()
     m.optList.observeField("itemSelected", "onOption")
     m.stillButtons.observeField("buttonSelected", "onStillButton")
     m.stillButtons.buttons = ["Continue", "Stop"]
+    quietVideo(m.video)
     watchVideo()
 
     m.clock = CreateObject("roTimespan")
@@ -84,6 +85,15 @@ end sub
 function nowSecs() as Integer
     return m.clock.TotalSeconds()
 end function
+
+' Huefin draws its own controls: Roku's player must never put up its own bar, trickplay strip or loading bars.
+sub quietVideo(v as Object)
+    v.enableUI = false
+    v.enableTrickPlay = false
+    v.trickPlayBarVisibilityAuto = false
+    v.retrievingBarVisibilityAuto = false
+    v.bufferingBarVisibilityAuto = false
+end sub
 
 sub watchVideo()
     m.video.observeField("state", "onState")
@@ -413,7 +423,7 @@ sub onState()
             m.started = true
             report("Sessions/Playing")
             m.progress.control = "start"
-            showChrome(4)
+            showChrome()
         else
             report("Sessions/Playing/Progress")
         end if
@@ -424,7 +434,7 @@ sub onState()
         end if
     else if st = "paused"
         report("Sessions/Playing/Progress")
-        showChrome(5)
+        if not m.asking then showChrome()
     else if st = "finished"
         if m.isLive then return
         onFinished()
@@ -552,7 +562,7 @@ sub freshVideo()
     v = m.videoHolder.createChild("Video")
     v.width = 1920
     v.height = 1080
-    v.enableUI = false
+    quietVideo(v)
     m.video = v
     watchVideo()
 end sub
@@ -718,7 +728,7 @@ sub sleepNow()
         return
     end if
     if m.video.state = "playing" or m.video.state = "buffering" then m.video.control = "pause"
-    showChrome(5)
+    showChrome()
     toast("Sleep timer: paused.")
 end sub
 
@@ -781,21 +791,27 @@ end sub
 
 ' ---- Controls ----
 
-sub showChrome(secs as Integer)
+' The controls show on any key and hide by themselves after 5 seconds without one, paused or not.
+sub showChrome()
     m.chrome.visible = true
     renderChrome()
+    restartChromeTimer()
+end sub
+
+sub restartChromeTimer()
     m.chromeTimer.control = "stop"
-    m.chromeTimer.duration = secs
+    m.chromeTimer.duration = 5
     m.chromeTimer.control = "start"
 end sub
 
 sub onChromeDone()
-    ' Kept up while paused or picking a spot.
-    if m.video.state = "paused" or m.seekTarget >= 0
-        m.chromeTimer.control = "start"
+    ' Only kept up while picking a spot or while the options are open (the 5 seconds start again when they close).
+    if m.seekTarget >= 0 or m.optionsOpen
+        restartChromeTimer()
         return
     end if
     m.chrome.visible = false
+    m.thumbBox.visible = false
 end sub
 
 function totalSecs() as Float
@@ -831,10 +847,10 @@ sub togglePause()
     st = m.video.state
     if st = "paused"
         m.video.control = "resume"
-        showChrome(3)
+        showChrome()
     else if st = "playing" or st = "buffering"
         m.video.control = "pause"
-        showChrome(5)
+        showChrome()
     end if
 end sub
 
@@ -861,7 +877,7 @@ sub nudge(dir as Integer)
     if target < 0 then target = 0
     if d > 2 and target > d - 2 then target = d - 2
     m.seekTarget = target
-    showChrome(5)
+    showChrome()
     showThumb(target)
     m.seekTimer.control = "stop"
     m.seekTimer.control = "start"
@@ -874,6 +890,7 @@ sub onSeekCommit()
     m.seekAcc = 0
     m.thumbBox.visible = false
     seekTo(target)
+    if m.chrome.visible then restartChromeTimer()
 end sub
 
 sub seekTo(seconds as Dynamic)
@@ -945,6 +962,8 @@ sub closeOptions()
     m.optionsOpen = false
     m.options.visible = false
     if not m.asking then m.top.setFocus(true)
+    ' The controls' 5 seconds start once the options are gone.
+    if m.chrome.visible then restartChromeTimer()
 end sub
 
 sub onOption()
@@ -1120,13 +1139,13 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         openOptions()
         return true
     end if
+    ' Any other key brings the controls back and starts their 5 seconds again.
+    showChrome()
     if m.isLive
         if key = "up" or key = "right"
             changeChannel(1)
         else if key = "down" or key = "left"
             changeChannel(-1)
-        else if key = "OK" or key = "info"
-            showChrome(5)
         else if key = "play"
             togglePause()
         end if
@@ -1140,7 +1159,7 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         p = m.video.position - 10
         if p < 0 then p = 0
         seekTo(p)
-        showChrome(4)
+        showChrome()
     else if key = "OK"
         if m.seekTarget >= 0
             onSeekCommit()
@@ -1157,8 +1176,6 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         togglePause()
     else if key = "down"
         openOptions()
-    else if key = "up"
-        showChrome(5)
     end if
     return true
 end function

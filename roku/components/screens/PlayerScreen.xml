@@ -15,7 +15,7 @@
       <Video id="video" width="1920" height="1080" enableUI="false" />
     </Group>
 
-    <!-- Controls: title, timeline, times. Shown on any key, kept up while paused. -->
+    <!-- Controls: title, timeline, times. Shown on any key, hidden after 5 s without one (paused too). -->
     <Group id="chrome" visible="false">
       <Rectangle translation="[0,690]" width="1920" height="390" color="0x000000B8" />
       <Label id="chromeTitle" translation="[96,740]" width="1500" height="50" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="34" /></Label>
