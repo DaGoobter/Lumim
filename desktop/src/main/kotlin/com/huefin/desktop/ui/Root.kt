@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
@@ -216,10 +218,10 @@ private fun WindowBar() {
                 // Drag here to move the window (windowed); double-click to switch full screen / window.
                 Row(Modifier.weight(1f).fillMaxHeight()
                     .pointerInput(WindowFrame.full) {
-                        if (!WindowFrame.full) androidx.compose.foundation.gestures.detectDragGestures(
+                        if (!WindowFrame.full) detectDragGestures(
                             onDragStart = { WindowFrame.grab() }, onDragEnd = { WindowFrame.windowChanged() }) { c, _ -> c.consume(); WindowFrame.dragTo(emptySet()) }
                     }
-                    .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onDoubleTap = { Nav.changeAppFullscreen(!WindowFrame.full) }) },
+                    .pointerInput(Unit) { detectTapGestures(onDoubleTap = { Nav.changeAppFullscreen(!WindowFrame.full) }) },
                     verticalAlignment = Alignment.CenterVertically) {
                     HuefinMark(20.dp)
                     Spacer(Modifier.width(10.dp))
