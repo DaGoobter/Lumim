@@ -118,18 +118,25 @@ for f in "$OUT"/*.so*; do
         esac >> "$OUT/libs.tsv"
         continue
     fi
+    echo "== $name"
     sys=$(ldconfig -p | awk -v n="$name" '$1==n{print $NF; exit}')
-    pkg=$(dpkg -S "$(readlink -f "$sys")" 2>/dev/null | head -1 | cut -d: -f1) || true
-    [ -z "$pkg" ] && pkg=$(dpkg -S "$sys" | head -1 | cut -d: -f1)
+    real=$(readlink -f "${sys:-/nonexistent}")
+    pkg=
+    for c in "$real" "$sys" "${real/#\/usr\/lib/\/lib}" "${sys/#\/lib/\/usr\/lib}" "*/$(basename "$real")" "*/$name"; do
+        [ -n "$c" ] || continue
+        pkg=$(dpkg -S "$c" 2>/dev/null | head -1 | cut -d: -f1) || true
+        [ -n "$pkg" ] && break
+    done
+    [ -n "$pkg" ] || { echo "Which package has $name? ($sys -> $real)"; exit 1; }
     ver=$(dpkg-query -W -f='${Version}' "$pkg")
     src=$(dpkg-query -W -f='${source:Package}' "$pkg"); srcver=$(dpkg-query -W -f='${source:Version}' "$pkg")
     url=$(dpkg-query -W -f='${Homepage}' "$pkg")
     mkdir -p "$OUT/licenses/$pkg"
-    cp "/usr/share/doc/$pkg/copyright" "$OUT/licenses/$pkg/copyright"
-    lic=$(grep -oE '^License: *[^ ]+' "/usr/share/doc/$pkg/copyright" | sed 's/^License: *//' | sort -u | paste -sd' ' -)
+    cp -L "/usr/share/doc/$pkg/copyright" "$OUT/licenses/$pkg/copyright" || { echo "No copyright file for $pkg ($name)"; exit 1; }
+    lic=$(grep -oE '^License: *[^ ]+' "$OUT/licenses/$pkg/copyright" | sed 's/^License: *//' | sort -u | paste -sd' ' -) || true
     if [ -z "$lic" ]; then   # not a machine-readable copyright file: name the licences it mentions
         lic=$(grep -oE 'Lesser General Public|Library General Public|GNU General Public|Mozilla Public|MIT|BSD|ISC|zlib|Apache' "/usr/share/doc/$pkg/copyright" \
-              | sed 's/Lesser General Public\|Library General Public/LGPL/; s/GNU General Public/GPL/; s/Mozilla Public/MPL/' | sort -u | paste -sd' ' -)
+              | sed 's/Lesser General Public\|Library General Public/LGPL/; s/GNU General Public/GPL/; s/Mozilla Public/MPL/' | sort -u | paste -sd' ' -) || true
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$pkg" "$ver" "$lic" "$url" >> "$OUT/libs.tsv"
     echo "  $name  <- $pkg $ver  [$lic]  $url  (source package: $src $srcver)" >> "$OUT/LIBMPV-BUILD-INFO.txt"
