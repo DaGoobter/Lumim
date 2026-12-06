@@ -35,7 +35,10 @@ fun main() {
             .build()
     }
     application {
-        val state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition.PlatformDefault)
+        // Opens full screen (no title bar); a bar slides down from the top edge when the pointer goes there.
+        // Choosing "Window" on that bar (or F11) keeps Huefin in a normal window from then on.
+        val state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition.PlatformDefault,
+            placement = if (Nav.appFullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating)
         Nav.window = state
         Window(onCloseRequest = { Nav.player?.close(); exitApplication() }, state = state, title = "Huefin",
             icon = painterResource("huefin.png"),
@@ -43,6 +46,7 @@ fun main() {
                 if (e.type != KeyEventType.KeyDown) return@Window false
                 val p = Nav.player
                 when {
+                    e.key == Key.F11 -> { Nav.setAppFullscreen(!Nav.appFullscreen); true }
                     p != null -> Nav.playerKey(e.key)
                     e.key == Key.Escape && Nav.canGoBack -> { Nav.back(); true }
                     else -> false

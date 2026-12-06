@@ -69,7 +69,10 @@ object Nav {
         player?.close()
         val p = PlayerController(item, startTicks) {
             player = null
-            window?.let { w -> placementBeforePlayer?.let { w.placement = it }; placementBeforePlayer = null }
+            window?.let { w ->
+                if (appFullscreen) w.placement = WindowPlacement.Fullscreen else placementBeforePlayer?.let { w.placement = it }
+                placementBeforePlayer = null
+            }
         }
         player = p
         p.start()
@@ -88,9 +91,18 @@ object Nav {
         }
     }
 
+    /** Huefin itself full screen (not just the player): remembered between launches. */
+    var appFullscreen by mutableStateOf(com.huefin.desktop.core.Prefs.bool("appFullscreen", true))
+        private set
+    fun setAppFullscreen(on: Boolean) {
+        appFullscreen = on
+        com.huefin.desktop.core.Prefs.set("appFullscreen", on)
+        if (player == null) window?.placement = if (on) WindowPlacement.Fullscreen else WindowPlacement.Maximized
+    }
+
     fun toggleFullscreen() {
         val w = window ?: return
-        if (w.placement == WindowPlacement.Fullscreen) w.placement = placementBeforePlayer ?: WindowPlacement.Floating
+        if (w.placement == WindowPlacement.Fullscreen) w.placement = placementBeforePlayer?.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Maximized
         else { placementBeforePlayer = w.placement; w.placement = WindowPlacement.Fullscreen }
     }
 
@@ -133,6 +145,7 @@ fun HuefinRoot() {
                     NowPlayingContent { com.huefin.desktop.player.AudioPlayer.showNowPlaying = false }
                 }
                 Nav.player?.let { PlayerScreen(it) }
+                if (Nav.player == null) WindowBar()
                 NoticeOverlay()
             }
         }
@@ -181,6 +194,60 @@ private fun MainScaffold() {
 }
 
 val TopBarHeight = 88.dp
+
+/**
+ * Full screen there's no Windows title bar: move the pointer to the very top edge and this bar slides down with
+ * minimise, "Window" (back to a normal window) and close. It slides away again a moment after the pointer leaves.
+ */
+@Composable
+private fun WindowBar() {
+    if (Nav.window?.placement != WindowPlacement.Fullscreen) return
+    val edge = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val bar = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val atEdge by edge.collectIsHoveredAsState()
+    val onBar by bar.collectIsHoveredAsState()
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(atEdge, onBar) {
+        if (atEdge || onBar) show = true
+        else { kotlinx.coroutines.delay(700); show = false }
+    }
+    Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(4.dp).hoverable(edge))
+        androidx.compose.animation.AnimatedVisibility(show,
+            enter = androidx.compose.animation.slideInVertically { -it } + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut()) {
+            Row(
+                Modifier.fillMaxWidth().height(40.dp).hoverable(bar)
+                    .background(Hue.night.copy(alpha = 0.92f)).border(1.dp, Color.White.copy(alpha = 0.06f))
+                    .padding(start = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HuefinMark(20.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("Huefin", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
+                WindowBarButton(Icons.Filled.Minimize, "Minimise") { Nav.window?.isMinimized = true }
+                WindowBarButton(Icons.Filled.FullscreenExit, "Window (F11)") { Nav.setAppFullscreen(false) }
+                WindowBarButton(Icons.Filled.Close, "Close", danger = true) {
+                    Nav.awtWindow?.let { w -> w.dispatchEvent(java.awt.event.WindowEvent(w, java.awt.event.WindowEvent.WINDOW_CLOSING)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WindowBarButton(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    run {
+        Box(
+            Modifier.width(52.dp).fillMaxHeight()
+                .background(if (hovered) (if (danger) Color(0xFFC42B1C) else Color.White.copy(alpha = 0.1f)) else Color.Transparent)
+                .hoverable(hover).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, label, Modifier.size(18.dp), tint = Color.White) }
+    }
+}
 
 /** The logo, the sections in a floating glass pill, and you (settings). */
 @Composable
