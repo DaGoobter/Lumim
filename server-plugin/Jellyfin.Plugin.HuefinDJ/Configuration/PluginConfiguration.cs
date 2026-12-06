@@ -1,0 +1,21 @@
+using MediaBrowser.Model.Plugins;
+
+namespace Jellyfin.Plugin.HuefinDJ.Configuration;
+
+public class PluginConfiguration : BasePluginConfiguration
+{
+    /// <summary>The voice used when an app doesn't ask for one. Mixes look like "af_heart(2)+af_bella".</summary>
+    public string DefaultVoice { get; set; } = "af_heart";
+
+    /// <summary>Talking pace when an app doesn't ask for one. Radio hosts talk a touch quicker than narrators.</summary>
+    public double DefaultSpeed { get; set; } = 1.1;
+
+    /// <summary>Download the voice model as soon as the server starts, instead of on the first DJ line.</summary>
+    public bool DownloadOnStartup { get; set; } = true;
+
+    /// <summary>How many generated lines to keep on disk, so repeated intros come back instantly.</summary>
+    public int CacheSize { get; set; } = 300;
+
+    /// <summary>CPU threads for the voice. 0 picks automatically (half the cores, at most 4).</summary>
+    public int Threads { get; set; }
+}

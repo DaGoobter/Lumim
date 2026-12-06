@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Huefin DJ</title>
+</head>
+<body>
+<div id="HuefinDJConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <h2 class="sectionTitle">Huefin DJ</h2>
+            <p>Gives the DJ in every Huefin app on this server a natural voice. The voice runs right here on your server, free and private. Nothing to set up in the apps: they find it on their own.</p>
+            <div class="verticalSection" style="margin:1em 0 2em;">
+                <div id="hdjStatus" class="fieldDescription" style="font-size:1.1em;">Checking the voice…</div>
+            </div>
+            <form id="HuefinDJConfigForm">
+                <div class="selectContainer">
+                    <label class="selectLabel" for="DefaultVoice">Voice</label>
+                    <select is="emby-select" id="DefaultVoice" name="DefaultVoice" class="emby-select-withcolor emby-select">
+                        <option value="af_heart">Heart (warm, female)</option>
+                        <option value="af_heart(2)+af_bella">Heart + Bella (bright, female)</option>
+                        <option value="af_bella">Bella (energetic, female)</option>
+                        <option value="af_nicole">Nicole (soft, female)</option>
+                        <option value="af_nova">Nova (crisp, female)</option>
+                        <option value="am_puck">Puck (lively, male)</option>
+                        <option value="am_michael">Michael (smooth, male)</option>
+                        <option value="am_michael+am_puck">Michael + Puck (radio, male)</option>
+                        <option value="am_fenrir">Fenrir (deep, male)</option>
+                        <option value="bm_george">George (British, male)</option>
+                        <option value="bf_emma">Emma (British, female)</option>
+                    </select>
+                    <div class="fieldDescription">Used when a Huefin app hasn't picked its own voice.</div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="DefaultSpeed">Talking pace</label>
+                    <input id="DefaultSpeed" name="DefaultSpeed" type="number" is="emby-input" min="0.8" max="1.4" step="0.05" />
+                    <div class="fieldDescription">1.0 is normal; 1.1 sounds most like radio.</div>
+                </div>
+                <div style="margin:0 0 2em;">
+                    <button is="emby-button" type="button" id="hdjTest" class="raised button-alt block emby-button"><span>Hear it</span></button>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="DownloadOnStartup" name="DownloadOnStartup" type="checkbox" is="emby-checkbox" />
+                        <span>Get the voice ready when the server starts</span>
+                    </label>
+                    <div class="fieldDescription checkboxFieldDescription">The voice model (about 320 MB) downloads once. Otherwise it downloads the first time the DJ talks.</div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="Threads">CPU threads</label>
+                    <input id="Threads" name="Threads" type="number" is="emby-input" min="0" max="32" />
+                    <div class="fieldDescription">0 picks automatically. More threads make lines faster but use more of the server while the DJ talks. Takes effect after a restart.</div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="CacheSize">Lines to remember</label>
+                    <input id="CacheSize" name="CacheSize" type="number" is="emby-input" min="20" max="5000" />
+                    <div class="fieldDescription">Recently spoken lines are kept on disk so repeats play instantly.</div>
+                </div>
+                <div>
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '31488551-796e-4d67-b595-7aa340e112a7';
+            var page = document.querySelector('#HuefinDJConfigPage');
+            var timer = null;
+
+            function auth() {
+                return { 'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() + '"', 'Content-Type': 'application/json' };
+            }
+
+            function describe(s) {
+                if (s.Ready) { return '✅ The DJ voice is ready (' + s.Voices.length + ' voices).'; }
+                if (s.State === 'downloading') { return '⬇️ Downloading the voice model… ' + Math.round(s.Progress * 100) + '%'; }
+                if (s.State === 'loading') { return '⏳ Loading the voice…'; }
+                if (s.State === 'error') { return '⚠️ The voice couldn\'t start: ' + (s.Error || 'unknown error') + '. Check the server log for "Huefin DJ".'; }
+                return '⏳ Getting the voice ready…';
+            }
+
+            function poll() {
+                fetch(ApiClient.getUrl('HuefinDJ/Status'), { headers: auth() })
+                    .then(function (r) { return r.json(); })
+                    .then(function (s) {
+                        page.querySelector('#hdjStatus').textContent = describe(s);
+                        clearTimeout(timer);
+                        if (!s.Ready && s.State !== 'error') { timer = setTimeout(poll, 2000); }
+                    })
+                    .catch(function () { page.querySelector('#hdjStatus').textContent = 'Couldn\'t reach Huefin DJ.'; });
+            }
+
+            page.addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    page.querySelector('#DefaultVoice').value = config.DefaultVoice;
+                    page.querySelector('#DefaultSpeed').value = config.DefaultSpeed;
+                    page.querySelector('#DownloadOnStartup').checked = config.DownloadOnStartup;
+                    page.querySelector('#Threads').value = config.Threads;
+                    page.querySelector('#CacheSize').value = config.CacheSize;
+                    Dashboard.hideLoadingMsg();
+                });
+                poll();
+            });
+
+            page.addEventListener('pagehide', function () { clearTimeout(timer); });
+
+            page.querySelector('#hdjTest').addEventListener('click', function () {
+                var btn = this;
+                btn.disabled = true;
+                fetch(ApiClient.getUrl('HuefinDJ/v1/audio/speech'), {
+                    method: 'POST', headers: auth(),
+                    body: JSON.stringify({
+                        input: "Hey, it's your Huefin DJ. [pause:0.4s] Let's get some music going.",
+                        voice: page.querySelector('#DefaultVoice').value,
+                        speed: parseFloat(page.querySelector('#DefaultSpeed').value) || 1.1,
+                        response_format: 'mp3'
+                    })
+                }).then(function (r) {
+                    if (!r.ok) { return r.text().then(function (t) { throw new Error(t); }); }
+                    return r.blob();
+                }).then(function (b) {
+                    new Audio(URL.createObjectURL(b)).play();
+                }).catch(function (e) {
+                    Dashboard.alert('The DJ couldn\'t talk yet: ' + e.message);
+                }).finally(function () { btn.disabled = false; poll(); });
+            });
+
+            page.querySelector('#HuefinDJConfigForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    config.DefaultVoice = page.querySelector('#DefaultVoice').value;
+                    config.DefaultSpeed = parseFloat(page.querySelector('#DefaultSpeed').value) || 1.1;
+                    config.DownloadOnStartup = page.querySelector('#DownloadOnStartup').checked;
+                    config.Threads = parseInt(page.querySelector('#Threads').value, 10) || 0;
+                    config.CacheSize = parseInt(page.querySelector('#CacheSize').value, 10) || 300;
+                    ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
+                });
+                return false;
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>

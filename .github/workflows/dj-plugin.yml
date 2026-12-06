@@ -1,0 +1,109 @@
+name: Build Huefin DJ plugin
+on:
+  workflow_dispatch:
+  push:
+    paths: ['server-plugin/**', '.github/workflows/dj-plugin.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      zip: ${{ steps.pkg.outputs.ZIP }}
+      version: ${{ steps.ver.outputs.v }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - id: ver
+        run: echo "v=1.0.${{ github.run_number }}.0" >> "$GITHUB_OUTPUT"
+      - id: pkg
+        run: server-plugin/package.sh "${{ steps.ver.outputs.v }}" "https://github.com/${{ github.repository }}/releases/download/huefin-dj"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: huefin-dj
+          path: |
+            server-plugin/pkg/
+            server-plugin/manifest.json
+            server-plugin/huefin-dj_*.zip
+      # The model is shared by the tests below.
+      - name: Fetch the voice model once
+        run: mkdir -p model && curl -sSL -o model/kokoro.onnx https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/download/v2.0.0/kokoro.onnx && ls -la model
+      - uses: actions/upload-artifact@v4
+        with: { name: model, path: model/kokoro.onnx, retention-days: 1 }
+
+  voice-test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest, ubuntu-24.04-arm] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - uses: actions/download-artifact@v4
+        with: { name: huefin-dj, path: art }
+      - uses: actions/download-artifact@v4
+        with: { name: model, path: data }
+      - name: Speak a DJ line from the packaged plugin folder
+        shell: bash
+        run: |
+          dotnet build server-plugin/VoiceTest -c Release -o vt
+          dotnet vt/VoiceTest.dll art/pkg data
+      - uses: actions/upload-artifact@v4
+        with: { name: 'voice-samples-${{ matrix.os }}', path: '*.wav' }
+
+  jellyfin-test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: huefin-dj, path: art }
+      - name: Boot Jellyfin 10.11 with the plugin and have the DJ talk
+        run: |
+          set -euo pipefail
+          V="${{ needs.build.outputs.version }}"
+          mkdir -p config/plugins/"Huefin DJ_$V" config/plugins/configurations cache media
+          unzip -q art/huefin-dj_*.zip -d config/plugins/"Huefin DJ_$V"
+          sudo chown -R 1001:1001 config cache media || true
+          docker run -d --name jf --user 1001:1001 -p 8096:8096 -v "$PWD/config:/config" -v "$PWD/cache:/cache" -v "$PWD/media:/media" jellyfin/jellyfin:10.11.11 || \
+          docker run -d --name jf --user 1001:1001 -p 8096:8096 -v "$PWD/config:/config" -v "$PWD/cache:/cache" -v "$PWD/media:/media" jellyfin/jellyfin:latest
+          for i in $(seq 1 60); do curl -sf http://localhost:8096/health && break; sleep 3; done; echo
+          H='Authorization: MediaBrowser Client="ci", Device="ci", DeviceId="ci", Version="1.0"'
+          curl -sf -X POST -H "$H" -H 'Content-Type: application/json' http://localhost:8096/Startup/Configuration -d '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}'
+          curl -sf -H "$H" http://localhost:8096/Startup/User >/dev/null || true
+          curl -sf -X POST -H "$H" -H 'Content-Type: application/json' http://localhost:8096/Startup/User -d '{"Name":"ci","Password":"ci-pass-123"}'
+          curl -sf -X POST -H "$H" http://localhost:8096/Startup/Complete
+          TOKEN=$(curl -sf -X POST -H "$H" -H 'Content-Type: application/json' http://localhost:8096/Users/AuthenticateByName -d '{"Username":"ci","Pw":"ci-pass-123"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["AccessToken"])')
+          A="Authorization: MediaBrowser Client=\"ci\", Device=\"ci\", DeviceId=\"ci\", Version=\"1.0\", Token=\"$TOKEN\""
+          echo "--- plugins"; curl -sf -H "$A" http://localhost:8096/Plugins | python3 -m json.tool | grep -E '"Name"|"Status"|"Version"'
+          echo "--- status"
+          for i in $(seq 1 90); do S=$(curl -s -H "$A" http://localhost:8096/HuefinDJ/Status); echo "$S" | cut -c1-200; echo "$S" | grep -q '"Ready":true' && break; echo "$S" | grep -q '"State":"error"' && break; sleep 4; done
+          echo "--- speech"
+          curl -s -o dj.mp3 -w '%{http_code} %{content_type} %{size_download}\n' -X POST -H "$A" -H 'Content-Type: application/json' \
+            http://localhost:8096/HuefinDJ/v1/audio/speech -d '{"input":"Welcome back to Huefin radio. [pause:0.4s] Here comes a good one.","voice":"am_michael+am_puck","speed":1.1,"response_format":"mp3"}' | tee r.txt
+          echo "--- config page"; curl -s -o /dev/null -w '%{http_code}\n' -H "$A" "http://localhost:8096/web/configurationpage?name=Huefin%20DJ"
+          echo "--- unauthenticated must be refused"; curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8096/HuefinDJ/Status | tee u.txt
+          grep -q '^200 audio/mpeg' r.txt && grep -qE '^(401|403)' u.txt
+      - if: always()
+        run: docker logs jf 2>&1 | grep -iE "huefin|kokoro|plugin|error|exception" | head -80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: jellyfin-dj-sample, path: dj.mp3 }
+
+  publish:
+    needs: [build, voice-test, jellyfin-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: huefin-dj, path: art }
+      - name: Publish to the "huefin-dj" release (Jellyfin plugin repository)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view huefin-dj >/dev/null 2>&1 || gh release create huefin-dj --title "Huefin DJ – Jellyfin plugin" --notes "Add this repository in Jellyfin (Dashboard → Plugins → Repositories): https://github.com/${{ github.repository }}/releases/download/huefin-dj/manifest.json — then install Huefin DJ from the Catalog." --prerelease
+          for old in $(gh release view huefin-dj --json assets -q '.assets[].name' | grep '^huefin-dj_.*\.zip$' || true); do gh release delete-asset huefin-dj "$old" -y; done
+          gh release upload huefin-dj art/huefin-dj_*.zip art/manifest.json --clobber

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Builds the Huefin DJ plugin zip and the Jellyfin repository manifest.
+# Usage: package.sh <version e.g. 1.0.12.0> <download-base-url>
+set -euo pipefail
+VERSION="$1"; BASE="$2"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OUT="$HERE/out"; PKG="$HERE/pkg"; rm -rf "$OUT" "$PKG"; mkdir -p "$PKG"
+dotnet publish "$HERE/Jellyfin.Plugin.HuefinDJ/Jellyfin.Plugin.HuefinDJ.csproj" -c Release -o "$OUT" \
+  -p:Version="$VERSION" -p:AssemblyVersion="$VERSION" -p:FileVersion="$VERSION"
+for f in Jellyfin.Plugin.HuefinDJ.dll KokoroSharp.dll MisakiSharp.dll Microsoft.ML.OnnxRuntime.dll NAudio.Core.dll NAudio.WinMM.dll NumSharp.dll System.Numerics.Tensors.dll; do
+  [ -f "$OUT/$f" ] && cp "$OUT/$f" "$PKG/" || echo "note: $f not in build output"
+done
+for rid in linux-x64 linux-arm64 win-x64 win-arm64 osx-arm64 osx-x64; do
+  src="$OUT/runtimes/$rid/native"; [ -d "$src" ] || continue
+  mkdir -p "$PKG/runtimes/$rid/native"
+  find "$src" -maxdepth 1 -type f \( -name '*onnxruntime*' \) ! -name '*.lib' -exec cp {} "$PKG/runtimes/$rid/native/" \;
+done
+mkdir -p "$PKG/voices"
+find "$OUT/voices" -maxdepth 1 -name '*.npy' -exec cp {} "$PKG/voices/" \;
+cp "$OUT/voices/LICENSE" "$PKG/voices/LICENSE" 2>/dev/null || true
+ls "$PKG/voices" | grep -c npy
+ZIP="huefin-dj_${VERSION}.zip"
+(cd "$PKG" && rm -f "$HERE/$ZIP" && zip -qr -9 "$HERE/$ZIP" .)
+MD5=$(md5sum "$HERE/$ZIP" | cut -d' ' -f1)
+NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+cat > "$HERE/manifest.json" <<JSON
+[
+  {
+    "guid": "31488551-796e-4d67-b595-7aa340e112a7",
+    "name": "Huefin DJ",
+    "description": "A natural-sounding DJ voice for Huefin's music stations, generated on your server.",
+    "overview": "Gives the DJ in every Huefin app on this server a natural voice (Kokoro), free and private. Huefin apps find it automatically.",
+    "owner": "DaGoobter",
+    "category": "General",
+    "versions": [
+      {
+        "version": "$VERSION",
+        "changelog": "Huefin DJ voice on your server.",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "$BASE/$ZIP",
+        "checksum": "$MD5",
+        "timestamp": "$NOW"
+      }
+    ]
+  }
+]
+JSON
+du -sh "$PKG" "$HERE/$ZIP"
+echo "ZIP=$ZIP" >> "${GITHUB_OUTPUT:-/dev/null}"

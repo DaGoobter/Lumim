@@ -5,3 +5,9 @@ Payload/
 .DS_Store
 xcuserdata/
 Lumen/Info.plist
+server-plugin/out/
+server-plugin/pkg/
+server-plugin/*.zip
+server-plugin/manifest.json
+server-plugin/**/bin/
+server-plugin/**/obj/
