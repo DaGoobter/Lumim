@@ -94,7 +94,7 @@ object Nav {
     /** Huefin itself full screen (not just the player): remembered between launches. */
     var appFullscreen by mutableStateOf(com.huefin.desktop.core.Prefs.bool("appFullscreen", true))
         private set
-    fun setAppFullscreen(on: Boolean) {
+    fun changeAppFullscreen(on: Boolean) {
         appFullscreen = on
         com.huefin.desktop.core.Prefs.set("appFullscreen", on)
         if (player == null) window?.placement = if (on) WindowPlacement.Fullscreen else WindowPlacement.Maximized
@@ -226,7 +226,7 @@ private fun WindowBar() {
                 Spacer(Modifier.width(10.dp))
                 Text("Huefin", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
                 WindowBarButton(Icons.Filled.Minimize, "Minimise") { Nav.window?.isMinimized = true }
-                WindowBarButton(Icons.Filled.FullscreenExit, "Window (F11)") { Nav.setAppFullscreen(false) }
+                WindowBarButton(Icons.Filled.FullscreenExit, "Window (F11)") { Nav.changeAppFullscreen(false) }
                 WindowBarButton(Icons.Filled.Close, "Close", danger = true) {
                     Nav.awtWindow?.let { w -> w.dispatchEvent(java.awt.event.WindowEvent(w, java.awt.event.WindowEvent.WINDOW_CLOSING)) }
                 }

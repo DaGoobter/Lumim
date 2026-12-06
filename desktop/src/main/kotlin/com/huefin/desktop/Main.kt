@@ -46,7 +46,7 @@ fun main() {
                 if (e.type != KeyEventType.KeyDown) return@Window false
                 val p = Nav.player
                 when {
-                    e.key == Key.F11 -> { Nav.setAppFullscreen(!Nav.appFullscreen); true }
+                    e.key == Key.F11 -> { Nav.changeAppFullscreen(!Nav.appFullscreen); true }
                     p != null -> Nav.playerKey(e.key)
                     e.key == Key.Escape && Nav.canGoBack -> { Nav.back(); true }
                     else -> false
