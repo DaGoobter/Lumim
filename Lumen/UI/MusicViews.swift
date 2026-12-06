@@ -8,7 +8,7 @@ struct MusicLibraryView: View {
     let library: BaseItem
 
     enum MusicSection: String, CaseIterable, Identifiable {
-        case forYou = "For You", albums = "Albums", artists = "Artists", songs = "Songs", playlists = "Playlists"
+        case forYou = "Home", albums = "Albums", artists = "Artists", songs = "Songs", playlists = "Playlists"
         var id: String { rawValue }
     }
 
