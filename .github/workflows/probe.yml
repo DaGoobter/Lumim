@@ -7,10 +7,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '9.0.x' }
-      - run: cd p && dotnet build -c Release 2>&1 | tail -5; dotnet bin/Release/net9.0/p.dll
-      - if: always()
-        run: cd p && ls -la bin/Release/net9.0/ bin/Release/net9.0/runtimes/*/native | head -60; find ~/.nuget/packages -maxdepth 2 | grep -i -E "kokoro|misaki|onnx"
-      - if: always()
-        run: curl -s https://api.nuget.org/v3-flatcontainer/jellyfin.controller/index.json | tail -c 400
-      - if: always()
-        run: curl -s https://api.nuget.org/v3-flatcontainer/kokorosharp.cpu/index.json | tail -c 200; find ~/.nuget/packages/kokorosharp* -name "*.md" -o -name "*.nuspec" | head; cat ~/.nuget/packages/kokorosharp/*/kokorosharp.nuspec | head -40
+      - run: cd p && dotnet build -c Release 2>&1 | tail -2
+      - run: dotnet tool install -g ilspycmd 2>&1 | tail -1
+      - run: |
+          D=p/bin/Release/net9.0
+          for t in KokoroSharp.KokoroLoader KokoroSharp.KokoroVoiceManager KokoroSharp.KokoroWavSynthesizer KokoroSharp.KokoroTTS KokoroSharp.Processing.KokoroTTSPipelineConfig KokoroSharp.Processing.PauseAfterSegmentStrategy KokoroSharp.KokoroPlayback; do echo "######## $t"; ilspycmd -t $t $D/KokoroSharp.dll 2>&1 | head -220; done
+      - run: ls -la p/bin/Release/net9.0/voices | head; ls p/bin/Release/net9.0/voices | wc -l; ls p/bin/Release/net9.0/runtimes; ls p/bin/Release/net9.0/runtimes/win-x64/native
