@@ -487,7 +487,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
     suspend fun waitUntilReady() { repeat(225) { if (!loading || closed) return; delay(200) } }
     suspend fun switchItem(next: BaseItem, startTicks: Long) { if (!closed) { report("Sessions/Playing/Stopped", true); load(next, startTicks) } }
     fun seekBy(sec: Int) = seekTo(positionMs + sec * 1000L)
-    fun setSpeed(s: Double) { speed = s; mp?.set("speed", "%.2f".format(java.util.Locale.US, s)) }
+    fun changeSpeed(s: Double) { speed = s; mp?.set("speed", "%.2f".format(java.util.Locale.US, s)) }
     /** Plays another version of this title (4K, 1080p, ...) from where it is now. */
     fun chooseVersion(id: String) { if (id != versionId) { chosenVersion = id; restartHere() } }
     /** A quality limit for this video only (null: back to your setting); the server converts when the file is above it. */

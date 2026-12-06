@@ -276,7 +276,7 @@ private fun SpeedMenu(p: PlayerController, onOpen: (Boolean) -> Unit) {
         DropdownMenu(open, { open = false; onOpen(false) }) {
             MenuHeader("Speed")
             listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0).forEach { s ->
-                DropdownMenuItem({ Text(checked(s == p.speed, label(s))) }, { p.setSpeed(s); open = false; onOpen(false) })
+                DropdownMenuItem({ Text(checked(s == p.speed, label(s))) }, { p.changeSpeed(s); open = false; onOpen(false) })
             }
         }
     }

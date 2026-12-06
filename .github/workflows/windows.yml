@@ -75,7 +75,16 @@ jobs:
           (cd libmpv-sources && 7z a -tzip ../Huefin-Engine-LGPL-sources.zip . > /dev/null) && ls -la Huefin-Engine-LGPL-sources.zip
 
       - name: Build installer
-        run: gradle packageMsi packageExe --stacktrace --console=plain
+        run: gradle packageMsi packageExe createDistributable --stacktrace --console=plain
+
+      # The Microsoft Store package. The Store signs it after review, so it installs with no SmartScreen warning.
+      - name: Microsoft Store package (MSIX)
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
+        run: ./packaging/msix/make-msix.ps1 -AppDir build/compose/binaries/main/app/Huefin -Version $env:HUEFIN_VERSION -Out Huefin.msix
 
       - name: Libraries inside the app (for the licence list)
         run: |
@@ -114,6 +123,7 @@ jobs:
           path: |
             desktop/build/compose/binaries/main/msi/*.msi
             desktop/build/compose/binaries/main/exe/*.exe
+            desktop/Huefin.msix
           retention-days: 30
 
       - name: Publish to the "windows-latest" release (direct download link)
