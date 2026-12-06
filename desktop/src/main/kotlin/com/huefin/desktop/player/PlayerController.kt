@@ -37,7 +37,7 @@ data class Track(val id: String, val label: String, val selected: Boolean, val l
  * Picture: with Windows HDR on, HDR10 / HDR10+ / HLG go to the screen as real HDR; with it off they're tone-mapped
  * properly. Dolby Vision is reshaped from its own metadata (true colours for Profile 5, the DV grade for 7 and 8).
  */
-class PlayerController(start: BaseItem, private val startTicks: Long, val onClose: () -> Unit) {
+class PlayerController(start: BaseItem, private val startTicks: Long, startVersion: String? = null, val onClose: () -> Unit) {
     companion object {
         var active: PlayerController? = null
         /** Ask after this many episodes in a row start by themselves, or after this long on a live channel, with no input. */
@@ -124,7 +124,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
     /** Every version of this title on the server (4K, 1080p, ...) and the one playing. */
     var versions by mutableStateOf<List<com.huefin.desktop.core.MediaSource>>(emptyList()); private set
     var versionId by mutableStateOf<String?>(null); private set
-    private var chosenVersion: String? = null
+    private var chosenVersion: String? = startVersion
     /** Quality limit for this video only (bits per second); null = your setting in Settings. */
     var qualityCap by mutableStateOf<Int?>(null); private set
     var speed by mutableStateOf(1.0); private set

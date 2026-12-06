@@ -213,6 +213,7 @@ sub play(a as Object)
     p = CreateObject("roSGNode", "PlayerScreen")
     params = { item: a.item, startTicks: 0 }
     if a.startTicks <> invalid then params.startTicks = a.startTicks
+    if a.mediaSourceId <> invalid then params.mediaSourceId = a.mediaSourceId
     if a.queue <> invalid
         ' A playlist: played in order (next / previous in the player's options).
         params.queue = kept

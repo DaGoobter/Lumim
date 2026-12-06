@@ -351,8 +351,18 @@ struct TVDetailView: View {
     @State private var season: BaseItem?
     @State private var episodes: [BaseItem] = []
     @State private var similar: [BaseItem] = []
+    /// The version Play uses when the server has more than one (4K and 1080p, say).
+    @State private var version: String?
 
     private var i: BaseItem { item ?? start }
+    private var source: MediaSource? { i.mediaSources?.first(where: { $0.id == version }) ?? i.mediaSources?.first }
+    private func versionLabel(_ s: MediaSource) -> String {
+        var parts: [String] = []
+        if let n = s.name, !n.isEmpty { parts.append(n) }
+        if let h = s.videoStream?.height { let r = h >= 2000 ? "4K" : h >= 1000 ? "1080p" : "\(h)p"; if !parts.contains(where: { $0.contains(r) }) { parts.append(r) } }
+        if let size = s.size { parts.append(String(format: "%.1f GB", Double(size) / 1_073_741_824)) }
+        return parts.isEmpty ? "Version" : parts.joined(separator: " · ")
+    }
     private var showId: String? { i.isSeries ? i.id : (i.type == "Season" ? i.seriesId : nil) }
 
     var body: some View {
@@ -366,7 +376,7 @@ struct TVDetailView: View {
                         if let logo = app.client?.logoURL(for: i), i.type != "Episode" { TVImage(url: logo, contentMode: .fit).frame(maxWidth: 480, maxHeight: 140, alignment: .leading) }
                         else { Text(i.displayTitle).font(.system(size: 50, weight: .black)) }
                         if let e = i.episodeLabel { Text(e).font(.sora(.headline)) }
-                        Text(([i.productionYear.map(String.init), i.officialRating, i.runtimeText, i.communityRating.map { String(format: "★ %.1f", $0) }].compactMap { $0 } + (i.mediaSources?.first?.badges ?? [])).joined(separator: "  ·  "))
+                        Text(([i.productionYear.map(String.init), i.officialRating, i.runtimeText, i.communityRating.map { String(format: "★ %.1f", $0) }].compactMap { $0 } + (source?.badges ?? [])).joined(separator: "  ·  "))
                             .foregroundStyle(.secondary)
                         Text(i.overview ?? "").font(.sora(.callout)).lineLimit(4).frame(maxWidth: 900, alignment: .leading)
                         HStack(spacing: 30) {
@@ -374,7 +384,16 @@ struct TVDetailView: View {
                                 Button { Task { await play() } } label: { Label((i.progress ?? 0) > 0 ? "Resume" : "Play", systemImage: "play.fill") }.hueAction(primary: true)
                             }
                             if (i.progress ?? 0) > 0 {
-                                Button { AppRouter.shared.playRequest = PlaybackRequest(item: i, startTicks: 0) } label: { Label("From Start", systemImage: "arrow.counterclockwise") }.hueAction()
+                                Button { AppRouter.shared.playRequest = PlaybackRequest(item: i, startTicks: 0, mediaSourceId: version) } label: { Label("From Start", systemImage: "arrow.counterclockwise") }.hueAction()
+                            }
+                            if i.isPlayable, let sources = i.mediaSources, sources.count > 1, let current = source {
+                                Menu {
+                                    ForEach(sources, id: \.id) { s in
+                                        Button { version = s.id } label: {
+                                            if s.id == current.id { Label(versionLabel(s), systemImage: "checkmark") } else { Text(versionLabel(s)) }
+                                        }
+                                    }
+                                } label: { Label(versionLabel(current), systemImage: "film.stack") }
                             }
                             Button { Task { await toggleWatched() } } label: {
                                 Image(systemName: i.userData?.played == true ? "checkmark.circle.fill" : "checkmark.circle")
@@ -453,7 +472,7 @@ struct TVDetailView: View {
         if i.isSeries {
             let next = await app.client?.firstEpisode(seriesId: i.id) ?? episodes.first
             if let next { AppRouter.shared.playRequest = PlaybackRequest(item: next, startTicks: next.resumeTicks) }
-        } else { AppRouter.shared.playRequest = PlaybackRequest(item: i, startTicks: i.resumeTicks) }
+        } else { AppRouter.shared.playRequest = PlaybackRequest(item: i, startTicks: i.resumeTicks, mediaSourceId: version) }
     }
 }
 

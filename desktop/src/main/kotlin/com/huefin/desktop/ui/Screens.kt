@@ -324,7 +324,7 @@ private fun DetailScreen(start: BaseItem) {
                     item.episodeLabel?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         listOfNotNull(item.productionYear?.toString(), item.officialRating, item.runtimeText, item.communityRating?.let { "★ %.1f".format(it) }).forEach { Chip(it) }
-                        item.mediaSources?.firstOrNull()?.let { src -> src.mediaStreams?.firstOrNull { it.type == "Video" }?.let { v ->
+                        (item.mediaSources?.firstOrNull { it.id == Nav.chosenVersions[item.id] } ?: item.mediaSources?.firstOrNull())?.let { src -> src.mediaStreams?.firstOrNull { it.type == "Video" }?.let { v ->
                             listOfNotNull(v.height?.let { h -> if (h >= 2000) "4K" else if (h >= 1000) "HD" else null }, v.videoRangeType?.takeIf { it != "SDR" }).forEach { Chip(it, LocalHue.current.copy(alpha = 0.25f)) } } }
                     }
                     item.genres?.takeIf { it.isNotEmpty() }?.let { Text(it.take(4).joinToString(" · "), color = Hue.secondaryText) }
@@ -334,6 +334,7 @@ private fun DetailScreen(start: BaseItem) {
                             Icon(Icons.Filled.PlayArrow, null); Text(if ((item.progress ?: 0.0) > 0) " Resume ${item.runTimeTicks?.let { formatLeft(it - item.resumeTicks) } ?: ""}" else " Play")
                         }
                         if ((item.progress ?: 0.0) > 0) SoftButton({ Nav.play(item, 0) }) { Icon(Icons.Filled.Replay, null); Text(" From start") }
+                        item.mediaSources?.takeIf { it.size > 1 && item.isPlayable }?.let { VersionPicker(item.id, it) }
                         val played = item.userData?.played == true
                         SoftButton({ scope.launch { c?.markPlayed(item.id, !played); refresh() } }, padding = PaddingValues(12.dp)) {
                             Icon(if (played) Icons.Filled.CheckCircle else Icons.Filled.CheckCircleOutline, if (played) "Mark unwatched" else "Mark watched", tint = if (played) LocalHue.current else Hue.text)
@@ -502,6 +503,33 @@ fun DesktopDownloadButton(item: BaseItem) {
             DownloadState.Failed -> Icon(Icons.Filled.Sync, "Download failed, click to retry", tint = Hue.coral)
             DownloadState.Paused -> Icon(Icons.Filled.Pause, "Paused, click to resume")
             else -> Box(Modifier.size(24.dp), Alignment.Center) { CircularProgressIndicator({ rec.progress }, Modifier.size(22.dp), color = Hue.mint, strokeWidth = 3.dp) }
+        }
+    }
+}
+
+
+/** A version label: its name on the server, else resolution, HDR and size ("4K · Dolby Vision · 58 GB"). */
+fun versionLabel(v: com.huefin.desktop.core.MediaSource): String {
+    val video = v.videoStream
+    val res = video?.height?.let { h -> if (h >= 2000) "4K" else if (h >= 1000) "1080p" else if (h >= 700) "720p" else "${h}p" }
+    val range = video?.videoRangeType?.takeIf { it != "SDR" }?.let { r -> when { r.startsWith("DOVI") -> "Dolby Vision"; r.startsWith("HDR10Plus") -> "HDR10+"; else -> r } }
+    val size = v.size?.let { "%.1f GB".format(java.util.Locale.US, it / 1_073_741_824.0) }
+    val name = v.name?.takeIf { it.isNotBlank() }
+    return (listOfNotNull(name) + listOfNotNull(res, range, size).filter { name == null || it !in name }).joinToString(" · ").ifEmpty { "Version" }
+}
+
+/** Which version Play uses, when the server has more than one (4K and 1080p, say), like the iPhone app. */
+@Composable
+private fun VersionPicker(itemId: String, versions: List<com.huefin.desktop.core.MediaSource>) {
+    var open by remember { mutableStateOf(false) }
+    val current = versions.firstOrNull { it.id == Nav.chosenVersions[itemId] } ?: versions.first()
+    Box {
+        SoftButton({ open = true }) { Icon(Icons.Filled.VideoLibrary, null); Text(" " + versionLabel(current), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp)) }
+        DropdownMenu(open, { open = false }) {
+            Text("Version", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = Hue.secondaryText)
+            versions.forEach { v ->
+                DropdownMenuItem({ Text((if (v.id == current.id) "✓  " else "     ") + versionLabel(v)) }, { Nav.chosenVersions[itemId] = v.id; open = false })
+            }
         }
     }
 }

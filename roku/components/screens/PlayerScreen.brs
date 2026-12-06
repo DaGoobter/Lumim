@@ -121,6 +121,9 @@ sub onParams()
     p = m.top.params
     m.startTicks = p.startTicks
     if m.startTicks = invalid then m.startTicks = 0
+    ' The version picked on the title's page, for that title only (not the episodes after it).
+    m.versionFor = invalid
+    if p.mediaSourceId <> invalid and p.item <> invalid then m.versionFor = { itemId: p.item.Id, sourceId: p.mediaSourceId }
     if p.queue <> invalid and p.queue.Count() > 0
         m.queue = p.queue
         m.queueIndex = 0
@@ -347,6 +350,7 @@ sub load()
         EnableDirectPlay: not m.isLive and not m.forceConvert, EnableDirectStream: not m.isLive and not m.forceConvert, EnableTranscoding: true,
         AllowVideoStreamCopy: true, AllowAudioStreamCopy: true
     }
+    if m.versionFor <> invalid and m.versionFor.itemId = m.item.Id then body.MediaSourceId = m.versionFor.sourceId
     jfPost("Items/" + m.item.Id + "/PlaybackInfo", { userId: m.global.userId }, body, "info:" + m.item.Id, "onInfo")
 end sub
 
@@ -358,6 +362,11 @@ sub onInfo(e as Object)
         return
     end if
     src = r.json.MediaSources[0]
+    if m.versionFor <> invalid and m.versionFor.itemId = m.item.Id
+        for each s in r.json.MediaSources
+            if s.Id = m.versionFor.sourceId then src = s
+        end for
+    end if
     m.src = src
     m.playSessionId = r.json.PlaySessionId
     m.liveStreamId = src.LiveStreamId

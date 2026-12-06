@@ -34,6 +34,8 @@ final class PlayerModel {
     @ObservationIgnored private var pictureWaitTicks = 0
     @ObservationIgnored private var forceServerStream = false
     @ObservationIgnored private var mediaSourceId: String?
+    /// The version picked on the title's page (4K, 1080p, ...); only for that title, not the episodes after it.
+    @ObservationIgnored private var preferredSource: (itemId: String, sourceId: String)?
     @ObservationIgnored private var liveStreamId: String?
     @ObservationIgnored private var method = "DirectPlay"
     @ObservationIgnored private var audioIndex: Int?
@@ -118,6 +120,7 @@ final class PlayerModel {
         self.app = app
         diary = PlaybackDiary(player: "Apple's player", title: request.item.name ?? "")
         pendingSeek = request.startTicks
+        if let s = request.mediaSourceId { preferredSource = (request.item.id, s) }
         PlayerModel.active = self
         stillWatching.onNote = { [weak self] in self?.trace($0) }
         // Nobody answered: stop properly (server told, live tuner closed) and leave the player.
@@ -176,8 +179,9 @@ final class PlayerModel {
         item = target; pendingSeek = startTicks
         do {
             trace("load \(target.name ?? "") live=\(target.isLiveChannel)")
-            var info = try await client.playbackInfo(itemId: target.id, maxBitrate: app.playbackBitrate, startTicks: startTicks)
-            guard var src = info.mediaSources.first else { throw URLError(.fileDoesNotExist) }
+            let version = preferredSource?.itemId == target.id ? preferredSource?.sourceId : nil
+            var info = try await client.playbackInfo(itemId: target.id, maxBitrate: app.playbackBitrate, startTicks: startTicks, mediaSourceId: version)
+            guard var src = info.mediaSources.first(where: { $0.id == version }) ?? info.mediaSources.first else { throw URLError(.fileDoesNotExist) }
             trace("playbackInfo ok: sources=\(info.mediaSources.count) direct=\(src.supportsDirectPlay == true) transcodingUrl=\(src.transcodingUrl ?? "nil") liveStreamId=\(src.liveStreamId ?? "nil")")
             // The person's default audio and subtitle languages (Settings).
             let choice = app.trackPrefs.choose(for: src, seriesId: target.seriesId)
@@ -204,8 +208,8 @@ final class PlayerModel {
             if repackaged {
                 info = try await client.playbackInfo(itemId: target.id, maxBitrate: app.playbackBitrate, startTicks: startTicks,
                                                      audioStreamIndex: audioIndex, subtitleStreamIndex: subtitleIndex,
-                                                     allowAudioCopy: false)
-                src = info.mediaSources.first ?? src
+                                                     mediaSourceId: src.id, allowAudioCopy: false)
+                src = info.mediaSources.first(where: { $0.id == src.id }) ?? info.mediaSources.first ?? src
             }
             playSessionId = info.playSessionId; mediaSourceId = src.id; liveStreamId = src.liveStreamId
             source = src

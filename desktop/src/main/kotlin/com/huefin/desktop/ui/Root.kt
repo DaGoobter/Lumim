@@ -65,11 +65,14 @@ object Nav {
     fun select(t: Tab) { if (t == tab) { val s = stacks.getValue(t); while (s.size > 1) s.removeAt(s.lastIndex) } else tab = t }
     fun reset() { Tab.entries.forEach { t -> stacks.getValue(t).apply { clear(); add(Route.Root) } }; tab = Tab.Home }
 
+    /** The version (4K, 1080p, ...) picked on a title's page, by item id; Play uses it. */
+    val chosenVersions = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
     fun play(item: BaseItem, startTicks: Long = 0) {
         if (item.isAudio) { com.huefin.desktop.player.AudioPlayer.play(null, listOf(item)); return }
         com.huefin.desktop.player.AudioPlayer.pauseForVideo()
         player?.close()
-        val p = PlayerController(item, startTicks) {
+        val p = PlayerController(item, startTicks, chosenVersions[item.id]) {
             player = null
             WindowFrame.playerClosed()
         }
