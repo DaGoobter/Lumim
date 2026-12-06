@@ -1,0 +1,14 @@
+name: Store package to release
+on: { push: { branches: [store-package] } }
+permissions: { contents: write, actions: read }
+jobs:
+  copy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: Huefin-windows, run-id: 47616241623, github-token: "${{ github.token }}", path: art }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          f=$(find art -name '*.msix' | head -1); ls -la "$f"
+          gh release view store-package -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create store-package -R "$GITHUB_REPOSITORY" --target main --prerelease --title "Microsoft Store package" --notes "Huefin.msix for uploading to Partner Center. It only installs through the Microsoft Store."
+          gh release upload store-package "$f" -R "$GITHUB_REPOSITORY" --clobber
