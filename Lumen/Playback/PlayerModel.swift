@@ -772,7 +772,13 @@ final class PlayerModel {
                                                          enableDirectPlay: !customTracks,
                                                          forAirPlay: airPlayMode,
                                                          mediaSourceId: request.mediaSourceId)
-                guard generation == loadGeneration else { return }
+                guard generation == loadGeneration, !stopped else {
+                    // Another channel was picked, or the player closed, while the server was still tuning this one:
+                    // let that tuning go, or the server keeps the channel open for hours.
+                    if isLive, let live = info.mediaSources.first?.liveStreamId { await client.closeLiveStream(live) }
+                    if let ps = info.playSessionId { await client.stopEncoding(playSessionId: ps) }
+                    return
+                }
                 guard let src = info.mediaSources.first(where: { $0.id == request.mediaSourceId }) ?? info.mediaSources.first
                 else { throw JellyfinError.noMediaSource }
 
