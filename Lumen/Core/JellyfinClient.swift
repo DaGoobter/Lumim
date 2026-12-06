@@ -332,6 +332,15 @@ final class JellyfinClient {
             "parentId": albumId, "includeItemTypes": "Audio", "recursive": "true",
             "sortBy": "ParentIndexNumber,IndexNumber,SortName",
         ]).items
+        // Songs the server couldn't read tags for come first; put them back where their file name says.
+        .enumerated()
+        .sorted { a, b in
+            let da = a.element.parentIndexNumber ?? 1, db = b.element.parentIndexNumber ?? 1
+            if da != db { return da < db }
+            let ta = a.element.trackNumber ?? Int.max, tb = b.element.trackNumber ?? Int.max
+            return ta != tb ? ta < tb : a.offset < b.offset
+        }
+        .map(\.element)
     }
 
     func artistAlbums(_ artistId: String) async throws -> [BaseItem] {

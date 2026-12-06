@@ -385,8 +385,8 @@ struct TVAlbumView: View {
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { n, t in
                     Button { audio.play(tracks, startAt: n, client: app.client) } label: {
                         HStack {
-                            Text(t.indexNumber.map(String.init) ?? "").foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
-                            Text(t.name ?? "")
+                            Text(t.trackNumber.map(String.init) ?? "").foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
+                            Text(t.trackTitle)
                             Spacer()
                             Text(t.runtimeText ?? "").foregroundStyle(.secondary)
                         }
@@ -433,93 +433,161 @@ struct TVNowPlaying: View {
     @Environment(AppState.self) private var app
     @Environment(AudioPlayer.self) private var audio
     @State private var lyrics: Lyrics?
+    @State private var showLyrics = true
+    @State private var showQueue = false
+    @State private var quality: AudioQuality?
     @FocusState private var focused: Control?
-    private enum Control: Hashable { case previous, playPause, next, stop }
+    private enum Control: Hashable { case shuffle, previous, playPause, next, repeatMode, heart, lyrics, queue }
 
     var body: some View {
         ZStack {
             if let cur = audio.current {
-                TVImage(url: app.client?.albumArtURL(for: cur, width: 600)).blur(radius: 80).opacity(0.5).ignoresSafeArea()
-                LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-                if let lyrics {
-                    HStack(alignment: .center, spacing: 90) {
-                        VStack(alignment: .leading, spacing: 26) {
-                            artwork(cur, size: 440)
-                            details(cur)
+                // The artwork's colours, blurred, behind everything.
+                TVImage(url: app.client?.albumArtURL(for: cur, width: 600))
+                    .scaleEffect(1.4).blur(radius: 90).opacity(0.75).ignoresSafeArea()
+                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.55), .black.opacity(0.92)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    if showLyrics, let lyrics {
+                        HStack(alignment: .top, spacing: 90) {
+                            VStack(alignment: .leading, spacing: 22) {
+                                artwork(cur, size: 420)
+                                Text(cur.trackTitle).font(.system(size: 42, weight: .heavy)).lineLimit(2)
+                                Text(cur.artistLine ?? "").font(.sora(.title3)).foregroundStyle(.secondary).lineLimit(1)
+                                if let quality { badges(quality) }
+                            }
+                            .frame(width: 520, alignment: .leading)
+                            LyricsView(lyrics: lyrics, time: audio.currentTime, duration: audio.duration, fontSize: 52, lineSpacing: 28)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                        .frame(width: 640, alignment: .leading)
-                        LyricsView(lyrics: lyrics, time: audio.currentTime, duration: audio.duration, fontSize: 40, lineSpacing: 26)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 100).padding(.top, 70)
+                    } else {
+                        HStack(alignment: .center, spacing: 90) {
+                            artwork(cur, size: 580)
+                            details(cur).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, 110).padding(.top, 80)
+                        .frame(maxHeight: .infinity)
                     }
-                    .padding(.horizontal, 100).padding(.vertical, 60)
-                } else {
-                    HStack(spacing: 90) {
-                        artwork(cur, size: 560)
-                        details(cur).frame(maxWidth: 900, alignment: .leading)
-                    }
-                    .padding(.horizontal, 100)
+                    progress.padding(.horizontal, 110).padding(.top, 20)
+                    transport.padding(.top, 26).padding(.bottom, 50)
                 }
+
+                if showQueue { queuePanel.transition(.move(edge: .trailing)) }
             } else {
                 Text("Nothing playing").font(.sora(.title2)).foregroundStyle(.secondary)
             }
         }
+        .animation(.easeInOut(duration: 0.35), value: showQueue)
+        .animation(.easeInOut(duration: 0.35), value: showLyrics)
+        .animation(.easeInOut(duration: 0.4), value: audio.djLine)
         .background(Theme.background.ignoresSafeArea())
         .onPlayPauseCommand { audio.togglePlay() }
-        .task(id: audio.current?.id) { await loadLyrics() }
+        .onExitCommand { if showQueue { showQueue = false; focused = .queue } }
+        .task(id: audio.current?.id) { await loadDetails() }
         .onAppear { focused = .playPause }
     }
 
     private func artwork(_ cur: BaseItem, size: CGFloat) -> some View {
         TVImage(url: app.client?.albumArtURL(for: cur, width: 1000))
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 26))
-            .shadow(color: .black.opacity(0.45), radius: 30, y: 14)
+            .clipShape(RoundedRectangle(cornerRadius: 28))
+            .shadow(color: .black.opacity(0.55), radius: 40, y: 20)
             .scaleEffect(audio.isPlaying ? 1 : 0.94)
             .animation(.spring(response: 0.5, dampingFraction: 0.75), value: audio.isPlaying)
     }
 
     private func details(_ cur: BaseItem) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if let s = audio.station { Text("Playing from \(s.name)").font(.sora(.callout).weight(.semibold)).foregroundStyle(Theme.violet) }
-            Text(cur.name ?? "").font(.system(size: 46, weight: .heavy)).lineLimit(2)
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 16) {
+                if let s = audio.station {
+                    Label("PLAYING FROM \(s.name.uppercased())", systemImage: "waveform")
+                        .font(.sora(.caption).weight(.heavy))
+                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .background(Theme.violet.opacity(0.32), in: Capsule())
+                }
+                if let quality { badges(quality) }
+            }
+            Text(cur.trackTitle).font(.system(size: 72, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.7)
             if let artist = cur.artistLine, !artist.isEmpty {
-                Text(artist).font(.sora(.title3)).foregroundStyle(.secondary).lineLimit(1)
+                Text(artist).font(.sora(.title2).weight(.semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
             }
-            if let album = cur.album, !album.isEmpty {
-                Text(album).font(.sora(.headline)).foregroundStyle(.tertiary).lineLimit(1)
+            let albumLine = [cur.album, cur.productionYear.map(String.init)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            if !albumLine.isEmpty {
+                Text(albumLine).font(.sora(.headline)).foregroundStyle(.secondary).lineLimit(1)
             }
+            // What the DJ just said; it fades away once it's been said.
             if let line = audio.djLine {
-                HStack(alignment: .top, spacing: 14) { Image(systemName: "mic.fill").foregroundStyle(Theme.violet); Text(line).lineLimit(3) }
-                    .font(.sora(.callout))
-                    .padding(22).background(Theme.card, in: RoundedRectangle(cornerRadius: 20))
+                HStack(alignment: .top, spacing: 18) {
+                    Image(systemName: "mic.fill").font(.system(size: 22, weight: .bold))
+                        .frame(width: 52, height: 52)
+                        .background(LinearGradient(colors: [Theme.violet, Theme.red], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                    Text(line).font(.sora(.callout)).lineLimit(3)
+                }
+                .padding(24)
+                .background(Theme.card.opacity(0.8), in: RoundedRectangle(cornerRadius: 24))
+                .transition(.opacity)
+                .padding(.top, 8)
             }
-            progress.padding(.top, 8)
-            HStack(spacing: 36) {
-                Button { audio.previous() } label: { Image(systemName: "backward.fill") }.hueAction()
-                    .focused($focused, equals: .previous)
-                Button { audio.togglePlay() } label: { Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill") }
-                    .hueAction(primary: true, hue: Theme.violet)
-                    .focused($focused, equals: .playPause)
-                Button { audio.next() } label: { Image(systemName: "forward.fill") }.hueAction()
-                    .disabled(!audio.hasNext)
-                    .focused($focused, equals: .next)
-                Button { audio.stop() } label: { Image(systemName: "stop.fill") }.hueAction()
-                    .focused($focused, equals: .stop)
+        }
+    }
+
+    private func badges(_ q: AudioQuality) -> some View {
+        HStack(spacing: 12) {
+            if let b = q.badge {
+                Text(b).font(.sora(.caption).weight(.heavy))
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .overlay(Capsule().stroke(.white.opacity(0.45), lineWidth: 2))
             }
+            if let d = q.detail {
+                Text(d).font(.sora(.caption).weight(.bold))
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(.white.opacity(0.12), in: Capsule())
+            }
+        }
+    }
+
+    private var transport: some View {
+        let fav = audio.current.map { audio.isFavorite($0) } ?? false
+        return HStack(spacing: 30) {
+            Button { audio.toggleShuffle() } label: { Image(systemName: "shuffle").foregroundStyle(audio.isShuffled ? Theme.green : .white) }
+                .hueAction().focused($focused, equals: .shuffle)
+            Button { audio.previous() } label: { Image(systemName: "backward.fill") }
+                .hueAction().focused($focused, equals: .previous)
+            Button { audio.togglePlay() } label: { Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill") }
+                .hueAction(primary: true, hue: Theme.violet).focused($focused, equals: .playPause)
+            Button { audio.next() } label: { Image(systemName: "forward.fill") }
+                .hueAction().disabled(!audio.hasNext).focused($focused, equals: .next)
+            Button { audio.cycleRepeat() } label: {
+                Image(systemName: audio.repeatMode == .one ? "repeat.1" : "repeat").foregroundStyle(audio.repeatMode == .off ? .white : Theme.green)
+            }
+            .hueAction().focused($focused, equals: .repeatMode)
+            Spacer().frame(width: 40)
+            Button { if let c = audio.current { audio.toggleFavorite(c) } } label: {
+                Image(systemName: fav ? "heart.fill" : "heart").foregroundStyle(fav ? Theme.red : .white)
+            }
+            .hueAction().focused($focused, equals: .heart)
+            if lyrics != nil {
+                Button { showLyrics.toggle() } label: { Label("Lyrics", systemImage: "quote.bubble") }
+                    .hueAction(primary: showLyrics, hue: Theme.violet).focused($focused, equals: .lyrics)
+            }
+            Button { showQueue = true } label: { Label("Up Next", systemImage: "list.bullet") }
+                .hueAction().focused($focused, equals: .queue)
         }
     }
 
     private var progress: some View {
         let total = max(audio.duration, 0)
         let now = min(max(0, audio.currentTime), total > 0 ? total : max(0, audio.currentTime))
-        return VStack(spacing: 10) {
+        return VStack(spacing: 12) {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.22))
-                    Capsule().fill(Theme.violet).frame(width: total > 0 ? max(8, g.size.width * CGFloat(now / total)) : 0)
+                    Capsule().fill(Color.white).frame(width: total > 0 ? max(10, g.size.width * CGFloat(now / total)) : 0)
                 }
             }
-            .frame(height: 8)
+            .frame(height: 10)
             HStack {
                 Text(Self.clock(now))
                 Spacer()
@@ -530,17 +598,62 @@ struct TVNowPlaying: View {
         }
     }
 
+    /// Up Next slides in from the right; pick a song to jump to it.
+    private var queuePanel: some View {
+        HStack {
+            Spacer()
+            VStack(alignment: .leading, spacing: 24) {
+                Text("Up Next").font(.sora(.title2).weight(.heavy))
+                if let s = audio.station {
+                    Text("Playing from \(s.name). Keeps going with more music.").font(.sora(.callout)).foregroundStyle(.secondary)
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(audio.upcoming) { entry in
+                            Button { audio.jump(to: entry); showQueue = false } label: {
+                                HStack(spacing: 22) {
+                                    TVImage(url: app.client?.albumArtURL(for: entry.item, width: 160)).frame(width: 80, height: 80)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(entry.item.trackTitle).font(.sora(.callout).weight(.semibold)).lineLimit(1)
+                                        Text(entry.item.artistLine ?? "").font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    Spacer()
+                                }
+                            }
+                        }
+                        if audio.upcoming.isEmpty {
+                            Text("Nothing queued after this song.").foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 20)
+                }
+                Button(role: .destructive) { audio.stop() } label: { Label("Stop music", systemImage: "stop.fill") }
+            }
+            .padding(60)
+            .frame(width: 820)
+            .frame(maxHeight: .infinity)
+            .background(.ultraThinMaterial)
+        }
+        .ignoresSafeArea()
+    }
+
     private static func clock(_ s: Double) -> String {
         let t = Int(max(0, s))
         return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
     }
 
-    private func loadLyrics() async {
+    private func loadDetails() async {
         lyrics = nil
-        guard let cur = audio.current, !cur.isAudiobook, let client = app.client else { return }
-        let found = await client.lyrics(itemId: cur.id)
+        guard let cur = audio.current else { return }
+        quality = AudioQuality(item: cur)
+        guard !cur.isAudiobook, let client = app.client else { return }
+        async let foundLyrics = client.lyrics(itemId: cur.id)
+        async let full = try? await client.item(cur.id)
+        let (l, f) = await (foundLyrics, full)
         guard !Task.isCancelled, audio.current?.id == cur.id else { return }
-        withAnimation(.easeInOut(duration: 0.3)) { lyrics = found }
+        withAnimation(.easeInOut(duration: 0.3)) { lyrics = l }
+        if let f, let q = AudioQuality(item: f) { quality = q }
     }
 }
 

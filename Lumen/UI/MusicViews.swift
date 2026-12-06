@@ -196,7 +196,7 @@ struct TrackRow: View {
                         .foregroundStyle(.secondary).frame(width: 28)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(track.name ?? "Track").font(.sora(.body))
+                    Text(track.trackTitle.isEmpty ? "Track" : track.trackTitle).font(.sora(.body))
                         .foregroundStyle(audio.current?.id == track.id ? Color.accentColor : .primary).lineLimit(1)
                     if showArt, let artist = track.artistLine {
                         Text(artist).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
@@ -270,7 +270,7 @@ struct AlbumView: View {
 
                 LazyVStack(spacing: 0) {
                     ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
-                        TrackRow(track: t, number: isPlaylist ? nil : (t.indexNumber ?? i + 1), showArt: isPlaylist) {
+                        TrackRow(track: t, number: isPlaylist ? nil : (t.trackNumber ?? i + 1), showArt: isPlaylist) {
                             AudioPlayer.shared.play(tracks, startAt: i, client: app.client)
                         }
                         Divider().padding(.leading, isPlaylist ? 72 : 56).opacity(0.3)
@@ -432,197 +432,357 @@ struct NowPlayingView: View {
     /// The current song's lyrics (nil = none on the server, so no Lyrics button).
     @State private var lyrics: Lyrics?
     @State private var volume = SystemVolume()
+    /// Details fetched for the song: sound quality and the artist card.
+    @State private var quality: AudioQuality?
+    @State private var artist: BaseItem?
+    @State private var artistAlbums: Int?
 
     var body: some View {
         if let item = audio.current {
             GeometryReader { geo in
                 let artURL = DownloadManager.shared.records[item.id]?.posterURL ?? app.client?.albumArtURL(for: item, width: 1200)
-                let artSize = min(geo.size.width, geo.size.height * 0.52)
                 ZStack(alignment: .top) {
                     // Blurred artwork wash behind everything.
                     RemoteImage(url: artURL)
                         .frame(width: geo.size.width + 200, height: geo.size.height + 200)
                         .blur(radius: 70)
-                        .overlay(Color.black.opacity(0.35))
+                        .overlay(LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.55), Theme.background],
+                                                startPoint: .top, endPoint: .bottom))
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
                         .ignoresSafeArea()
 
-                    VStack(spacing: 0) {
-                        if showQueue {
-                            queueHeader(item: item, artURL: artURL)
-                                .padding(.top, geo.safeAreaInsets.top + 24)
-                            queueList
-                        } else if showLyrics, let lyrics {
-                            queueHeader(item: item, artURL: artURL)
-                                .padding(.top, geo.safeAreaInsets.top + 24)
-                            LyricsView(lyrics: lyrics, time: audio.currentTime, duration: audio.duration) { audio.seek(to: $0) }
-                                .padding(.horizontal, 28)
-                        } else {
-                            // Full-width artwork that fades into the background.
-                            Color.clear
-                                .frame(width: artSize, height: artSize)
-                                .overlay { RemoteImage(url: artURL) }
-                                .clipped()
-                                .mask(LinearGradient(stops: [
-                                    .init(color: .black, location: 0),
-                                    .init(color: .black, location: 0.85),
-                                    .init(color: .clear, location: 1),
-                                ], startPoint: .top, endPoint: .bottom))
-                                .scaleEffect(audio.isPlaying ? 1 : 0.94, anchor: .top)
-                                .animation(.spring(response: 0.5, dampingFraction: 0.75), value: audio.isPlaying)
-                                .onTapGesture { dismiss() }
-                            titleRow(item: item)
-                                .padding(.horizontal, 28)
-                                .padding(.top, -8)
+                    if showQueue || (showLyrics && lyrics != nil) {
+                        VStack(spacing: 0) {
+                            topBar
+                            queueHeader(item: item, artURL: artURL).padding(.top, 8)
+                            if showQueue {
+                                queueList
+                            } else if let lyrics {
+                                LyricsView(lyrics: lyrics, time: audio.currentTime, duration: audio.duration) { audio.seek(to: $0) }
+                                    .padding(.horizontal, 28)
+                            }
+                            compactControls.padding(.horizontal, 28).padding(.bottom, 8)
+                            bottomRow.padding(.horizontal, 28).padding(.bottom, 10)
                         }
-
-                        Spacer(minLength: 12)
-                        controls
-                            .padding(.horizontal, 28)
-                            .padding(.bottom, geo.safeAreaInsets.bottom + 12)
+                    } else {
+                        ScrollView(showsIndicators: false) {
+                            VStack(spacing: 0) {
+                                mainPage(item: item, artURL: artURL, width: geo.size.width)
+                                    .frame(minHeight: geo.size.height, alignment: .top)
+                                extras(item: item).padding(.horizontal, 20).padding(.bottom, 40)
+                            }
+                        }
                     }
-                    .frame(width: geo.size.width, height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
-                    .ignoresSafeArea()
-
-                    Capsule().fill(.white.opacity(0.4)).frame(width: 38, height: 5)
-                        .padding(.top, 8)
-                        .onTapGesture { dismiss() }
                 }
             }
             .foregroundStyle(.white)
             .overlay(alignment: .topLeading) { SystemVolumeHost(volume: volume).frame(width: 1, height: 1).clipped().opacity(0.01).allowsHitTesting(false) }
-            .task(id: item.id) { await loadLyrics(for: item) }
+            .task(id: item.id) { await loadDetails(for: item) }
         } else {
             Color.black.onAppear { dismiss() }
         }
     }
 
-    /// Lyrics for the song now playing; the Lyrics button only shows when the server has some.
-    private func loadLyrics(for item: BaseItem) async {
-        lyrics = nil
-        guard !item.isAudiobook, let client = app.client else { showLyrics = false; return }
-        let found = await client.lyrics(itemId: item.id)
-        guard !Task.isCancelled, audio.current?.id == item.id else { return }
-        lyrics = found
-        if found == nil { showLyrics = false }
+    // MARK: Main page
+
+    private var topBar: some View {
+        HStack {
+            Button { dismiss() } label: { Image(systemName: "chevron.down").font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44) }
+                .accessibilityLabel("Close")
+            Spacer()
+            VStack(spacing: 1) {
+                Text("PLAYING FROM").font(.sora(.caption2).weight(.bold)).tracking(1).foregroundStyle(.white.opacity(0.7))
+                Text(audio.station?.name ?? audio.current?.album ?? "Your music").font(.sora(.footnote).weight(.heavy)).lineLimit(1)
+            }
+            Spacer()
+            if let item = audio.current { MusicItemMenu(item: item, compact: true).frame(width: 44, height: 44) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
     }
 
-    private func titleRow(item: BaseItem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name ?? "").font(.sora(.title3).weight(.bold)).lineLimit(1)
-                    Text(item.artistLine ?? item.album ?? "").font(.sora(.title3)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+    private func mainPage(item: BaseItem, artURL: URL?, width: CGFloat) -> some View {
+        let art = min(width - 40, 420)
+        return VStack(spacing: 0) {
+            Capsule().fill(.white.opacity(0.4)).frame(width: 38, height: 5).padding(.top, 8)
+            topBar
+            RemoteImage(url: artURL)
+                .frame(width: art, height: art)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .shadow(color: .black.opacity(0.5), radius: 24, y: 14)
+                .scaleEffect(audio.isPlaying ? 1 : 0.9)
+                .animation(.spring(response: 0.5, dampingFraction: 0.75), value: audio.isPlaying)
+                .padding(.top, 16)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.trackTitle).font(.sora(.title3).weight(.heavy)).lineLimit(1)
+                        Text(item.artistLine ?? item.album ?? "").font(.sora(.body)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                    }
+                    Spacer()
+                    heart(item, size: 24)
                 }
-                Spacer()
-                MusicItemMenu(item: item, compact: true)
-            }
-            if let station = audio.station {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: station.name == "Huefin DJ" ? "waveform.and.mic" : "dot.radiowaves.left.and.right")
-                    Text(audio.djLine ?? station.name).lineLimit(2)
+                if let quality { qualityBadges(quality) }
+                if let line = audio.djLine {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "mic.fill").font(.system(size: 12, weight: .bold))
+                            .frame(width: 28, height: 28)
+                            .background(LinearGradient(colors: [Theme.violet, Theme.red], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                        Text(line).font(.sora(.footnote)).foregroundStyle(.white.opacity(0.9)).lineLimit(3)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                .font(.sora(.caption).weight(.semibold))
-                .foregroundStyle(.white.opacity(0.75))
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
             }
+            .animation(.easeInOut(duration: 0.4), value: audio.djLine)
+            .padding(.horizontal, 24)
+            .padding(.top, 24)
+            Spacer(minLength: 16)
+            controls.padding(.horizontal, 24)
+            bottomRow.padding(.horizontal, 28).padding(.top, 18).padding(.bottom, 20)
         }
     }
 
-    private var controls: some View {
-        VStack(spacing: 26) {
-            // Scrubber
-            VStack(spacing: 6) {
-                ThinSlider(value: audio.currentTime, range: 0...max(audio.duration, 1)) { audio.seek(to: $0) }
-                HStack {
-                    Text(clock(audio.currentTime))
-                    Spacer()
-                    Text("-" + clock(max(0, audio.duration - audio.currentTime)))
-                }
-                .font(.sora(.caption2).weight(.semibold).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.6))
-            }
+    private func heart(_ item: BaseItem, size: CGFloat) -> some View {
+        let on = audio.isFavorite(item)
+        return Button { audio.toggleFavorite(item) } label: {
+            Image(systemName: on ? "heart.fill" : "heart")
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(on ? Theme.red : .white.opacity(0.85))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(on ? "Remove from favorites" : "Add to favorites")
+    }
 
-            // Transport
+    private func qualityBadges(_ q: AudioQuality) -> some View {
+        HStack(spacing: 8) {
+            if let badge = q.badge {
+                Text(badge).font(.sora(.caption2).weight(.heavy)).tracking(0.6)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.5), lineWidth: 1.5))
+            }
+            if let detail = q.detail {
+                Text(detail).font(.sora(.caption2).weight(.bold))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var scrubber: some View {
+        VStack(spacing: 6) {
+            ThinSlider(value: audio.currentTime, range: 0...max(audio.duration, 1)) { audio.seek(to: $0) }
             HStack {
+                Text(clock(audio.currentTime))
                 Spacer()
-                if audio.isAudiobook {
-                    Button { audio.skip(by: -15) } label: { Image(systemName: "gobackward.15") }
-                        .accessibilityLabel("Back 15 seconds")
-                } else {
-                    Button { audio.previous() } label: { Image(systemName: "backward.fill") }
-                        .accessibilityLabel("Previous")
-                }
-                Spacer()
-                Button { audio.togglePlay() } label: {
-                    Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 50))
-                        .frame(width: 70, height: 70)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .accessibilityLabel(audio.isPlaying ? "Pause" : "Play")
-                Spacer()
-                if audio.isAudiobook {
-                    Button { audio.skip(by: 30) } label: { Image(systemName: "goforward.30") }
-                        .accessibilityLabel("Forward 30 seconds")
-                } else {
-                    Button { audio.next() } label: { Image(systemName: "forward.fill") }
-                        .disabled(!audio.hasNext)
-                        .accessibilityLabel("Next")
-                }
-                Spacer()
+                Text("-" + clock(max(0, audio.duration - audio.currentTime)))
             }
-            .font(.system(size: 34))
+            .font(.sora(.caption2).weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.6))
+        }
+    }
 
-            // Volume
+    private var transport: some View {
+        HStack {
+            if audio.isAudiobook {
+                Color.clear.frame(width: 40, height: 40)
+            } else {
+                Button { audio.toggleShuffle() } label: {
+                    Image(systemName: "shuffle").font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(audio.isShuffled ? Theme.green : .white.opacity(0.8)).frame(width: 40, height: 40)
+                }
+                .accessibilityLabel(audio.isShuffled ? "Shuffle on" : "Shuffle off")
+            }
+            Spacer()
+            if audio.isAudiobook {
+                Button { audio.skip(by: -15) } label: { Image(systemName: "gobackward.15") }.accessibilityLabel("Back 15 seconds")
+            } else {
+                Button { audio.previous() } label: { Image(systemName: "backward.fill") }.accessibilityLabel("Previous")
+            }
+            Spacer()
+            Button { audio.togglePlay() } label: {
+                Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 32, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 76, height: 76)
+                    .background(Theme.paper, in: Circle())
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .accessibilityLabel(audio.isPlaying ? "Pause" : "Play")
+            Spacer()
+            if audio.isAudiobook {
+                Button { audio.skip(by: 30) } label: { Image(systemName: "goforward.30") }.accessibilityLabel("Forward 30 seconds")
+            } else {
+                Button { audio.next() } label: { Image(systemName: "forward.fill") }
+                    .disabled(!audio.hasNext).accessibilityLabel("Next")
+            }
+            Spacer()
+            if audio.isAudiobook {
+                Menu {
+                    ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { r in
+                        Button("\(r.formatted())×") { audio.setRate(Float(r)) }
+                    }
+                } label: {
+                    Text("\(Double(audio.rate).formatted())×").font(.sora(.subheadline).weight(.bold)).frame(width: 40, height: 40)
+                }
+                .accessibilityLabel("Playback speed")
+            } else {
+                Button { audio.cycleRepeat() } label: {
+                    Image(systemName: audio.repeatMode == .one ? "repeat.1" : "repeat").font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(audio.repeatMode == .off ? .white.opacity(0.8) : Theme.green).frame(width: 40, height: 40)
+                }
+                .accessibilityLabel(audio.repeatMode == .off ? "Repeat off" : audio.repeatMode == .all ? "Repeat all" : "Repeat one")
+            }
+        }
+        .font(.system(size: 32))
+    }
+
+    private var controls: some View {
+        VStack(spacing: 20) {
+            scrubber
+            transport
             HStack(spacing: 12) {
                 Image(systemName: "speaker.fill").font(.sora(.caption))
                 ThinSlider(value: Double(volume.level), range: 0...1) { volume.set(Float($0)) }
                 Image(systemName: "speaker.wave.3.fill").font(.sora(.caption))
             }
             .foregroundStyle(.white.opacity(0.6))
+        }
+    }
 
-            // Bottom row
-            HStack {
-                if audio.isAudiobook {
-                    Menu {
-                        ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { r in
-                            Button("\(r.formatted())×") { audio.setRate(Float(r)) }
-                        }
-                    } label: {
-                        Text("\(Double(audio.rate).formatted())×").font(.sora(.subheadline).weight(.bold))
-                            .frame(width: 44, height: 32)
-                    }
-                    .accessibilityLabel("Playback speed")
-                } else {
-                    Color.clear.frame(width: 44, height: 32)
-                }
-                Spacer()
-                if lyrics != nil {
-                    Button {
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showLyrics.toggle(); if showLyrics { showQueue = false } }
-                    } label: {
-                        Image(systemName: "quote.bubble")
-                            .font(.system(size: 18, weight: .semibold))
-                            .frame(width: 44, height: 32)
-                            .background(Color.white.opacity(showLyrics ? 0.25 : 0), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    .accessibilityLabel("Lyrics")
-                    Spacer()
-                }
-                RoutePicker().frame(width: 32, height: 32)
-                Spacer()
-                Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showQueue.toggle(); if showQueue { showLyrics = false } } } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 18, weight: .semibold))
-                        .frame(width: 44, height: 32)
-                        .background(Color.white.opacity(showQueue ? 0.25 : 0), in: RoundedRectangle(cornerRadius: 8))
-                }
-                .accessibilityLabel("Up Next")
+    /// Lyrics and Up Next pages keep a smaller set of controls under the list.
+    private var compactControls: some View {
+        VStack(spacing: 12) {
+            scrubber
+            transport.scaleEffect(0.85)
+        }
+    }
+
+    private var bottomRow: some View {
+        HStack {
+            Button {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showLyrics.toggle(); if showLyrics { showQueue = false } }
+            } label: {
+                Image(systemName: "quote.bubble")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 44, height: 32)
+                    .background(Color.white.opacity(showLyrics ? 0.25 : 0), in: RoundedRectangle(cornerRadius: 8))
             }
-            .foregroundStyle(.white.opacity(0.75))
+            .disabled(lyrics == nil)
+            .opacity(lyrics == nil ? 0.35 : 1)
+            .accessibilityLabel("Lyrics")
+            Spacer()
+            RoutePicker().frame(width: 32, height: 32)
+            Spacer()
+            Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showQueue.toggle(); if showQueue { showLyrics = false } } } label: {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 44, height: 32)
+                    .background(Color.white.opacity(showQueue ? 0.25 : 0), in: RoundedRectangle(cornerRadius: 8))
+            }
+            .accessibilityLabel("Up Next")
+        }
+        .foregroundStyle(.white.opacity(0.8))
+    }
+
+    // MARK: Below the fold: lyrics, the artist, what's next
+
+    @ViewBuilder private func extras(item: BaseItem) -> some View {
+        VStack(spacing: 14) {
+            if let lyrics, !lyrics.lines.isEmpty {
+                Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showLyrics = true; showQueue = false } } label: {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Lyrics").font(.sora(.subheadline).weight(.heavy))
+                            Spacer()
+                            Text("Expand").font(.sora(.caption).weight(.bold))
+                                .padding(.horizontal, 10).padding(.vertical, 5).background(.black.opacity(0.25), in: Capsule())
+                        }
+                        let now = lyrics.currentIndex(at: audio.currentTime) ?? 0
+                        let start = max(0, min(now - 1, lyrics.lines.count - 3))
+                        ForEach(Array(lyrics.lines[start..<min(lyrics.lines.count, start + 3)].enumerated()), id: \.element.id) { offset, line in
+                            Text(line.text.isEmpty ? "♪" : line.text)
+                                .font(.sora(.title3).weight(.heavy))
+                                .foregroundStyle(lyrics.isSynced && start + offset == now ? .white : .white.opacity(0.45))
+                                .lineLimit(2).multilineTextAlignment(.leading)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(18)
+                    .background(LinearGradient(colors: [Theme.violet.opacity(0.85), Theme.blue.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(CardPressStyle())
+            }
+            if let artist {
+                NavigationLink(value: artist) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        RemoteImage(url: app.client?.imageURL(artist.id, type: "Backdrop", maxWidth: 800))
+                            .frame(height: 150).frame(maxWidth: .infinity).clipped()
+                            .background(LinearGradient(colors: [Theme.blue, Theme.violet], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("ABOUT THE ARTIST").font(.sora(.caption2).weight(.bold)).tracking(1).foregroundStyle(Theme.secondaryText)
+                            Text(artist.name ?? "").font(.sora(.headline).weight(.heavy))
+                            if let overview = artist.overview, !overview.isEmpty {
+                                Text(overview).font(.sora(.footnote)).foregroundStyle(Theme.secondaryText).lineLimit(3).multilineTextAlignment(.leading)
+                            }
+                            if let n = artistAlbums, n > 0 {
+                                Text("\(n) album\(n == 1 ? "" : "s") in your library · Go to artist").font(.sora(.caption).weight(.semibold)).foregroundStyle(Theme.violet)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                    }
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(CardPressStyle())
+            }
+            if !audio.upcoming.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Up next").font(.sora(.subheadline).weight(.heavy))
+                        Spacer()
+                        Button("Open queue") { withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showQueue = true; showLyrics = false } }
+                            .font(.sora(.footnote).weight(.bold)).tint(Theme.violet)
+                    }
+                    ForEach(audio.upcoming.prefix(3)) { entry in
+                        Button { audio.jump(to: entry) } label: { QueueRow(entry: entry) }
+                    }
+                }
+                .padding(16)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+    }
+
+    /// Lyrics, sound quality and the artist card for the song now playing.
+    private func loadDetails(for item: BaseItem) async {
+        lyrics = nil
+        quality = AudioQuality(item: item)
+        guard let client = app.client else { return }
+        if !item.isAudiobook {
+            async let foundLyrics = client.lyrics(itemId: item.id)
+            async let full = try? await client.item(item.id)
+            let (l, f) = await (foundLyrics, full)
+            guard !Task.isCancelled, audio.current?.id == item.id else { return }
+            lyrics = l
+            if l == nil { showLyrics = false }
+            if let f, let q = AudioQuality(item: f) { quality = q }
+        }
+        let artistId = item.artistItems?.first?.id
+        if artist?.id != artistId {
+            artist = nil
+            artistAlbums = nil
+            guard let artistId, let a = try? await client.item(artistId) else { return }
+            guard !Task.isCancelled, audio.current?.id == item.id else { return }
+            artist = a
+            artistAlbums = (try? await client.browse(["artistIds": artistId, "includeItemTypes": "MusicAlbum", "recursive": "true", "limit": "0"]))?.totalRecordCount
         }
     }
 
@@ -740,7 +900,11 @@ struct NowPlayingPresenter: ViewModifier {
     func body(content: Content) -> some View {
         @Bindable var audio = audio
         content.sheet(isPresented: $audio.showNowPlaying) {
-            NowPlayingView()
+            NavigationStack {
+                NowPlayingView()
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(for: BaseItem.self) { ItemRouter(item: $0) }
+            }
                 .environment(\.colorScheme, .dark)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)

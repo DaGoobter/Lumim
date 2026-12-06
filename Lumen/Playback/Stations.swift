@@ -13,7 +13,16 @@ enum Stations {
         var turn = 0
         var greeted = false
         var lastKind: DJSet?
+        /// Artists heard recently (newest last), so sets keep moving around the library.
+        var recentArtists: [String] = []
+        func remember(_ items: [BaseItem]) {
+            recentArtists.append(contentsOf: items.map(Stations.artistKey))
+            if recentArtists.count > 40 { recentArtists.removeFirst(recentArtists.count - 40) }
+        }
     }
+
+    /// How many songs the DJ plays between talking.
+    private static let setLength = 7
 
     static func dj(libraryId: String?) -> Station {
         let state = DJState()
@@ -22,10 +31,11 @@ enum Stations {
             for _ in 0..<DJSet.allCases.count {
                 let kind = DJSet.allCases[state.turn % DJSet.allCases.count]
                 state.turn += 1
-                guard let seed = await seed(for: kind, libraryId: libraryId, client: client, exclude: exclude) else { continue }
-                let similar = ((try? await client.instantMix(seed.id, limit: 40)) ?? [])
-                    .filter { $0.id != seed.id && !exclude.contains($0.id) }
-                let set = [seed] + Array(similar.prefix(12).shuffled().prefix(5))
+                let avoid = Set(state.recentArtists.suffix(18))
+                guard let seed = await seed(for: kind, libraryId: libraryId, client: client, exclude: exclude, avoidArtists: avoid)
+                else { continue }
+                let set = await buildSet(seed: seed, libraryId: libraryId, client: client, exclude: exclude, avoidArtists: avoid)
+                state.remember(set)
                 var parts: [String] = []
                 if !state.greeted {
                     state.greeted = true
@@ -42,21 +52,76 @@ enum Stations {
         }
     }
 
+    /// The main artist of a song, for keeping sets varied.
+    static func artistKey(_ item: BaseItem) -> String {
+        item.artistItems?.first?.id ?? item.albumArtist ?? item.artistLine ?? item.id
+    }
+
+    /// A set: the seed song, then songs that fit it, from as many different artists as possible.
+    /// Candidates come from the server's Instant Mix for the song and for its artist, plus random songs
+    /// in the same genres. Each artist and album gets one slot; artists from the last few sets are saved
+    /// for later unless there's nothing else.
+    private static func buildSet(seed: BaseItem, libraryId: String?, client: JellyfinClient,
+                                 exclude: Set<String>, avoidArtists: Set<String>) async -> [BaseItem] {
+        async let songMix = (try? await client.instantMix(seed.id, limit: 80)) ?? []
+        async let artistMix: [BaseItem] = {
+            guard let artistId = seed.artistItems?.first?.id else { return [] }
+            return (try? await client.instantMix(artistId, limit: 60)) ?? []
+        }()
+        async let genreSongs: [BaseItem] = {
+            guard let genres = seed.genres, !genres.isEmpty else { return [] }
+            return (try? await client.browse([
+                "parentId": libraryId, "includeItemTypes": "Audio", "recursive": "true",
+                "genres": genres.prefix(3).joined(separator: "|"), "sortBy": "Random", "limit": "60",
+            ]))?.items ?? []
+        }()
+        // Closest matches first (shuffled a little within each source), then genre neighbours.
+        let a = await songMix, b = await artistMix, c = await genreSongs
+        let ordered = Array(a.prefix(30)).shuffled() + Array(b.prefix(30)).shuffled() + Array(a.dropFirst(30)) + c.shuffled()
+
+        var seen: Set<String> = [seed.id]
+        let candidates = ordered.filter { $0.isAudio && !exclude.contains($0.id) && seen.insert($0.id).inserted }
+        let seedArtist = artistKey(seed)
+        var picked = [seed]
+        var artists: Set<String> = [seedArtist]
+        var albums: Set<String> = [seed.albumId ?? seed.id]
+
+        // Pass 1: new artists only, one song each, none from the last few sets.
+        // Pass 2: allow recent artists. Pass 3: allow a second song per artist (never back to back).
+        for pass in 0..<3 where picked.count < setLength {
+            for song in candidates where picked.count < setLength && !picked.contains(where: { $0.id == song.id }) {
+                let artist = artistKey(song)
+                let album = song.albumId ?? song.id
+                switch pass {
+                case 0: guard !artists.contains(artist), !avoidArtists.contains(artist), !albums.contains(album) else { continue }
+                case 1: guard !artists.contains(artist), !albums.contains(album) else { continue }
+                default: guard picked.filter({ artistKey($0) == artist }).count < 2, artistKey(picked.last!) != artist else { continue }
+                }
+                picked.append(song)
+                artists.insert(artist)
+                albums.insert(album)
+            }
+        }
+        return picked
+    }
+
     private static func seed(for kind: DJSet, libraryId: String?, client: JellyfinClient,
-                             exclude: Set<String>) async -> BaseItem? {
+                             exclude: Set<String>, avoidArtists: Set<String>) async -> BaseItem? {
         let pool: [BaseItem]
         switch kind {
         case .heavyRotation:
-            pool = await client.songs(parentId: libraryId, sortBy: "PlayCount", filters: "IsPlayed", limit: 40)
+            pool = await client.songs(parentId: libraryId, sortBy: "PlayCount", filters: "IsPlayed", limit: 60)
         case .favorite:
-            pool = await client.songs(parentId: libraryId, sortBy: "Random", filters: "IsFavorite", limit: 30)
+            pool = await client.songs(parentId: libraryId, sortBy: "Random", filters: "IsFavorite", limit: 40)
         case .throwback:
             pool = await client.songs(parentId: libraryId, sortBy: "DatePlayed", sortOrder: "Ascending",
-                                      filters: "IsPlayed", limit: 40)
+                                      filters: "IsPlayed", limit: 60)
         case .discover:
-            pool = await client.songs(parentId: libraryId, sortBy: "Random", filters: "IsUnplayed", limit: 30)
+            pool = await client.songs(parentId: libraryId, sortBy: "Random", filters: "IsUnplayed", limit: 40)
         }
-        return pool.filter { !exclude.contains($0.id) }.randomElement()
+        let fresh = pool.filter { !exclude.contains($0.id) }
+        // Prefer an artist we haven't just heard, so the DJ moves around your library.
+        return fresh.filter { !avoidArtists.contains(artistKey($0)) }.randomElement() ?? fresh.randomElement()
     }
 
     // MARK: How the DJ talks

@@ -36,12 +36,20 @@ final class AudioPlayer {
     /// What the DJ said for the current set (shown on Now Playing).
     private(set) var djLine: String?
     var showNowPlaying = false
+
+    enum RepeatMode { case off, all, one }
+    private(set) var repeatMode: RepeatMode = .off
+    /// Upcoming songs are in a shuffled order (the original order is kept so it can be put back).
+    private(set) var isShuffled = false
+    @ObservationIgnored private var unshuffledOrder: [UUID] = []
+    /// Hearts changed this session, so the button updates right away.
+    private var favoriteOverrides: [String: Bool] = [:]
     var djVoiceEnabled: Bool = UserDefaults.standard.object(forKey: "lumen.djVoice") as? Bool ?? true
 
     var current: BaseItem? { queue.indices.contains(index) ? queue[index].item : nil }
     var upcoming: [QueueEntry] { queue.indices.contains(index + 1) ? Array(queue[(index + 1)...]) : [] }
     var isAudiobook: Bool { current?.isAudiobook == true }
-    var hasNext: Bool { index + 1 < queue.count || station != nil }
+    var hasNext: Bool { index + 1 < queue.count || station != nil || (repeatMode == .all && !queue.isEmpty) }
 
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private var client: JellyfinClient?
@@ -109,6 +117,7 @@ final class AudioPlayer {
         self.station = station
         playedIds = []
         queue = list
+        isShuffled = false
         index = startIndex
         installCommands()
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -154,6 +163,43 @@ final class AudioPlayer {
 
     func endStation() { station = nil }
 
+    // MARK: Shuffle, repeat and hearts
+
+    func toggleShuffle() {
+        guard queue.indices.contains(index) else { return }
+        let head = Array(queue[...index])
+        if isShuffled {
+            // Back to the original order for whatever is still to come.
+            let up = upcoming
+            let rank = Dictionary(uniqueKeysWithValues: unshuffledOrder.enumerated().map { ($1, $0) })
+            queue = head + up.sorted { (rank[$0.id] ?? Int.max) < (rank[$1.id] ?? Int.max) }
+            isShuffled = false
+        } else {
+            unshuffledOrder = queue.map(\.id)
+            queue = head + upcoming.shuffled()
+            isShuffled = true
+        }
+    }
+
+    func cycleRepeat() {
+        switch repeatMode {
+        case .off: repeatMode = .all
+        case .all: repeatMode = .one
+        case .one: repeatMode = .off
+        }
+    }
+
+    func isFavorite(_ item: BaseItem) -> Bool { favoriteOverrides[item.id] ?? item.userData?.isFavorite ?? false }
+
+    func toggleFavorite(_ item: BaseItem) {
+        let on = !isFavorite(item)
+        favoriteOverrides[item.id] = on
+        guard let client else { return }
+        Task {
+            if await client.setFavorite(item.id, on) == false { self.favoriteOverrides[item.id] = !on }
+        }
+    }
+
     // MARK: Transport
 
     func togglePlay() {
@@ -172,7 +218,7 @@ final class AudioPlayer {
         Task {
             await report(stopped: true)
             stopSpeech()
-            await advance()
+            await advance(userSkipped: true)
         }
     }
 
@@ -224,8 +270,17 @@ final class AudioPlayer {
 
     // MARK: Internals
 
-    private func advance() async {
+    private func advance(userSkipped: Bool = false) async {
+        if repeatMode == .one, !userSkipped, queue.indices.contains(index) {
+            loadCurrent(startAt: 0, allowIntro: false)
+            return
+        }
         await refillIfNeeded()
+        if index + 1 >= queue.count, repeatMode == .all, station == nil, !queue.isEmpty {
+            index = 0
+            loadCurrent(startAt: 0, allowIntro: false)
+            return
+        }
         if index + 1 < queue.count {
             index += 1
             loadCurrent(startAt: 0)
@@ -272,7 +327,8 @@ final class AudioPlayer {
         loadArtwork(for: item)
         Task { await report(started: true) }
 
-        if let intro = entry.intro { djLine = DJVoice.display(intro) }
+        // The DJ's line shows while it's being said, then goes away; songs without an intro show none.
+        djLine = entry.intro.map(DJVoice.display)
         if allowIntro, djVoiceEnabled, let intro = entry.intro {
             // Radio style: the song starts quietly under the DJ, then comes up.
             player.volume = 0.18
@@ -283,10 +339,19 @@ final class AudioPlayer {
                 guard self.current?.id == item.id else { return }
                 self.djSpeaking = false
                 self.fadeVolume(to: 1)
+                try? await Task.sleep(for: .seconds(1.5))
+                if self.current?.id == item.id { self.djLine = nil }
             }
         } else {
             player.volume = 1
             player.playImmediately(atRate: rate)
+            if djLine != nil {
+                // Voice off: leave the line up long enough to read, then clear it.
+                Task {
+                    try? await Task.sleep(for: .seconds(12))
+                    if self.current?.id == item.id { self.djLine = nil }
+                }
+            }
         }
         tick()
         Task { await refillIfNeeded() }
