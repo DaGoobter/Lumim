@@ -264,8 +264,13 @@ public sealed class KokoroCore : IDisposable
             return;
         }
 
-        var file = OperatingSystem.IsWindows() ? "onnxruntime.dll" : OperatingSystem.IsMacOS() ? "libonnxruntime.dylib" : "libonnxruntime.so";
+        // On Windows the library ships as "onnxruntime.dll.native" because Jellyfin tries to load every .dll as .NET code.
+        var file = OperatingSystem.IsWindows() ? "onnxruntime.dll.native" : OperatingSystem.IsMacOS() ? "libonnxruntime.dylib" : "libonnxruntime.so";
         var full = Path.Combine(nativeFolder, file);
+        if (!File.Exists(full) && OperatingSystem.IsWindows())
+        {
+            full = Path.Combine(nativeFolder, "onnxruntime.dll");
+        }
         IntPtr handle = IntPtr.Zero;
         if (File.Exists(full))
         {

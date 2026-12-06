@@ -13,7 +13,10 @@ done
 for rid in linux-x64 linux-arm64 win-x64 win-arm64 osx-arm64 osx-x64; do
   src="$OUT/runtimes/$rid/native"; [ -d "$src" ] || continue
   mkdir -p "$PKG/runtimes/$rid/native"
-  find "$src" -maxdepth 1 -type f \( -name '*onnxruntime*' \) ! -name '*.lib' -exec cp {} "$PKG/runtimes/$rid/native/" \;
+  # Only the main ONNX Runtime library (the CPU voice doesn't need the GPU provider bridge).
+  find "$src" -maxdepth 1 -type f \( -name 'onnxruntime.dll' -o -name 'libonnxruntime.so' -o -name 'libonnxruntime.dylib' \) -exec cp {} "$PKG/runtimes/$rid/native/" \;
+  # Jellyfin loads every .dll in a plugin folder as .NET code, so native Windows libraries get another name.
+  for f in "$PKG/runtimes/$rid/native/"*.dll; do [ -e "$f" ] && mv "$f" "$f.native"; done
 done
 mkdir -p "$PKG/voices"
 VOICES="$OUT/voices"
@@ -21,6 +24,7 @@ VOICES="$OUT/voices"
 find "$VOICES" -maxdepth 1 -name '*.npy' -exec cp {} "$PKG/voices/" \;
 cp "$VOICES/LICENSE" "$PKG/voices/LICENSE" 2>/dev/null || true
 ls "$PKG/voices" | grep -c npy
+if find "$PKG" -name '*.dll' | xargs -r file | grep -v 'Mono/.Net assembly' | grep -q .; then echo "Native .dll left in the package:"; find "$PKG" -name '*.dll' | xargs file | grep -v 'Mono/.Net'; exit 1; fi
 ZIP="huefin-dj_${VERSION}.zip"
 (cd "$PKG" && rm -f "$HERE/$ZIP" && zip -qr -9 "$HERE/$ZIP" .)
 MD5=$(md5sum "$HERE/$ZIP" | cut -d' ' -f1)
