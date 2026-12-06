@@ -195,22 +195,30 @@ val TopBarHeight = 88.dp
  */
 @Composable
 private fun WindowBar() {
-    val edge = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val bar = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val atEdge by edge.collectIsHoveredAsState()
-    val onBar by bar.collectIsHoveredAsState()
+    // Where the mouse pointer is on the screen, checked often: the bar comes down when it reaches the window's top
+    // edge (or the top of the screen, full screen) and goes away 0.7 s after it leaves the bar.
     var show by remember { mutableStateOf(false) }
-    LaunchedEffect(atEdge, onBar) {
-        if (atEdge || onBar) show = true
-        else { kotlinx.coroutines.delay(700); show = false }
+    LaunchedEffect(Unit) {
+        var lastIn = 0L
+        while (true) {
+            kotlinx.coroutines.delay(80)
+            val w = Nav.awtWindow ?: continue
+            if (!w.isShowing || Nav.player != null) { show = false; continue }
+            val at = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull() ?: continue
+            val top = runCatching { w.locationOnScreen }.getOrNull() ?: continue
+            val overX = at.x >= top.x && at.x < top.x + w.width
+            val dy = at.y - top.y   // window units, the same as dp here
+            val inside = overX && dy >= -3 && dy < (if (show) 44 else 8)
+            val now = System.currentTimeMillis()
+            if (inside) { lastIn = now; show = true } else if (show && now - lastIn > 700) show = false
+        }
     }
     Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(4.dp).hoverable(edge))
         androidx.compose.animation.AnimatedVisibility(show,
             enter = androidx.compose.animation.slideInVertically { -it } + androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut()) {
             Row(
-                Modifier.fillMaxWidth().height(40.dp).hoverable(bar)
+                Modifier.fillMaxWidth().height(40.dp)
                     .background(Hue.night.copy(alpha = 0.92f)).border(1.dp, Color.White.copy(alpha = 0.06f))
                     .padding(start = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
