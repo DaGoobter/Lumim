@@ -1,6 +1,6 @@
 # Packs the Windows app folder (gradle createDistributable) as an MSIX for the Microsoft Store.
 # The Store signs MSIX packages itself after review, so this package is not signed here.
-# Identity comes from Partner Center (Apps and games → Huefin → Product identity), set as repository variables:
+# Identity from Partner Center (Apps and games → Huefin → Product identity); repository variables override it:
 #   MSIX_IDENTITY_NAME   e.g. 12345DaGoobter.Huefin       (Package/Identity/Name)
 #   MSIX_PUBLISHER       e.g. CN=1A2B3C4D-....            (Package/Identity/Publisher)
 #   MSIX_PUBLISHER_NAME  e.g. DaGoobter                   (Package/Properties/PublisherDisplayName)
@@ -8,10 +8,9 @@ param([string]$AppDir, [string]$Version, [string]$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
-$name = if ($env:MSIX_IDENTITY_NAME) { $env:MSIX_IDENTITY_NAME } else { 'Huefin.Huefin' }
-$publisher = if ($env:MSIX_PUBLISHER) { $env:MSIX_PUBLISHER } else { 'CN=Huefin' }
-$publisherName = if ($env:MSIX_PUBLISHER_NAME) { $env:MSIX_PUBLISHER_NAME } else { 'Huefin' }
-if (-not $env:MSIX_IDENTITY_NAME) { Write-Warning 'MSIX_IDENTITY_NAME is not set: this MSIX has placeholder identity and the Store will refuse it.' }
+$name = if ($env:MSIX_IDENTITY_NAME) { $env:MSIX_IDENTITY_NAME } else { 'Dagubter.Huefin' }
+$publisher = if ($env:MSIX_PUBLISHER) { $env:MSIX_PUBLISHER } else { 'CN=18DB6F7C-4640-42CF-A493-01B31DC6D250' }
+$publisherName = if ($env:MSIX_PUBLISHER_NAME) { $env:MSIX_PUBLISHER_NAME } else { 'Dagubter' }
 
 # Store versions are four numbers and the last must be 0.
 $parts = ($Version -split '\.') + @('0', '0', '0')
