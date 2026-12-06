@@ -136,6 +136,7 @@ object Nav {
 
 @Composable
 fun HuefinRoot() {
+    if (Demo.on) LaunchedEffect(Unit) { Demo.start() }
     HuefinTheme {
         CompositionLocalProvider(LocalWidthClass provides WidthClass.Expanded) {
             Box(Modifier.fillMaxSize()) {
@@ -158,6 +159,7 @@ private fun MainScaffold() {
     var launchLocked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         Nav.reset()
+        if (Demo.on) { Demo.open(); return@LaunchedEffect }
         if (!askedProfiles && AppState.session?.let { com.huefin.desktop.core.ProfileLock.hasPIN(it.key) } == true) { askedProfiles = true; launchLocked = true; profiles = true }
         if (com.huefin.desktop.core.Prefs.bool(com.huefin.desktop.core.Prefs.Keys.askWho, true) && AppState.accounts.size > 1 && !askedProfiles) { askedProfiles = true; profiles = true }
     }

@@ -1,0 +1,28 @@
+name: Store screenshots (desktop)
+on:
+  push:
+    branches: [store-shots]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: desktop, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb imagemagick xdotool fonts-dejavu-core python3-pil
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - name: Build the app folder
+        run: gradle createDistributable --console=plain
+      - name: Screenshots
+        run: bash packaging/store/screenshots.sh build/compose/binaries/main/app/Huefin shots
+      - name: Publish to the "store-screenshots" release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view store-screenshots >/dev/null 2>&1 || gh release create store-screenshots --title "Microsoft Store screenshots" --notes "Made from an invented catalogue with original artwork (desktop/packaging/store)." --prerelease
+          gh release upload store-screenshots shots/*.png shots/*.log --clobber
