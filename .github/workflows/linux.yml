@@ -31,7 +31,7 @@ jobs:
           sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential nasm pkg-config meson ninja-build patchelf \
-            libdav1d-dev libva-dev libdrm-dev libgbm-dev libegl-dev libgl-dev libgnutls28-dev libass-dev libplacebo-dev \
+            libdav1d-dev libva-dev libdrm-dev libdisplay-info-dev libgbm-dev libegl-dev libgl-dev libgnutls28-dev libass-dev libplacebo-dev \
             liblcms2-dev libpulse-dev libasound2-dev libuchardet-dev zlib1g-dev rpm fakeroot dpkg-dev file
 
       - uses: actions/setup-java@v4
