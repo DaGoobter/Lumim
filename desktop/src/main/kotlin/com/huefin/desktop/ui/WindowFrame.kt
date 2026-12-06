@@ -1,0 +1,102 @@
+package com.huefin.desktop.ui
+
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import com.huefin.desktop.core.Prefs
+import java.awt.Cursor
+import java.awt.MouseInfo
+import java.awt.Rectangle
+
+/**
+ * Huefin's window has no Windows title bar, full screen or not, so all of the app shows. Full screen covers the
+ * whole monitor (taskbar too); windowed is a normal-sized window you move by dragging the bar that slides down from
+ * the top edge, and resize from its sides and bottom corners. Both are remembered between launches.
+ */
+object WindowFrame {
+    var full by mutableStateOf(Prefs.bool("appFullscreen", true)); private set
+    /** Full screen only while a video plays (F in the player); goes back to the window when the player closes. */
+    var forPlayer = false; private set
+
+    private fun window() = Nav.awtWindow
+    private fun screen(): Rectangle = window()?.graphicsConfiguration?.bounds
+        ?: java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds
+
+    /** Where the window was last, windowed (centred 1360×860 the first time), kept on the screen. */
+    fun windowedBounds(): Rectangle {
+        val s = screen()
+        val w = Prefs.int("win.w", 1360).coerceIn(900, s.width); val h = Prefs.int("win.h", 860).coerceIn(600, s.height)
+        val x = Prefs.int("win.x", s.x + (s.width - w) / 2).coerceIn(s.x, s.x + s.width - w)
+        val y = Prefs.int("win.y", s.y + (s.height - h) / 2).coerceIn(s.y, s.y + s.height - h)
+        return Rectangle(x, y, w, h)
+    }
+    fun startBounds(): Rectangle = if (full) screen() else windowedBounds()
+
+    /** Called when the window moves or changes size: remembers it, while windowed. */
+    fun windowChanged() {
+        val w = window() ?: return
+        if (full || w.width < 300) return
+        Prefs.set("win.x", w.x); Prefs.set("win.y", w.y); Prefs.set("win.w", w.width); Prefs.set("win.h", w.height)
+    }
+
+    fun setFull(on: Boolean, remember: Boolean = true) {
+        if (remember) Prefs.set("appFullscreen", on)
+        if (on == full) return
+        if (!on) forPlayer = false
+        full = on
+        window()?.bounds = if (on) screen() else windowedBounds()
+    }
+
+    /** F in the player, or its full screen button. */
+    fun togglePlayerFullscreen() {
+        if (full && !forPlayer) return   // Huefin already fills the screen
+        if (full) setFull(false, remember = false) else { setFull(true, remember = false); forPlayer = true }
+    }
+    fun playerClosed() { if (forPlayer) setFull(false, remember = false) }
+
+    fun minimise() { (window() as? java.awt.Frame)?.extendedState = java.awt.Frame.ICONIFIED }
+
+    // Moving and resizing by hand (there's no title bar or frame to do it).
+    private var grabbedAt: java.awt.Point? = null
+    private var grabbedBounds: Rectangle? = null
+    fun grab() { grabbedAt = MouseInfo.getPointerInfo()?.location; grabbedBounds = window()?.bounds }
+    fun dragTo(edges: Set<Edge>) {
+        val w = window() ?: return; val at = grabbedAt ?: return; val b = grabbedBounds ?: return
+        val now = MouseInfo.getPointerInfo()?.location ?: return
+        val dx = now.x - at.x; val dy = now.y - at.y
+        if (edges.isEmpty()) { w.setLocation(b.x + dx, b.y + dy); return }
+        val min = w.minimumSize
+        var x = b.x; var y = b.y; var width = b.width; var height = b.height
+        if (Edge.Right in edges) width = (b.width + dx).coerceAtLeast(min.width)
+        if (Edge.Bottom in edges) height = (b.height + dy).coerceAtLeast(min.height)
+        if (Edge.Left in edges) { width = (b.width - dx).coerceAtLeast(min.width); x = b.x + b.width - width }
+        w.bounds = Rectangle(x, y, width, height)
+        w.validate()
+    }
+    enum class Edge { Left, Right, Bottom }
+}
+
+/** Grab handles along the window's sides and bottom corners, windowed only. */
+@Composable
+fun ResizeEdges() {
+    if (WindowFrame.full) return
+    @Composable
+    fun handle(m: Modifier, edges: Set<WindowFrame.Edge>, cursor: Int) {
+        Box(m.pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(cursor)))
+            .pointerInput(edges) { detectDragGestures(onDragStart = { WindowFrame.grab() }, onDragEnd = { WindowFrame.windowChanged() }) { c, _ -> c.consume(); WindowFrame.dragTo(edges) } })
+    }
+    val e = 6.dp
+    Box(Modifier.fillMaxSize()) {
+        handle(Modifier.align(Alignment.CenterStart).width(e).fillMaxHeight(), setOf(WindowFrame.Edge.Left), Cursor.W_RESIZE_CURSOR)
+        handle(Modifier.align(Alignment.CenterEnd).width(e).fillMaxHeight(), setOf(WindowFrame.Edge.Right), Cursor.E_RESIZE_CURSOR)
+        handle(Modifier.align(Alignment.BottomCenter).height(e).fillMaxWidth(), setOf(WindowFrame.Edge.Bottom), Cursor.S_RESIZE_CURSOR)
+        handle(Modifier.align(Alignment.BottomEnd).size(16.dp), setOf(WindowFrame.Edge.Right, WindowFrame.Edge.Bottom), Cursor.SE_RESIZE_CURSOR)
+        handle(Modifier.align(Alignment.BottomStart).size(16.dp), setOf(WindowFrame.Edge.Left, WindowFrame.Edge.Bottom), Cursor.SW_RESIZE_CURSOR)
+    }
+}

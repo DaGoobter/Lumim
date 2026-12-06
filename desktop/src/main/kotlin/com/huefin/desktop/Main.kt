@@ -22,6 +22,7 @@ import coil3.request.crossfade
 import com.huefin.desktop.core.AppState
 import com.huefin.desktop.ui.HuefinRoot
 import com.huefin.desktop.ui.Nav
+import com.huefin.desktop.ui.WindowFrame
 import okio.Path.Companion.toOkioPath
 import java.io.File
 
@@ -36,20 +37,16 @@ fun main() {
             .build()
     }
     application {
-        // Opens full screen: a borderless window covering the whole screen (no title bar, over the taskbar). A bar
-        // slides down from the top edge when the pointer goes there. "Window" on that bar (or F11) switches to a
-        // normal window, remembered. Switching makes the window again (Windows can't add or remove a title bar
-        // on a window that's showing). Not Windows' exclusive full-screen mode, so the player's controls window
-        // can still sit on top.
-        val full = Nav.appFullscreen
-        androidx.compose.runtime.key(full) {
-        val screen = remember { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds }
-        val state = if (full) rememberWindowState(placement = WindowPlacement.Floating,
-                position = WindowPosition(screen.x.dp, screen.y.dp), size = DpSize(screen.width.dp, screen.height.dp))
-            else rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition.PlatformDefault, placement = WindowPlacement.Maximized)
+        // No Windows title bar, ever: full screen (the whole monitor) or a normal-sized window, both borderless, so
+        // all of Huefin shows. A bar slides down from the top edge with minimise, full screen/window and close, and
+        // drags the window around; the sides and bottom corners resize it (WindowFrame). Not Windows' exclusive
+        // full-screen mode, so the player's controls window can sit on top.
+        val start = remember { WindowFrame.startBounds() }
+        val state = rememberWindowState(placement = WindowPlacement.Floating,
+            position = WindowPosition(start.x.dp, start.y.dp), size = DpSize(start.width.dp, start.height.dp))
         Nav.window = state
         Window(onCloseRequest = { Nav.player?.close(); exitApplication() }, state = state, title = "Huefin",
-            undecorated = full, resizable = !full,
+            undecorated = true,
             icon = painterResource("huefin.png"),
             onPreviewKeyEvent = { e ->
                 if (e.type != KeyEventType.KeyDown) return@Window false
@@ -64,13 +61,16 @@ fun main() {
             window.minimumSize = java.awt.Dimension(900, 600)
             Nav.awtWindow = window
             LaunchedEffect(window) {
+                window.addComponentListener(object : java.awt.event.ComponentAdapter() {
+                    override fun componentMoved(e: java.awt.event.ComponentEvent?) = WindowFrame.windowChanged()
+                    override fun componentResized(e: java.awt.event.ComponentEvent?) = WindowFrame.windowChanged()
+                })
                 window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
                     override fun windowGainedFocus(e: java.awt.event.WindowEvent?) { Nav.focused = true }
                     override fun windowLostFocus(e: java.awt.event.WindowEvent?) { Nav.focused = false }
                 })
             }
             HuefinRoot()
-        }
         }
     }
 }

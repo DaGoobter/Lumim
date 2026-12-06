@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
@@ -55,7 +56,6 @@ object Nav {
     var window: WindowState? = null
     /** The main window itself (the player's controls float in a window owned by it). */
     var awtWindow: java.awt.Window? = null
-    private var placementBeforePlayer: WindowPlacement? = null
 
     fun push(r: Route) { stack.add(r) }
     fun open(item: BaseItem) = push(Route.Item(item.id, item))
@@ -69,10 +69,7 @@ object Nav {
         player?.close()
         val p = PlayerController(item, startTicks) {
             player = null
-            window?.let { w ->
-                placementBeforePlayer?.let { w.placement = it }
-                placementBeforePlayer = null
-            }
+            WindowFrame.playerClosed()
         }
         player = p
         p.start()
@@ -91,20 +88,12 @@ object Nav {
         }
     }
 
-    /** Huefin itself full screen (not just the player): remembered between launches. */
-    var appFullscreen by mutableStateOf(com.huefin.desktop.core.Prefs.bool("appFullscreen", true))
-        private set
-    fun changeAppFullscreen(on: Boolean) {
-        appFullscreen = on
-        com.huefin.desktop.core.Prefs.set("appFullscreen", on)   // Main.kt makes the window again to match
-    }
+    /** Huefin itself full screen (see WindowFrame): remembered between launches. */
+    val appFullscreen get() = WindowFrame.full && !WindowFrame.forPlayer
+    fun changeAppFullscreen(on: Boolean) = WindowFrame.setFull(on)
 
-    fun toggleFullscreen() {
-        if (appFullscreen) return   // Huefin already fills the screen
-        val w = window ?: return
-        if (w.placement == WindowPlacement.Fullscreen) w.placement = placementBeforePlayer?.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Maximized
-        else { placementBeforePlayer = w.placement; w.placement = WindowPlacement.Fullscreen }
-    }
+    /** F in the player: full screen for this video only, when Huefin is in a window. */
+    fun toggleFullscreen() = WindowFrame.togglePlayerFullscreen()
 
     /** Keyboard in the player: space/K pause, ←/→ 10 s, J/L 10 s, ↑/↓ volume, F full screen, M mute, S skip, Esc close. */
     fun playerKey(k: Key): Boolean {
@@ -127,7 +116,7 @@ object Nav {
             Key.G -> p.changeSubtitleDelay(p.subtitleDelay - 0.1)   // subtitles earlier (same keys as VLC)
             Key.H -> p.changeSubtitleDelay(p.subtitleDelay + 0.1)   // subtitles later
             Key.S -> if (p.activeSkip != null) p.skipSegment() else if (p.upNextIn != null) p.playNext()
-            Key.Escape -> if (window?.placement == WindowPlacement.Fullscreen) toggleFullscreen() else p.close()
+            Key.Escape -> if (WindowFrame.forPlayer) toggleFullscreen() else p.close()
             else -> return false
         }
         return true
@@ -146,7 +135,7 @@ fun HuefinRoot() {
                     NowPlayingContent { com.huefin.desktop.player.AudioPlayer.showNowPlaying = false }
                 }
                 Nav.player?.let { PlayerScreen(it) }
-                if (Nav.player == null) WindowBar()
+                if (Nav.player == null) { ResizeEdges(); WindowBar() }
                 NoticeOverlay()
             }
         }
@@ -198,12 +187,12 @@ private fun MainScaffold() {
 val TopBarHeight = 88.dp
 
 /**
- * Full screen there's no Windows title bar: move the pointer to the very top edge and this bar slides down with
- * minimise, "Window" (back to a normal window) and close. It slides away again a moment after the pointer leaves.
+ * Huefin has no Windows title bar, full screen or windowed: move the pointer to the very top edge and this bar slides
+ * down with minimise, full screen / window and close; drag it to move the window. It slides away a moment after the
+ * pointer leaves, so the rest of the time all of Huefin shows.
  */
 @Composable
 private fun WindowBar() {
-    if (!Nav.appFullscreen) return
     val edge = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val bar = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val atEdge by edge.collectIsHoveredAsState()
@@ -224,11 +213,21 @@ private fun WindowBar() {
                     .padding(start = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HuefinMark(20.dp)
-                Spacer(Modifier.width(10.dp))
-                Text("Huefin", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
-                WindowBarButton(Icons.Filled.Minimize, "Minimise") { Nav.window?.isMinimized = true }
-                WindowBarButton(Icons.Filled.FullscreenExit, "Window (F11)") { Nav.changeAppFullscreen(false) }
+                // Drag here to move the window (windowed); double-click to switch full screen / window.
+                Row(Modifier.weight(1f).fillMaxHeight()
+                    .pointerInput(WindowFrame.full) {
+                        if (!WindowFrame.full) androidx.compose.foundation.gestures.detectDragGestures(
+                            onDragStart = { WindowFrame.grab() }, onDragEnd = { WindowFrame.windowChanged() }) { c, _ -> c.consume(); WindowFrame.dragTo(emptySet()) }
+                    }
+                    .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onDoubleTap = { Nav.changeAppFullscreen(!WindowFrame.full) }) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    HuefinMark(20.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Huefin", style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f))
+                }
+                WindowBarButton(Icons.Filled.Minimize, "Minimise") { WindowFrame.minimise() }
+                if (WindowFrame.full) WindowBarButton(Icons.Filled.FullscreenExit, "Window (F11)") { Nav.changeAppFullscreen(false) }
+                else WindowBarButton(Icons.Filled.Fullscreen, "Full screen (F11)") { Nav.changeAppFullscreen(true) }
                 WindowBarButton(Icons.Filled.Close, "Close", danger = true) {
                     Nav.awtWindow?.let { w -> w.dispatchEvent(java.awt.event.WindowEvent(w, java.awt.event.WindowEvent.WINDOW_CLOSING)) }
                 }
