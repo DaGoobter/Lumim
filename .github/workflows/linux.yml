@@ -1,0 +1,124 @@
+name: Build Linux app
+
+on:
+  push:
+    branches: [main, linux]
+    paths: ['VERSION', 'scripts/version.sh', 'desktop/**', '.github/workflows/linux.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scripts/version.sh counts commits
+
+      - name: Version (scripts/version.sh)
+        run: echo "HUEFIN_VERSION=$(../scripts/version.sh)" >> "$GITHUB_ENV"
+
+      # Ubuntu's source packages too: the exact source of every (L)GPL library that ships goes with the engine.
+      - name: Tools and libraries
+        run: |
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential nasm pkg-config meson ninja-build patchelf \
+            libdav1d-dev libva-dev libdrm-dev libgbm-dev libegl-dev libgl-dev libgnutls28-dev libass-dev libplacebo-dev \
+            liblcms2-dev libpulse-dev libasound2-dev libuchardet-dev zlib1g-dev rpm fakeroot dpkg-dev file
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      # The Huefin Engine (libmpv + FFmpeg) is built here as LGPL (no GPL or non-free parts) so Huefin can stay
+      # closed source. Cached until desktop/packaging/build-libmpv-linux.sh changes.
+      - name: Restore the Huefin Engine (libmpv, LGPL) from cache
+        id: mpvcache
+        uses: actions/cache@v4
+        with:
+          path: |
+            desktop/libmpv-out
+            desktop/libmpv-sources
+          key: libmpv-linux-lgpl-${{ hashFiles('desktop/packaging/build-libmpv-linux.sh') }}
+
+      - name: Build the Huefin Engine (libmpv and FFmpeg, LGPL)
+        if: steps.mpvcache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf libmpv-out libmpv-sources
+          bash packaging/build-libmpv-linux.sh libmpv-out
+
+      - name: Check the Huefin Engine is LGPL (asks the built libraries)
+        run: |
+          python3 packaging/verify-libmpv-linux.py libmpv-out
+          mkdir -p appres/linux/mpv
+          cp libmpv-out/*.so* libmpv-out/LIBMPV-BUILD-INFO.txt appres/linux/mpv/
+          cp -r libmpv-out/licenses appres/linux/mpv/
+          du -sh appres/linux/mpv
+          (cd libmpv-sources && zip -qr ../Huefin-Engine-LGPL-sources-linux.zip .) && ls -la Huefin-Engine-LGPL-sources-linux.zip
+
+      - name: Build packages (.deb, .rpm and the app folder)
+        run: gradle packageDeb packageRpm createDistributable --stacktrace --console=plain
+
+      - name: Licence gate (no GPL inside the app)
+        run: |
+          gradle -q dependencies --configuration runtimeClasspath --console=plain > runtime-dependencies.txt
+          if find build/compose -iname '*vlc*' | grep -q .; then echo "VLC is in the app"; exit 1; fi
+          if grep -qi 'vlcj' runtime-dependencies.txt; then echo "vlcj (GPL) is a dependency"; exit 1; fi
+
+      # One file that runs on almost any Linux (Steam Deck included): an AppImage of the same app folder.
+      - name: AppImage and portable folder
+        run: |
+          app=build/compose/binaries/main/app/Huefin
+          mkdir -p AppDir && cp -a "$app"/. AppDir/
+          cp src/main/resources/huefin.png AppDir/huefin.png
+          cat > AppDir/huefin.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Huefin
+          Comment=Huefin for Jellyfin
+          Exec=Huefin
+          Icon=huefin
+          Categories=AudioVideo;Video;Player;
+          Terminal=false
+          EOF
+          sed -i 's/^ *//' AppDir/huefin.desktop
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/bin/Huefin" "$@"\n' > AppDir/AppRun
+          chmod +x AppDir/AppRun
+          curl -L --fail --retry 3 -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir Huefin-x86_64.AppImage
+          tar -C build/compose/binaries/main/app -czf Huefin-linux-x86_64.tar.gz Huefin
+          cp build/compose/binaries/main/deb/*.deb Huefin.deb
+          cp build/compose/binaries/main/rpm/*.rpm Huefin.rpm
+          ls -la Huefin-x86_64.AppImage Huefin-linux-x86_64.tar.gz Huefin.deb Huefin.rpm
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: Huefin-linux
+          path: |
+            desktop/Huefin-x86_64.AppImage
+            desktop/Huefin.deb
+            desktop/Huefin.rpm
+            desktop/Huefin-linux-x86_64.tar.gz
+          retention-days: 30
+
+      - name: Publish to the "linux-latest" release (direct download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view linux-latest >/dev/null 2>&1 || gh release create linux-latest --target "$GITHUB_SHA" --title "Huefin for Linux (latest)" --notes "Newest Linux build. Huefin-x86_64.AppImage runs on almost any Linux, Steam Deck included (make it executable, then open it). Huefin.deb is for Ubuntu 24.04+ / Debian 13+, Huefin.rpm for Fedora." --prerelease
+          gh release upload linux-latest Huefin-x86_64.AppImage Huefin.deb Huefin.rpm Huefin-linux-x86_64.tar.gz Huefin-Engine-LGPL-sources-linux.zip --clobber

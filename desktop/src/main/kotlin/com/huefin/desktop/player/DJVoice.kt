@@ -135,8 +135,17 @@ object DJVoice {
         } else speakSystem(display(text))
     }
 
-    /** Windows' built-in speech (System.Speech), run through PowerShell. */
+    /** The computer's built-in speech: Windows' System.Speech through PowerShell, or speech-dispatcher / espeak-ng on Linux. */
     private suspend fun speakSystem(text: String) = withContext(Dispatchers.IO) {
+        if (com.huefin.desktop.core.Platform.isLinux) return@withContext runCatching {
+            val cmd = listOf(listOf("spd-say", "--wait", text), listOf("espeak-ng", text), listOf("espeak", text))
+                .firstOrNull { c -> System.getenv("PATH").orEmpty().split(':').any { java.io.File(it, c[0]).canExecute() } } ?: return@runCatching
+            val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            tts = proc
+            proc.inputStream.readAllBytes()
+            proc.waitFor()
+            Unit
+        }.let { }
         runCatching {
             val safe = text.replace("'", "''")
             val script = "Add-Type -AssemblyName System.Speech; \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \$s.Rate = 1; \$s.Speak('$safe')"

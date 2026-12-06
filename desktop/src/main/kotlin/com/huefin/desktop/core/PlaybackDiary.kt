@@ -50,7 +50,7 @@ class PlaybackDiary(private val player: String, private val title: String) {
             else -> null
         } ?: return
         if (!enabled || client == null) return
-        val text = "Huefin problem report · Windows · ${JellyfinClient.VERSION} · $player\nTitle: $title\nWhat went wrong: $why\n\n" +
+        val text = "Huefin problem report · ${Platform.name} · ${JellyfinClient.VERSION} · $player\nTitle: $title\nWhat went wrong: $why\n\n" +
             synchronized(this) { lines.joinToString("\n") } + "\n"
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {

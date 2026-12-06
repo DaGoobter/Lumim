@@ -33,7 +33,7 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
             runCatching { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.maxOf { it.defaultConfiguration.defaultTransform.scaleX } }
                 .getOrDefault(1.0).coerceIn(1.0, 3.0)
         }
-        const val CLIENT_NAME = "Huefin for Windows"
+        val CLIENT_NAME = Platform.clientName
         val VERSION: String = (JellyfinClient::class.java.getResource("/huefin-version.txt")?.readText()?.trim() ?: "0.3")
         const val LIST_FIELDS = "PrimaryImageAspectRatio,Overview,Genres"
         const val SEARCH_TYPES = "Movie,Series,Episode,BoxSet,MusicArtist,MusicAlbum,Audio,Book,AudioBook,TvChannel,Playlist"
@@ -45,8 +45,8 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
             .build()
         val deviceId: String get() = Prefs.deviceId
         val deviceName: String
-            get() = (runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull() ?: System.getenv("COMPUTERNAME") ?: "Windows PC")
-                .filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.ifBlank { "Windows PC" }
+            get() = (runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull() ?: System.getenv("COMPUTERNAME") ?: "${Platform.name} PC")
+                .filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.ifBlank { "${Platform.name} PC" }
     }
 
     val authHeader: String

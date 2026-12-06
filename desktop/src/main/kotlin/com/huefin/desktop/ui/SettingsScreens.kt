@@ -156,7 +156,7 @@ fun SettingsScreen(nav: NavHostController) {
             }
         }
         item {
-            FormSection("Huefin Engine", "HDR10, HDR10+, HLG and Dolby Vision show as real HDR when Windows HDR is on (Settings → System → Display → Use HDR), and are tone-mapped properly when it's off. Dolby Vision is reshaped from its own metadata, so Profile 5 shows its true colours.") {
+            FormSection("Huefin Engine", if (com.huefin.desktop.core.Platform.isLinux) "HDR10, HDR10+, HLG and Dolby Vision are tone-mapped for your screen. Dolby Vision is reshaped from its own metadata, so Profile 5 shows its true colours." else "HDR10, HDR10+, HLG and Dolby Vision show as real HDR when Windows HDR is on (Settings → System → Display → Use HDR), and are tone-mapped properly when it's off. Dolby Vision is reshaped from its own metadata, so Profile 5 shows its true colours.") {
                 FormToggle("Send Dolby and DTS untouched to my receiver", Prefs.bool(Prefs.Keys.passthrough)) { set(Prefs.Keys.passthrough, it) }
             }
         }
@@ -178,7 +178,7 @@ fun SettingsScreen(nav: NavHostController) {
             }
         }
         item {
-            FormSection(footer = "Huefin ${JellyfinClient.VERSION} for Windows · Downloads stay on this PC after signing out.") {
+            FormSection(footer = "Huefin ${JellyfinClient.VERSION} for ${com.huefin.desktop.core.Platform.name} · Downloads stay on this PC after signing out.") {
                 FormRow("Sign Out", icon = Icons.AutoMirrored.Filled.Logout, iconTint = Hue.coral, titleColor = Hue.coral, onClick = { scope.launch { AppState.logout() } })
             }
         }
@@ -210,7 +210,7 @@ private fun DJVoiceSection() {
         DJVoice.Engine.Kokoro -> "Free and private: a natural-sounding voice running on your own PC. Run the Kokoro installer on your PC once, then enter your PC's address above (port 8880). Michael + Puck or Heart + Bella sound most like radio."
         DJVoice.Engine.OpenAI -> "Very human voices that act like a radio DJ. Uses your OpenAI API key; DJ intros cost roughly a cent per few minutes of talking."
         DJVoice.Engine.ElevenLabs -> "The most lifelike voices. ElevenLabs has a free monthly allowance that easily covers DJ intros."
-        DJVoice.Engine.Phone -> "Uses Windows' built-in speech. More voices can be added in Windows Settings → Time & language → Speech."
+        DJVoice.Engine.Phone -> if (com.huefin.desktop.core.Platform.isLinux) "Uses your computer's built-in speech (speech-dispatcher or espeak-ng, if installed)." else "Uses Windows' built-in speech. More voices can be added in Windows Settings → Time & language → Speech."
     }
     FormSection("DJ Voice", footer) {
         FormPicker("Voice", engine, DJVoice.Engine.entries.map { it to it.label }) { engine = it; save() }

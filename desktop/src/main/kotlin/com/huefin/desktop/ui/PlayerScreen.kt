@@ -61,7 +61,10 @@ fun PlayerScreen(p: PlayerController) {
 
 /** The native window mpv draws into. */
 private class VideoHost(private val onHandle: (Long) -> Unit) : java.awt.Canvas() {
-    init { background = java.awt.Color.BLACK }
+    init { background = java.awt.Color.BLACK; if (com.huefin.desktop.core.Platform.isLinux) ignoreRepaint = true }
+    // Linux: Huefin draws the picture here with OpenGL, so Java mustn't paint over it.
+    override fun paint(g: java.awt.Graphics?) { if (!com.huefin.desktop.core.Platform.isLinux) super.paint(g) }
+    override fun update(g: java.awt.Graphics?) { if (!com.huefin.desktop.core.Platform.isLinux) super.update(g) }
     override fun addNotify() {
         super.addNotify()
         runCatching { onHandle(com.sun.jna.Native.getComponentID(this)) }

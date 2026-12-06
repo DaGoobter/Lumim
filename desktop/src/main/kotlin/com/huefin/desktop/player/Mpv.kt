@@ -28,6 +28,13 @@ interface MpvApi : Library {
     fun mpv_free(data: Pointer)
     fun mpv_wait_event(ctx: Pointer, timeout: Double): Pointer
     fun mpv_error_string(error: Int): String
+    // Render API (render.h, render_gl.h): Linux draws the picture itself into the player window (see LinuxVideo.kt).
+    fun mpv_render_context_create(res: com.sun.jna.ptr.PointerByReference, mpv: Pointer, params: Pointer): Int
+    fun mpv_render_context_set_update_callback(ctx: Pointer, callback: com.sun.jna.Callback?, data: Pointer?)
+    fun mpv_render_context_update(ctx: Pointer): Long
+    fun mpv_render_context_render(ctx: Pointer, params: Pointer): Int
+    fun mpv_render_context_report_swap(ctx: Pointer)
+    fun mpv_render_context_free(ctx: Pointer)
 
     companion object {
         const val FORMAT_FLAG = 3
@@ -47,11 +54,17 @@ interface MpvApi : Library {
         @Volatile private var api: MpvApi? = null
         var loadError: String? = null; private set
 
-        /** libmpv ships inside Huefin (app resources/mpv); a libmpv-2.dll on PATH works too. */
+        /** libmpv ships inside Huefin (app resources/mpv); a libmpv-2.dll on PATH (libmpv.so.2 on Linux) works too. */
         fun get(): MpvApi? {
             api?.let { return it }
             return try {
                 val res = System.getProperty("compose.application.resources.dir")
+                if (com.huefin.desktop.core.Platform.isLinux) {
+                    // libmpv.so.2 and the libraries it needs sit together in resources/mpv (they find each other via
+                    // $ORIGIN); without it, a libmpv the computer has installed is used.
+                    val bundled = res?.let { File(it, "mpv/libmpv.so.2") }?.takeIf { it.exists() }?.absolutePath
+                    return Native.load(bundled ?: "mpv", MpvApi::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8")).also { api = it }
+                }
                 res?.let { File(it, "mpv") }?.takeIf { File(it, "libmpv-2.dll").exists() }?.let {
                     NativeLibrary.addSearchPath("libmpv-2", it.absolutePath)
                     // libmpv's own DLLs (FFmpeg, libass, libplacebo, ...) sit next to it; let Windows find them there.
@@ -71,6 +84,14 @@ interface MpvApi : Library {
  * mpv is shut down from its event thread, so nothing ever touches it after it's gone.
  */
 class Mpv private constructor(private val api: MpvApi, private val h: Pointer) {
+    /** Linux: what draws the picture into the player window; stopped before mpv shuts down. */
+    private var video: LinuxVideo? = null
+
+    /** Linux: starts drawing the picture into the native window [window] (an X11 window id). Null when it worked, else why not. */
+    fun startVideo(window: Long): String? = use("The player has closed.") {
+        LinuxVideo.start(api, h, window).fold({ video = it; null }, { it.message ?: "Couldn't show the picture." })
+    }
+
     private val lock = ReentrantReadWriteLock()
     @Volatile private var alive = true
     private val gone = java.util.concurrent.CountDownLatch(1)
@@ -134,6 +155,7 @@ class Mpv private constructor(private val api: MpvApi, private val h: Pointer) {
      * in closes. Its event thread does the actual shutdown.
      */
     fun destroy() {
+        video?.stop(); video = null   // the picture's render context has to go before mpv itself
         if (!alive) return
         command("quit")
         gone.await(2, java.util.concurrent.TimeUnit.SECONDS)

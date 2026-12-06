@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
@@ -64,7 +65,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
         }
 
         fun profile(): JsonObject = buildJsonObject {
-            put("Name", "Huefin for Windows")
+            put("Name", com.huefin.desktop.core.Platform.clientName)
             put("MaxStreamingBitrate", AppState.playbackBitrate)
             put("MaxStaticBitrate", 400_000_000)
             // The Huefin Engine (mpv) plays every container and codec, so the server always sends the original file.
@@ -139,8 +140,13 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
             val wid = hwnd.await()
             val passthrough = Prefs.bool(Prefs.Keys.passthrough)
             val p = Mpv.create(buildMap {
-                put("wid", wid.toString())
-                put("vo", "gpu-next"); put("gpu-api", "d3d11"); put("hwdec", "d3d11va"); put("hwdec-codecs", "all")
+                if (com.huefin.desktop.core.Platform.isLinux) {
+                    // Linux: Huefin draws mpv's picture into the window itself (LinuxVideo); VA-API decodes on the GPU.
+                    put("vo", "libmpv"); put("hwdec", "vaapi,vaapi-copy"); put("hwdec-codecs", "all")
+                } else {
+                    put("wid", wid.toString())
+                    put("vo", "gpu-next"); put("gpu-api", "d3d11"); put("hwdec", "d3d11va"); put("hwdec-codecs", "all")
+                }
                 // HDR straight to the screen when Windows HDR is on; libplacebo tone-maps it otherwise.
                 put("target-colorspace-hint", "yes"); put("tone-mapping", "auto"); put("hdr-compute-peak", "auto"); put("gamut-mapping-mode", "auto")
                 put("keep-open", "no"); put("idle", "yes"); put("force-window", "yes")
@@ -149,11 +155,15 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
                 put("cache", "yes"); put("demuxer-max-bytes", "500MiB"); put("demuxer-max-back-bytes", "100MiB"); put("demuxer-readahead-secs", "60")
                 put("demuxer-lavf-probesize", "2000000"); put("demuxer-lavf-analyzeduration", "1.5"); put("cache-pause-wait", "1")
                 com.huefin.desktop.core.SubtitleStyle.mpvOptions().forEach { (k, v) -> put(k, v) }
-                put("network-timeout", "30"); put("user-agent", "Huefin for Windows"); put("ytdl", "no")
+                put("network-timeout", "30"); put("user-agent", com.huefin.desktop.core.Platform.clientName); put("ytdl", "no")
                 put("volume-max", "200"); put("audio-channels", "auto")
                 if (passthrough) { put("audio-spdif", "ac3,eac3,dts,dts-hd,truehd"); put("audio-exclusive", "yes") }
                 put("sub-ass-override", "no"); put("sub-scale-with-window", "yes"); put("sub-use-margins", "yes")
             }) ?: run { error = MpvApi.loadError ?: "Couldn't start the Huefin Engine."; loading = false; return@launch }
+            if (com.huefin.desktop.core.Platform.isLinux) {
+                val why = withContext(Dispatchers.IO) { p.startVideo(wid) }
+                if (why != null) { p.destroy(); error = why; loading = false; return@launch }
+            }
             p.onEvent = { id, reason, err -> scope.launch { onMpvEvent(id, reason, err) } }
             mp = p
             if (closed) { p.destroy(); return@launch }
