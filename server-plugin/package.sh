@@ -5,7 +5,7 @@ set -euo pipefail
 VERSION="$1"; BASE="$2"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$HERE/out"; PKG="$HERE/pkg"; rm -rf "$OUT" "$PKG"; mkdir -p "$PKG"
-dotnet publish "$HERE/Jellyfin.Plugin.HuefinDJ/Jellyfin.Plugin.HuefinDJ.csproj" -c Release -o "$OUT" \
+dotnet build "$HERE/Jellyfin.Plugin.HuefinDJ/Jellyfin.Plugin.HuefinDJ.csproj" -c Release -o "$OUT" \
   -p:Version="$VERSION" -p:AssemblyVersion="$VERSION" -p:FileVersion="$VERSION"
 for f in Jellyfin.Plugin.HuefinDJ.dll KokoroSharp.dll MisakiSharp.dll Microsoft.ML.OnnxRuntime.dll NAudio.Core.dll NAudio.WinMM.dll NumSharp.dll System.Numerics.Tensors.dll; do
   [ -f "$OUT/$f" ] && cp "$OUT/$f" "$PKG/" || echo "note: $f not in build output"
@@ -16,8 +16,10 @@ for rid in linux-x64 linux-arm64 win-x64 win-arm64 osx-arm64 osx-x64; do
   find "$src" -maxdepth 1 -type f \( -name '*onnxruntime*' \) ! -name '*.lib' -exec cp {} "$PKG/runtimes/$rid/native/" \;
 done
 mkdir -p "$PKG/voices"
-find "$OUT/voices" -maxdepth 1 -name '*.npy' -exec cp {} "$PKG/voices/" \;
-cp "$OUT/voices/LICENSE" "$PKG/voices/LICENSE" 2>/dev/null || true
+VOICES="$OUT/voices"
+[ -d "$VOICES" ] || VOICES=$(find "$HOME/.nuget/packages/kokorosharp" -type d -path '*content/voices' | sort | tail -1)
+find "$VOICES" -maxdepth 1 -name '*.npy' -exec cp {} "$PKG/voices/" \;
+cp "$VOICES/LICENSE" "$PKG/voices/LICENSE" 2>/dev/null || true
 ls "$PKG/voices" | grep -c npy
 ZIP="huefin-dj_${VERSION}.zip"
 (cd "$PKG" && rm -f "$HERE/$ZIP" && zip -qr -9 "$HERE/$ZIP" .)

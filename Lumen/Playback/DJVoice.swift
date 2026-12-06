@@ -8,10 +8,11 @@ final class DJVoice: NSObject {
     static let shared = DJVoice()
 
     enum Engine: String, CaseIterable, Identifiable {
-        case kokoro, openAI, elevenLabs, iPhone
+        case server, kokoro, openAI, elevenLabs, iPhone
         var id: String { rawValue }
         var label: String {
             switch self {
+            case .server: return "Huefin DJ on my server (free)"
             case .kokoro: return "Kokoro on my PC (free)"
             case .openAI: return "OpenAI"
             case .elevenLabs: return "ElevenLabs"
@@ -24,9 +25,54 @@ final class DJVoice: NSObject {
 
     private let defaults = UserDefaults.standard
 
+    /// The voice picked in Settings. Until someone picks, the server's Huefin DJ voice is used when the server has it.
     var engine: Engine {
-        get { Engine(rawValue: defaults.string(forKey: "dj.engine") ?? "") ?? .iPhone }
+        get { Engine(rawValue: defaults.string(forKey: "dj.engine") ?? "") ?? (serverReady ? .server : .iPhone) }
         set { defaults.set(newValue.rawValue, forKey: "dj.engine"); cache.removeAll() }
+    }
+
+    /// The voice actually used right now: the server voice falls back to the device voice when the plugin isn't there.
+    var active: Engine { engine == .server && !serverReady ? .iPhone : engine }
+
+    /// Voice for the server engine; "default" lets the server's own setting decide.
+    var serverVoice: String {
+        get { defaults.string(forKey: "dj.serverVoice") ?? "default" }
+        set { defaults.set(newValue, forKey: "dj.serverVoice"); cache.removeAll() }
+    }
+
+    // MARK: Huefin DJ on the Jellyfin server
+
+    /// The server the DJ talks through (set whenever a station starts).
+    private(set) var client: JellyfinClient?
+    /// The server has the Huefin DJ plugin with its voice ready.
+    private(set) var serverReady = false
+    /// What the plugin reported: not-installed, downloading, loading, ready or error.
+    private(set) var serverState = "unknown"
+    private(set) var serverProgress: Double = 0
+    private var serverCheckedAt: Date?
+
+    /// Look for the Huefin DJ plugin on this server (cached for a few minutes).
+    func connect(_ client: JellyfinClient, force: Bool = false) async {
+        let sameServer = self.client?.baseURL == client.baseURL
+        self.client = client
+        if !force, sameServer, let at = serverCheckedAt, Date().timeIntervalSince(at) < (serverReady ? 600 : 60) { return }
+        var req = URLRequest(url: client.baseURL.appendingPathComponent("HuefinDJ/Status"))
+        req.setValue(client.authorizationHeader, forHTTPHeaderField: "Authorization")
+        req.timeoutInterval = 6
+        serverCheckedAt = Date()
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                serverReady = false; serverState = "not-installed"; return
+            }
+            serverReady = (json["Ready"] ?? json["ready"]) as? Bool ?? false
+            serverState = (json["State"] ?? json["state"]) as? String ?? (serverReady ? "ready" : "unknown")
+            serverProgress = (json["Progress"] ?? json["progress"]) as? Double ?? 0
+        } catch {
+            serverReady = false
+            serverState = "unreachable"
+        }
     }
     var kokoroURL: String {
         get { defaults.string(forKey: "dj.kokoroURL") ?? "" }
@@ -76,8 +122,8 @@ final class DJVoice: NSObject {
 
     /// The line in the form each voice understands best.
     private func spoken(_ text: String) -> String {
-        switch engine {
-        case .kokoro: return text
+        switch active {
+        case .kokoro, .server: return text
         case .elevenLabs: return Self.replacePauses(in: text) { #" <break time="\#($0)s" /> "# }
         case .openAI: return Self.replacePauses(in: text) { Double($0) ?? 0 >= 0.35 ? " ... " : " " }
         case .iPhone: return Self.display(text)
@@ -112,7 +158,7 @@ final class DJVoice: NSObject {
 
     /// Start generating the audio for an intro now, so it's ready when the set begins.
     func prefetch(_ text: String) {
-        guard engine != .iPhone, cache[text] == nil else { return }
+        guard active != .iPhone, cache[text] == nil else { return }
         Task { _ = await audio(for: text) }
     }
 
@@ -120,7 +166,7 @@ final class DJVoice: NSObject {
     /// shows on screen) rather than falling back to the robotic voice.
     func say(_ text: String) async {
         stop()
-        if engine == .iPhone {
+        if active == .iPhone {
             await speakSystem(text)
             return
         }
@@ -164,7 +210,7 @@ final class DJVoice: NSObject {
     private func audio(for text: String) async -> Data? {
         if let hit = cache[text] { return hit }
         var bases: [String?] = [nil]
-        if engine == .kokoro {
+        if active == .kokoro {
             var list = [Self.normalize(kokoroURL), Self.normalize(kokoroRemoteURL)].filter { !$0.isEmpty }
             if let p = preferredKokoroBase, let i = list.firstIndex(of: p) { list.insert(list.remove(at: i), at: 0) }
             bases = list.isEmpty ? [""] : list
@@ -173,7 +219,7 @@ final class DJVoice: NSObject {
             guard let request = makeRequest(text, kokoroBase: base) else { return nil }
             let config = URLSessionConfiguration.ephemeral
             // A home address that isn't reachable should fail fast so the away address gets its turn.
-            config.timeoutIntervalForRequest = i < bases.count - 1 ? 4 : 15
+            config.timeoutIntervalForRequest = i < bases.count - 1 ? 4 : (active == .server ? 30 : 15)
             do {
                 let (data, response) = try await URLSession(configuration: config).data(for: request)
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), data.count > 500 else {
@@ -192,17 +238,28 @@ final class DJVoice: NSObject {
     }
 
     private func makeRequest(_ text: String, kokoroBase: String?) -> URLRequest? {
-        switch engine {
+        switch active {
         case .iPhone:
             return nil
+        case .server:
+            guard let client else { return nil }
+            var req = URLRequest(url: client.baseURL.appendingPathComponent("HuefinDJ/v1/audio/speech"))
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(client.authorizationHeader, forHTTPHeaderField: "Authorization")
+            var body: [String: Any] = ["input": text, "response_format": "mp3"]
+            if serverVoice != "default" { body["voice"] = serverVoice }
+            if defaults.object(forKey: "dj.kokoroSpeed") != nil { body["speed"] = kokoroSpeed }
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            return req
         case .kokoro, .openAI:
-            let base = engine == .openAI ? "https://api.openai.com/v1" : (kokoroBase ?? "")
+            let base = active == .openAI ? "https://api.openai.com/v1" : (kokoroBase ?? "")
             guard let url = URL(string: base + "/audio/speech") else { return nil }
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             var body: [String: Any] = ["input": spoken(text), "response_format": "mp3"]
-            if engine == .openAI {
+            if active == .openAI {
                 guard !openAIKey.isEmpty else { lastError = "Add your OpenAI API key."; return nil }
                 req.setValue("Bearer \(openAIKey)", forHTTPHeaderField: "Authorization")
                 body["model"] = "gpt-4o-mini-tts"

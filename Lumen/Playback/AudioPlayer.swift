@@ -87,10 +87,11 @@ final class AudioPlayer {
     func play(station: Station, client: JellyfinClient) async {
         self.client = client
         stopSpeech()
+        await DJVoice.shared.connect(client)
         let first = await station.refill(client, [])
         guard !first.isEmpty else { return }
         // Get the first intro ready before the music starts.
-        if djVoiceEnabled, let intro = first.first?.intro, DJVoice.shared.engine != .iPhone {
+        if djVoiceEnabled, let intro = first.first?.intro, DJVoice.shared.active != .iPhone {
             DJVoice.shared.prefetch(intro)
             try? await Task.sleep(for: .milliseconds(1500))
         }
