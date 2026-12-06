@@ -12,6 +12,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.window.rememberWindowState
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -35,19 +36,27 @@ fun main() {
             .build()
     }
     application {
-        // Opens full screen (no title bar); a bar slides down from the top edge when the pointer goes there.
-        // Choosing "Window" on that bar (or F11) keeps Huefin in a normal window from then on.
-        val state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition.PlatformDefault,
-            placement = if (Nav.appFullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating)
+        // Opens full screen: a borderless window covering the whole screen (no title bar, over the taskbar). A bar
+        // slides down from the top edge when the pointer goes there. "Window" on that bar (or F11) switches to a
+        // normal window, remembered. Switching makes the window again (Windows can't add or remove a title bar
+        // on a window that's showing). Not Windows' exclusive full-screen mode, so the player's controls window
+        // can still sit on top.
+        val full = Nav.appFullscreen
+        androidx.compose.runtime.key(full) {
+        val screen = remember { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds }
+        val state = if (full) rememberWindowState(placement = WindowPlacement.Floating,
+                position = WindowPosition(screen.x.dp, screen.y.dp), size = DpSize(screen.width.dp, screen.height.dp))
+            else rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition.PlatformDefault, placement = WindowPlacement.Maximized)
         Nav.window = state
         Window(onCloseRequest = { Nav.player?.close(); exitApplication() }, state = state, title = "Huefin",
+            undecorated = full, resizable = !full,
             icon = painterResource("huefin.png"),
             onPreviewKeyEvent = { e ->
                 if (e.type != KeyEventType.KeyDown) return@Window false
                 val p = Nav.player
                 when {
-                    e.key == Key.F11 -> { Nav.changeAppFullscreen(!Nav.appFullscreen); true }
                     p != null -> Nav.playerKey(e.key)
+                    e.key == Key.F11 -> { Nav.changeAppFullscreen(!Nav.appFullscreen); true }
                     e.key == Key.Escape && Nav.canGoBack -> { Nav.back(); true }
                     else -> false
                 }
@@ -61,6 +70,7 @@ fun main() {
                 })
             }
             HuefinRoot()
+        }
         }
     }
 }

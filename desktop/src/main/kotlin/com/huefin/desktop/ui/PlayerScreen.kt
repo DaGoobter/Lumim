@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -118,10 +119,22 @@ private fun PlayerControls(p: PlayerController) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var menuOpen by remember { mutableStateOf(false) }
     var scrubbing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { while (true) { delay(250); now = System.currentTimeMillis() } }
+    var watchTogether by remember { mutableStateOf(false) }
+    var streamInfo by remember { mutableStateOf(false) }
+    // Where the mouse pointer is on the screen, checked 4 times a second: moving it anywhere over Huefin brings the
+    // controls back, even when Windows hands the mouse to the video picture instead of this see-through window.
+    var lastScreenPointer by remember { mutableStateOf<java.awt.Point?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(250); now = System.currentTimeMillis()
+            val at = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull()
+            if (at != null && lastScreenPointer != null && at != lastScreenPointer && java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow != null) { lastMove = now; p.userActivity() }
+            lastScreenPointer = at
+        }
+    }
     // Controls hide 5 s after the last mouse move, click, scroll or key, playing or paused. They stay while a menu is
     // open, while scrubbing and while "Are you still watching?" is up; once that ends the 5 s start again.
-    val busy = menuOpen || scrubbing || p.stillWatchingIn != null
+    val busy = menuOpen || scrubbing || watchTogether || streamInfo || p.loading || p.error != null || p.stillWatchingIn != null
     LaunchedEffect(busy) { if (!busy) lastMove = System.currentTimeMillis() }
     val show = busy || now - maxOf(lastMove, p.lastKeyAt) < 5000
     // Almost-clear (not fully clear) so Windows still sends the mouse here rather than to the video underneath.
@@ -191,9 +204,13 @@ private fun PlayerControls(p: PlayerController) {
                         Text(p.method, style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText)
                         if (p.pictureInfo.isNotEmpty()) Text(p.pictureInfo, style = MaterialTheme.typography.labelSmall, color = HueNight.secondaryText)
                     }
-                    SleepMenu(p, now) { menuOpen = it }
+                    if (!p.isLive) SpeedMenu(p) { menuOpen = it }
+                    if (p.chapters.size > 1) ChapterMenu(p) { menuOpen = it }
+                    if (!p.isLive) QualityMenu(p) { menuOpen = it }
                     TrackMenu(p) { menuOpen = it }
-                    IconButton({ Nav.toggleFullscreen() }) { Icon(Icons.Filled.Fullscreen, "Full screen (F)") }
+                    SleepMenu(p, now) { menuOpen = it }
+                    MoreMenu(p, onWatchTogether = { watchTogether = true }, onStreamInfo = { streamInfo = true }) { menuOpen = it }
+                    if (!Nav.appFullscreen) IconButton({ Nav.toggleFullscreen() }) { Icon(Icons.Filled.Fullscreen, "Full screen (F)") }
                 }
                 // Bottom controls.
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
@@ -238,6 +255,107 @@ private fun PlayerControls(p: PlayerController) {
         }
         p.stillWatchingIn?.let { left -> StillWatchingCard(p, left, Modifier.align(Alignment.Center)) }
     }
+    if (watchTogether) WatchTogetherDialog(p) { watchTogether = false }
+    if (streamInfo) StreamInfoDialog(p) { streamInfo = false }
+}
+
+/** A header line inside a player menu. */
+@Composable
+private fun MenuHeader(text: String) =
+    Text(text, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText)
+
+private fun checked(on: Boolean, label: String) = (if (on) "✓  " else "     ") + label
+
+/** Playback speed, like the iPhone app (0.5× to 2×). */
+@Composable
+private fun SpeedMenu(p: PlayerController, onOpen: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    fun label(s: Double) = if (s == 1.0) "Normal" else "${"%.2f".format(java.util.Locale.US, s).trimEnd('0').trimEnd('.')}×"
+    Box {
+        IconButton({ open = true; onOpen(true) }) { Icon(Icons.Filled.Speed, "Speed · ${label(p.speed)}", tint = if (p.speed != 1.0) Hue.sun else Color.White) }
+        DropdownMenu(open, { open = false; onOpen(false) }) {
+            MenuHeader("Speed")
+            listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0).forEach { s ->
+                DropdownMenuItem({ Text(checked(s == p.speed, label(s))) }, { p.setSpeed(s); open = false; onOpen(false) })
+            }
+        }
+    }
+}
+
+/** Jump to a chapter. */
+@Composable
+private fun ChapterMenu(p: PlayerController, onOpen: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val current = p.chapters.indexOfLast { it.start * 1000 <= p.positionMs + 500 }
+    Box {
+        IconButton({ open = true; onOpen(true) }) { Icon(Icons.Filled.Bookmarks, "Chapters") }
+        DropdownMenu(open, { open = false; onOpen(false) }, Modifier.heightIn(max = 520.dp)) {
+            MenuHeader("Chapters")
+            p.chapters.forEachIndexed { i, ch ->
+                val name = ch.name?.takeIf { it.isNotBlank() } ?: "Chapter ${i + 1}"
+                DropdownMenuItem({ Text(checked(i == current, "$name  ·  ${clock((ch.start * 1000).toLong())}")) },
+                    { p.seekTo((ch.start * 1000).toLong()); open = false; onOpen(false) })
+            }
+        }
+    }
+}
+
+/** Which version plays (4K, 1080p, ...) and a quality limit for this video, like the iPhone app. */
+@Composable
+private fun QualityMenu(p: PlayerController, onOpen: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    fun pick(action: () -> Unit) { action(); open = false; onOpen(false) }
+    Box {
+        IconButton({ open = true; onOpen(true) }) { Icon(Icons.Filled.HighQuality, "Quality", tint = if (p.qualityCap != null) Hue.sun else Color.White) }
+        DropdownMenu(open, { open = false; onOpen(false) }, Modifier.heightIn(max = 560.dp)) {
+            if (p.versions.size > 1) {
+                MenuHeader("Version")
+                p.versions.forEach { v ->
+                    val res = v.videoStream?.let { s -> s.height?.let { h -> if (h >= 2000) "4K" else if (h >= 1000) "1080p" else if (h >= 700) "720p" else "${h}p" } }
+                    val name = v.name?.takeIf { it.isNotBlank() } ?: res ?: "Version"
+                    val extra = listOfNotNull(res?.takeIf { it !in name }, v.bitrate?.let { "%.0f Mbps".format(java.util.Locale.US, it / 1_000_000.0) }).joinToString(" · ")
+                    DropdownMenuItem({ Text(checked(v.id == p.versionId, if (extra.isEmpty()) name else "$name  ·  $extra")) }, { pick { p.chooseVersion(v.id) } })
+                }
+                HorizontalDivider()
+            }
+            MenuHeader("Quality")
+            DropdownMenuItem({ Text(checked(p.qualityCap == null, "Your setting (%.0f Mbps)".format(java.util.Locale.US, AppState.playbackBitrate / 1_000_000.0))) }, { pick { p.chooseQuality(null) } })
+            DropdownMenuItem({ Text(checked(p.qualityCap == 1_000_000_000, "Original (no limit)")) }, { pick { p.chooseQuality(1_000_000_000) } })
+            PlayerController.Quality.limits.forEach { b ->
+                DropdownMenuItem({ Text(checked(p.qualityCap == b, PlayerController.Quality.qualityLabel(b))) }, { pick { p.chooseQuality(b) } })
+            }
+            Text("Lower limits make the server convert the video, for slow connections.", Modifier.padding(horizontal = 14.dp, vertical = 6.dp).widthIn(max = 300.dp),
+                style = MaterialTheme.typography.labelSmall, color = HueNight.secondaryText)
+        }
+    }
+}
+
+/** Watch Together, Stream info and a playback report. */
+@Composable
+private fun MoreMenu(p: PlayerController, onWatchTogether: () -> Unit, onStreamInfo: () -> Unit, onOpen: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    fun pick(action: () -> Unit) { action(); open = false; onOpen(false) }
+    Box {
+        IconButton({ open = true; onOpen(true) }) { Icon(Icons.Filled.MoreVert, "More") }
+        DropdownMenu(open, { open = false; onOpen(false) }) {
+            if (!p.isLive) DropdownMenuItem({ Text(if (com.huefin.desktop.player.SyncPlay.groupId == null) "Watch Together" else "Watch Together · On") },
+                { pick(onWatchTogether) }, leadingIcon = { Icon(Icons.Filled.Groups, null) })
+            DropdownMenuItem({ Text("Stream info") }, { pick(onStreamInfo) }, leadingIcon = { Icon(Icons.Filled.Info, null) })
+            DropdownMenuItem({ Text(if (p.reportSent) "Report sent" else "Send a playback report") }, { pick { p.sendReport() } },
+                leadingIcon = { Icon(if (p.reportSent) Icons.Filled.Check else Icons.AutoMirrored.Filled.Send, null) }, enabled = !p.reportSent)
+        }
+    }
+}
+
+@Composable
+private fun StreamInfoDialog(p: PlayerController, onDismiss: () -> Unit) {
+    AlertDialog(onDismiss, confirmButton = { TextButton(onDismiss) { Text("Done") } }, title = { Text("Stream info") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            (p.sourceInfo + listOfNotNull(p.pictureInfo.takeIf { it.isNotEmpty() }?.let { "Picture" to it }, "Speed" to "${p.speed}×")).forEach { (k, v) ->
+                Row { Text(k, Modifier.width(120.dp), color = HueNight.secondaryText); Text(v) }
+            }
+        }
+    })
 }
 
 /** After a few episodes in a row (or hours of live TV) with nobody touching anything. Stops by itself after a minute. */

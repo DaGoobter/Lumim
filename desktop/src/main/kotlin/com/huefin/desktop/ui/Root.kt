@@ -70,7 +70,7 @@ object Nav {
         val p = PlayerController(item, startTicks) {
             player = null
             window?.let { w ->
-                if (appFullscreen) w.placement = WindowPlacement.Fullscreen else placementBeforePlayer?.let { w.placement = it }
+                placementBeforePlayer?.let { w.placement = it }
                 placementBeforePlayer = null
             }
         }
@@ -96,11 +96,11 @@ object Nav {
         private set
     fun changeAppFullscreen(on: Boolean) {
         appFullscreen = on
-        com.huefin.desktop.core.Prefs.set("appFullscreen", on)
-        if (player == null) window?.placement = if (on) WindowPlacement.Fullscreen else WindowPlacement.Maximized
+        com.huefin.desktop.core.Prefs.set("appFullscreen", on)   // Main.kt makes the window again to match
     }
 
     fun toggleFullscreen() {
+        if (appFullscreen) return   // Huefin already fills the screen
         val w = window ?: return
         if (w.placement == WindowPlacement.Fullscreen) w.placement = placementBeforePlayer?.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Maximized
         else { placementBeforePlayer = w.placement; w.placement = WindowPlacement.Fullscreen }
@@ -122,7 +122,7 @@ object Nav {
             Key.DirectionRight, Key.L -> p.seekBy(10)
             Key.DirectionUp -> p.changeVolume(p.volume + 5)
             Key.DirectionDown -> p.changeVolume(p.volume - 5)
-            Key.F -> toggleFullscreen()
+            Key.F, Key.F11 -> toggleFullscreen()
             Key.M -> p.toggleMute()
             Key.G -> p.changeSubtitleDelay(p.subtitleDelay - 0.1)   // subtitles earlier (same keys as VLC)
             Key.H -> p.changeSubtitleDelay(p.subtitleDelay + 0.1)   // subtitles later
@@ -201,7 +201,7 @@ val TopBarHeight = 88.dp
  */
 @Composable
 private fun WindowBar() {
-    if (Nav.window?.placement != WindowPlacement.Fullscreen) return
+    if (!Nav.appFullscreen) return
     val edge = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val bar = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val atEdge by edge.collectIsHoveredAsState()

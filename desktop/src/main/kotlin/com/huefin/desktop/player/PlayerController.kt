@@ -119,6 +119,17 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
     var nextEpisode by mutableStateOf<BaseItem?>(null); private set
     var upNextIn by mutableStateOf<Int?>(null); private set
     var method by mutableStateOf(""); private set
+    /** The file being played and how (Stream info). */
+    var sourceInfo by mutableStateOf<List<Pair<String, String>>>(emptyList()); private set
+    /** Every version of this title on the server (4K, 1080p, ...) and the one playing. */
+    var versions by mutableStateOf<List<com.huefin.desktop.core.MediaSource>>(emptyList()); private set
+    var versionId by mutableStateOf<String?>(null); private set
+    private var chosenVersion: String? = null
+    /** Quality limit for this video only (bits per second); null = your setting in Settings. */
+    var qualityCap by mutableStateOf<Int?>(null); private set
+    var speed by mutableStateOf(1.0); private set
+    var chapters by mutableStateOf<List<com.huefin.desktop.core.ChapterMarker>>(emptyList()); private set
+    var reportSent by mutableStateOf(false); private set
 
     val isLive get() = item.isLiveChannel
     val isPlaying get() = playing
@@ -230,11 +241,20 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
             return
         }
         val c = client ?: run { error = "Not connected to your server."; return }
+        if (target.id != item.id) { chosenVersion = null; qualityCap = null }
+        val bitrate = qualityCap ?: AppState.playbackBitrate
         val info = try {
-            (if (target.isLiveChannel) null else takePrefetched(target.id))
-                ?: c.playbackInfo(target.id, if (target.isLiveChannel) AppState.playbackBitrate.coerceAtMost(40_000_000) else AppState.playbackBitrate, profile(), ticks)
+            (if (target.isLiveChannel || chosenVersion != null || qualityCap != null) null else takePrefetched(target.id))
+                ?: c.playbackInfo(target.id, if (target.isLiveChannel) bitrate.coerceAtMost(40_000_000) else bitrate, profile(), ticks,
+                    mediaSourceId = chosenVersion)
         } catch (e: Exception) { error = e.message ?: "Couldn't start playback."; loading = false; return }
-        val src = info.mediaSources.firstOrNull() ?: run { error = "Nothing playable in this item."; loading = false; return }
+        val src = info.mediaSources.firstOrNull { it.id == chosenVersion } ?: info.mediaSources.firstOrNull()
+            ?: run { error = "Nothing playable in this item."; loading = false; return }
+        if (!target.isLiveChannel) {
+            // PlaybackInfo for one version lists only that one; keep the full list from the first answer.
+            if (chosenVersion == null || versions.none { it.id == src.id }) versions = info.mediaSources
+            versionId = src.id
+        } else { versions = emptyList(); versionId = null }
         // Closed while the server was answering: don't leave the live stream it just opened running.
         if (closed || mp == null) { src.liveStreamId?.let { c.closeLiveStream(it) }; return }
         playSessionId = info.playSessionId; mediaSourceId = src.id; liveStreamId = src.liveStreamId
@@ -243,6 +263,15 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
                 src.transcodingUrl?.let { c.absoluteURL(it, live = true) } ?: c.liveHLSURL(target.id, src.id, src.liveStreamId, info.playSessionId, 40_000_000, true) }
             src.supportsDirectPlay == true || src.transcodingUrl == null -> { method = "Original file (Huefin Engine)"; c.directPlayURL(target.id, src.id, src.container) }
             else -> { method = "Server converts (your quality limit)"; c.absoluteURL(src.transcodingUrl) }
+        }
+        sourceInfo = buildList {
+            src.name?.let { add("Version" to it) }
+            add("Playing" to method)
+            src.container?.let { add("Container" to it.uppercase()) }
+            src.bitrate?.let { add("File bitrate" to "%.1f Mbps".format(java.util.Locale.US, it / 1_000_000.0)) }
+            add("Quality limit" to (qualityCap?.let { Quality.qualityLabel(it) } ?: "Your setting (%.0f Mbps)".format(java.util.Locale.US, AppState.playbackBitrate / 1_000_000.0)))
+            src.videoStream?.let { v -> add("Video" to listOfNotNull(v.codec?.uppercase(), v.width?.let { w -> "${w}×${v.height ?: 0}" }, v.videoRangeType ?: v.videoRange).joinToString(" · ")) }
+            src.size?.let { add("Size" to "%.1f GB".format(java.util.Locale.US, it / 1_073_741_824.0)) }
         }
         // Subtitle files kept next to the video on the server.
         pendingSubs = src.mediaStreams.orEmpty().filter { it.type == "Subtitle" && it.isExternal == true && it.index != null }.map { s ->
@@ -254,6 +283,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
         item = target
         positionMs = ticks / 10_000; lengthMs = (target.runTimeTicks ?: 0) / 10_000
         segments = if (target.isLiveChannel) emptyList() else c.mediaSegments(target.id)
+        chapters = if (target.isLiveChannel) emptyList() else runCatching { c.playbackExtras(target.id).chapters.orEmpty() }.getOrDefault(emptyList())
         nextEpisode = if (target.type == "Episode") c.episodeAfter(target) else null
     }
 
@@ -457,6 +487,34 @@ class PlayerController(start: BaseItem, private val startTicks: Long, val onClos
     suspend fun waitUntilReady() { repeat(225) { if (!loading || closed) return; delay(200) } }
     suspend fun switchItem(next: BaseItem, startTicks: Long) { if (!closed) { report("Sessions/Playing/Stopped", true); load(next, startTicks) } }
     fun seekBy(sec: Int) = seekTo(positionMs + sec * 1000L)
+    fun setSpeed(s: Double) { speed = s; mp?.set("speed", "%.2f".format(java.util.Locale.US, s)) }
+    /** Plays another version of this title (4K, 1080p, ...) from where it is now. */
+    fun chooseVersion(id: String) { if (id != versionId) { chosenVersion = id; restartHere() } }
+    /** A quality limit for this video only (null: back to your setting); the server converts when the file is above it. */
+    fun chooseQuality(bitsPerSecond: Int?) { if (bitsPerSecond != qualityCap) { qualityCap = bitsPerSecond; restartHere() } }
+    private fun restartHere() {
+        if (closed || item.isLiveChannel) return
+        val at = positionMs * 10_000
+        val ps = playSessionId
+        scope.launch {
+            ps?.let { runCatching { client?.stopEncoding(it) } }
+            load(item, at)
+            mp?.set("speed", "%.2f".format(java.util.Locale.US, speed))
+        }
+    }
+    /** Sends what happened during this playback to the server's logs (Dashboard → Logs), for when something looks wrong. */
+    fun sendReport() { if (!reportSent) { diary.sendNow(client, "sent by the viewer"); reportSent = true } }
+    /** Quality limits offered in the player. */
+    object Quality {
+        val limits = listOf(120_000_000, 80_000_000, 40_000_000, 20_000_000, 10_000_000, 6_000_000, 3_000_000)
+        fun qualityLabel(b: Int) = when {
+            b >= 1_000_000_000 -> "Original"
+            b >= 40_000_000 -> "4K · ${b / 1_000_000} Mbps"
+            b >= 10_000_000 -> "1080p · ${b / 1_000_000} Mbps"
+            b >= 6_000_000 -> "720p · ${b / 1_000_000} Mbps"
+            else -> "480p · ${b / 1_000_000} Mbps"
+        }
+    }
     fun changeVolume(v: Int) { volume = v.coerceIn(0, 200); mp?.set("volume", volume.toString()) }
     fun toggleMute() { muted = !muted; mp?.set("mute", if (muted) "yes" else "no") }
     fun selectAudio(id: Int) { mp?.set("aid", id.toString()); audioTrack = id }

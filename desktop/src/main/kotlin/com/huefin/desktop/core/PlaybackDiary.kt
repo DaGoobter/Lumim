@@ -49,7 +49,15 @@ class PlaybackDiary(private val player: String, private val title: String) {
             stalls >= 3 -> "$stalls stalls"
             else -> null
         } ?: return
-        if (!enabled || client == null) return
+        if (!enabled) return
+        send(client, why)
+    }
+
+    /** Sends the diary now, whatever happened (the player's "Send a playback report"). */
+    fun sendNow(client: JellyfinClient?, why: String) { note("report: $why"); send(client, why) }
+
+    private fun send(client: JellyfinClient?, why: String) {
+        if (client == null) return
         val text = "Huefin problem report · Windows · ${JellyfinClient.VERSION} · $player\nTitle: $title\nWhat went wrong: $why\n\n" +
             synchronized(this) { lines.joinToString("\n") } + "\n"
         CoroutineScope(Dispatchers.IO).launch {
