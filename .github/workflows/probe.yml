@@ -1,0 +1,13 @@
+name: probe
+on: push
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '9.0.x' }
+      - run: cd p && dotnet build -c Release 2>&1 | tail -5 && dotnet bin/Release/net9.0/p.dll
+      - run: cd p && ls -la bin/Release/net9.0/ bin/Release/net9.0/runtimes/*/native | head -60; find ~/.nuget/packages -maxdepth 2 | grep -i -E "kokoro|misaki|onnx"
+      - run: curl -s https://api.nuget.org/v3-flatcontainer/jellyfin.controller/index.json | tail -c 400
+      - run: curl -s https://api.nuget.org/v3-flatcontainer/kokorosharp.cpu/index.json | tail -c 200; find ~/.nuget/packages/kokorosharp* -name "*.md" -o -name "*.nuspec" | head; cat ~/.nuget/packages/kokorosharp/*/kokorosharp.nuspec | head -40
