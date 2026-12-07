@@ -432,6 +432,7 @@ struct TVArtistView: View {
 struct TVNowPlaying: View {
     @Environment(AppState.self) private var app
     @Environment(AudioPlayer.self) private var audio
+    @Environment(\.dismiss) private var dismiss
     @State private var lyrics: Lyrics?
     @State private var showLyrics = true
     @State private var showQueue = false
@@ -484,7 +485,11 @@ struct TVNowPlaying: View {
         .animation(.easeInOut(duration: 0.4), value: audio.djLine)
         .background(Theme.background.ignoresSafeArea())
         .onPlayPauseCommand { audio.togglePlay() }
-        .onExitCommand { if showQueue { showQueue = false; focused = .queue } }
+        // Menu/Back closes the queue panel first; otherwise it leaves Now Playing. The music keeps going —
+        // AudioPlayer lives for the whole app, so you can browse Music, the rest of Huefin, or the Apple TV Home screen.
+        .onExitCommand {
+            if showQueue { showQueue = false; focused = .queue } else { dismiss() }
+        }
         .task(id: audio.current?.id) { await loadDetails() }
         .onAppear { focused = .playPause }
     }
