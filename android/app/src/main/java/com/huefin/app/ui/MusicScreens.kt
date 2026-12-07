@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,7 +79,10 @@ fun MiniPlayer() {
             Box(Modifier.fillMaxWidth(if (d > 0) (AudioPlayer.position.toFloat() / d).coerceIn(0f, 1f) else 0f).fillMaxHeight().background(Accent.color))
         }
     }
-    if (AudioPlayer.showNowPlaying) Dialog({ AudioPlayer.showNowPlaying = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+    // decorFitsSystemWindows = false: the dialog covers the whole screen (status bar, navigation bar, a side navigation
+    // bar in landscape) and receives the insets, so the content's safe-area padding keeps it clear of all of them.
+    if (AudioPlayer.showNowPlaying) Dialog({ AudioPlayer.showNowPlaying = false },
+        DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = Hue.night) { NowPlayingContent { AudioPlayer.showNowPlaying = false } }
     }
 }
@@ -111,7 +116,7 @@ fun NowPlayingContent(onClose: () -> Unit) {
         if (android.os.Build.VERSION.SDK_INT >= 31) RemoteImage(c?.albumArtURL(item, 300), Modifier.fillMaxSize().blur(60.dp))
         else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hue.violet.copy(alpha = 0.35f), Hue.night))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hue.night.copy(alpha = 0.55f), Hue.night.copy(alpha = 0.8f), Hue.night))))
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp)) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Close") }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -123,21 +128,29 @@ fun NowPlayingContent(onClose: () -> Unit) {
                 }
                 IconButton({ showQueue = !showQueue }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "Up Next", tint = if (showQueue) Hue.violet else Color.White) }
             }
-            if (wide) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Artwork(item) }
-                Column(Modifier.weight(1f)) {
+            // Wide (tablets, unfolded foldables, phones on their side): artwork left, everything else right. The artwork
+            // is sized to fit the height as well as the width, and the right side sits in the middle of the screen
+            // (scrolling only if the screen is too short for it, like a phone in landscape).
+            if (wide) Row(Modifier.weight(1f).padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(item, Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.weight(1f).fillMaxHeight()) {
                     when {
-                        showQueue -> QueueList(Modifier.weight(1f))
-                        showLyrics && lines != null -> LyricsView(lines, Modifier.weight(1f))
-                        else -> { Spacer(Modifier.weight(1f)); NextUpLine() }
+                        showQueue -> { QueueList(Modifier.weight(1f)); Controls(item) }
+                        showLyrics && lines != null -> { LyricsView(lines, Modifier.weight(1f)); Controls(item) }
+                        else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+                                verticalArrangement = Arrangement.Center) {
+                                NextUpLine()
+                                Controls(item)
+                            }
+                        }
                     }
-                    Controls(item)
                 }
             } else Column(Modifier.weight(1f)) {
                 when {
                     showQueue -> QueueList(Modifier.weight(1f))
                     showLyrics && lines != null -> LyricsView(lines, Modifier.weight(1f))
-                    else -> Box(Modifier.weight(1f), Alignment.Center) { Artwork(item) }
+                    else -> Artwork(item, Modifier.weight(1f).fillMaxWidth())
                 }
                 Controls(item)
             }
@@ -194,8 +207,18 @@ private fun LyricsView(lines: List<LyricLine>, modifier: Modifier) {
 }
 
 @Composable
-private fun Artwork(item: BaseItem) {
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).widthIn(max = 520.dp)) {
+private fun Artwork(item: BaseItem, modifier: Modifier = Modifier) {
+    // A square as big as the space allows in both directions (never taller than the space, so it can't push the
+    // header or controls off screen), up to 520dp, centred.
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val side = minOf(maxWidth, maxHeight, 520.dp)
+        ArtworkSquare(item, Modifier.size(side))
+    }
+}
+
+@Composable
+private fun ArtworkSquare(item: BaseItem, modifier: Modifier) {
+    Box(modifier) {
         RemoteImage(AppState.client?.albumArtURL(item, 900), Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)))
         AnimatedVisibility(AudioPlayer.djLine != null, Modifier.align(Alignment.BottomCenter)) {
             Row(Modifier.padding(12.dp).clip(RoundedCornerShape(16.dp)).background(Hue.ink.copy(alpha = 0.88f)).padding(14.dp)) {
