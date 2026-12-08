@@ -1,6 +1,9 @@
 package com.huefin.desktop.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -66,6 +69,22 @@ object WindowFrame {
     private var grabbedAt: java.awt.Point? = null
     private var grabbedBounds: Rectangle? = null
     fun grab() { grabbedAt = MouseInfo.getPointerInfo()?.location; grabbedBounds = window()?.bounds }
+
+    /**
+     * Start moving the window by its top. Full screen, it first drops back to a window (as Windows does when you drag a
+     * maximised window's title bar), placed so the pointer keeps the same spot across the top of it.
+     */
+    fun beginMove() {
+        val w = window() ?: return
+        if (full) {
+            val at = MouseInfo.getPointerInfo()?.location
+            val old = w.bounds
+            val across = if (at != null && old.width > 0) (at.x - old.x).toDouble() / old.width else 0.5
+            setFull(false, remember = !forPlayer)
+            if (at != null) w.setLocation(at.x - (across * w.width).toInt(), at.y - 24)
+        }
+        grab()
+    }
     fun dragTo(edges: Set<Edge>) {
         val w = window() ?: return; val at = grabbedAt ?: return; val b = grabbedBounds ?: return
         val now = MouseInfo.getPointerInfo()?.location ?: return
@@ -80,6 +99,29 @@ object WindowFrame {
         w.validate()
     }
     enum class Edge { Left, Right, Bottom }
+}
+
+/**
+ * Press on this area (anywhere a button or other control didn't take the click) and drag to move the window, like a
+ * title bar. A plain click without moving still reaches whatever is underneath (e.g. play/pause in the player).
+ */
+fun Modifier.dragMovesWindow(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        // requireUnconsumed: a press a button (or anything clickable inside) has taken doesn't move the window.
+        val down = awaitFirstDown(requireUnconsumed = true)
+        if (down.type != PointerType.Mouse) return@awaitEachGesture
+        var moving = false
+        while (true) {
+            val ev = awaitPointerEvent()
+            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+            if (!ch.pressed) break
+            if (!moving && (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                moving = true; WindowFrame.beginMove()
+            }
+            if (moving) { ch.consume(); WindowFrame.dragTo(emptySet()) }
+        }
+        if (moving) WindowFrame.windowChanged()
+    }
 }
 
 /** Grab handles along the window's sides and bottom corners, windowed only. */

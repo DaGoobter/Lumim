@@ -190,10 +190,14 @@ private fun PlayerControls(p: PlayerController) {
             }
         }
 
+        // While the controls are hidden, the top of the picture still moves the window when dragged.
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(96.dp).dragMovesWindow())
+
         AnimatedVisibility(show, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
                 // Top bar.
-                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent))).padding(20.dp),
+                // Drag any empty part of it to move the window, like a title bar (the picture follows).
+                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent))).dragMovesWindow().padding(20.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ p.close() }) { Icon(Icons.Filled.Close, "Close (Esc)") }
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {

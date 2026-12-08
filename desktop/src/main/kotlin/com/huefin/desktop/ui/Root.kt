@@ -228,10 +228,7 @@ private fun WindowBar() {
             ) {
                 // Drag here to move the window (windowed); double-click to switch full screen / window.
                 Row(Modifier.weight(1f).fillMaxHeight()
-                    .pointerInput(WindowFrame.full) {
-                        if (!WindowFrame.full) detectDragGestures(
-                            onDragStart = { WindowFrame.grab() }, onDragEnd = { WindowFrame.windowChanged() }) { c, _ -> c.consume(); WindowFrame.dragTo(emptySet()) }
-                    }
+                    .dragMovesWindow()
                     .pointerInput(Unit) { detectTapGestures(onDoubleTap = { Nav.changeAppFullscreen(!WindowFrame.full) }) },
                     verticalAlignment = Alignment.CenterVertically) {
                     HuefinMark(20.dp)
@@ -269,6 +266,8 @@ private fun TopBar(overArt: Boolean) {
     Row(
         Modifier.fillMaxWidth().height(TopBarHeight)
             .background(if (overArt) Brush.verticalGradient(listOf(Hue.night.copy(alpha = 0.75f), Color.Transparent)) else Brush.verticalGradient(listOf(Hue.night, Hue.night)))
+            // Works like a title bar: drag any empty part of it to move the window.
+            .dragMovesWindow()
             .padding(horizontal = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

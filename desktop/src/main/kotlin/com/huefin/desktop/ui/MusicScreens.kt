@@ -106,7 +106,8 @@ fun NowPlayingContent(onClose: () -> Unit) {
         RemoteImage(c?.albumArtURL(item, 300), Modifier.fillMaxSize().blur(60.dp))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hue.night.copy(alpha = 0.55f), Hue.night.copy(alpha = 0.8f), Hue.night))))
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // The header works like a title bar: drag any empty part of it to move the window.
+            Row(Modifier.dragMovesWindow(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClose) { Icon(Icons.Filled.KeyboardArrowDown, "Close") }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Eyebrow(AudioPlayer.station?.let { "Playing from ${it.name}" } ?: "Now playing", Hue.violet)
