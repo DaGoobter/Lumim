@@ -44,7 +44,7 @@ object WindowFrame {
     /** Called when the window moves or changes size: remembers it, while windowed. */
     fun windowChanged() {
         val w = window() ?: return
-        if (full || w.width < 300) return
+        if (full || w.width < 300 || aspect != null) return   // the player's video-shaped window isn't the app's window
         Prefs.set("win.x", w.x); Prefs.set("win.y", w.y); Prefs.set("win.w", w.width); Prefs.set("win.h", w.height)
     }
 
@@ -54,6 +54,7 @@ object WindowFrame {
         if (!on) forPlayer = false
         full = on
         window()?.bounds = if (on) screen() else windowedBounds()
+        if (!on && aspect != null) { if (appSize == null) appSize = window()?.size; fitToVideo() }
     }
 
     /** F in the player, or its full screen button. */
@@ -61,7 +62,54 @@ object WindowFrame {
         if (full && !forPlayer) return   // Huefin already fills the screen
         if (full) setFull(false, remember = false) else { setFull(true, remember = false); forPlayer = true }
     }
-    fun playerClosed() { if (forPlayer) setFull(false, remember = false) }
+    fun playerClosed() {
+        // Back from the video-shaped window to the app's own size, centred where the player was.
+        val w = window(); val size = appSize
+        aspect = null; appSize = null
+        w?.minimumSize = APP_MIN
+        if (forPlayer) setFull(false, remember = false)
+        else if (w != null && !full && size != null) placeCentred(w, size.width, size.height)
+    }
+
+    // The player in a window wraps the picture: the window takes the video's shape (no black bars) and keeps it
+    // while you resize it. Full screen is unchanged.
+    private val APP_MIN = java.awt.Dimension(900, 600)
+    private val PLAYER_MIN = java.awt.Dimension(480, 200)
+    /** The playing video's width ÷ height, while the player is open. */
+    private var aspect: Double? = null
+    /** The app window's size before the player reshaped it (put back when the player closes). */
+    private var appSize: java.awt.Dimension? = null
+
+    /** The player knows the picture's shape (and again whenever it changes); null for no picture (music). */
+    fun playerVideoShape(widthOverHeight: Double?) {
+        val w = window() ?: return
+        if (widthOverHeight == null || widthOverHeight !in 0.3..5.0) return
+        if (aspect == null && !full) appSize = w.size
+        aspect = widthOverHeight
+        w.minimumSize = PLAYER_MIN
+        fitToVideo()
+    }
+
+    /** Windowed with a video playing: the window becomes the video's shape, the same width where it fits on screen. */
+    private fun fitToVideo() {
+        val w = window() ?: return; val a = aspect ?: return
+        if (full) return
+        val s = screen()
+        var width = w.width; var height = Math.round(width / a).toInt()
+        if (height > s.height * 0.92) { height = (s.height * 0.92).toInt(); width = Math.round(height * a).toInt() }
+        if (width > s.width * 0.96) { width = (s.width * 0.96).toInt(); height = Math.round(width / a).toInt() }
+        placeCentred(w, width, height)
+    }
+
+    /** New size around the window's current centre, kept on its screen. */
+    private fun placeCentred(w: java.awt.Window, width: Int, height: Int) {
+        val s = screen()
+        val cx = w.x + w.width / 2; val cy = w.y + w.height / 2
+        val x = (cx - width / 2).coerceIn(s.x, maxOf(s.x, s.x + s.width - width))
+        val y = (cy - height / 2).coerceIn(s.y, maxOf(s.y, s.y + s.height - height))
+        w.bounds = Rectangle(x, y, width, height)
+        w.validate()
+    }
 
     fun minimise() { (window() as? java.awt.Frame)?.extendedState = java.awt.Frame.ICONIFIED }
 
@@ -95,6 +143,12 @@ object WindowFrame {
         if (Edge.Right in edges) width = (b.width + dx).coerceAtLeast(min.width)
         if (Edge.Bottom in edges) height = (b.height + dy).coerceAtLeast(min.height)
         if (Edge.Left in edges) { width = (b.width - dx).coerceAtLeast(min.width); x = b.x + b.width - width }
+        // A video playing in a window keeps its shape: dragging a side or corner sets the width, the bottom the height.
+        aspect?.let { a ->
+            if (Edge.Left in edges || Edge.Right in edges) height = Math.round(width / a).toInt().coerceAtLeast(min.height)
+            else width = Math.round(height * a).toInt().coerceAtLeast(min.width)
+            if (Edge.Left in edges) x = b.x + b.width - width
+        }
         w.bounds = Rectangle(x, y, width, height)
         w.validate()
     }

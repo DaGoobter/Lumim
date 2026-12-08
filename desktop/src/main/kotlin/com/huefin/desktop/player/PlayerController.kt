@@ -26,7 +26,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-data class TrackChoice(val id: Int, val label: String)
+/** A track in the menu. lang is the file's language code ("eng", "ja"), used to remember the choice as your default. */
+data class TrackChoice(val id: Int, val label: String, val lang: String? = null, val forced: Boolean = false)
 /** A track as the shared track-preference code sees it. */
 data class Track(val id: String, val label: String, val selected: Boolean, val language: String? = null)
 
@@ -40,6 +41,9 @@ data class Track(val id: String, val label: String, val selected: Boolean, val l
 class PlayerController(start: BaseItem, private val startTicks: Long, startVersion: String? = null, val onClose: () -> Unit) {
     companion object {
         var active: PlayerController? = null
+        /** Remembered player choices: volume, and the quality picked in the player (0 = your Settings choice). */
+        const val VOLUME_KEY = "player.volume"
+        const val QUALITY_KEY = "player.qualityCap"
         /** Ask after this many episodes in a row start by themselves, or after this long on a live channel, with no input. */
         const val STILL_WATCHING_EPISODES = 3
         const val STILL_WATCHING_LIVE_MS = 3 * 60 * 60 * 1000L
@@ -109,7 +113,8 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
         private set(v) { errorState = v; if (v != null) diary.failed(v) }
     var positionMs by mutableStateOf(0L); private set
     var lengthMs by mutableStateOf(0L); private set
-    var volume by mutableStateOf(100); private set
+    /** Starts where you left it last time (30% the very first time); 100 is the file's own level. */
+    var volume by mutableStateOf(Prefs.int(VOLUME_KEY, 30).coerceIn(0, 200)); private set
     var muted by mutableStateOf(false); private set
     var audioTracks by mutableStateOf<List<TrackChoice>>(emptyList()); private set
     var subtitleTracks by mutableStateOf<List<TrackChoice>>(emptyList()); private set
@@ -125,8 +130,8 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
     var versions by mutableStateOf<List<com.huefin.desktop.core.MediaSource>>(emptyList()); private set
     var versionId by mutableStateOf<String?>(null); private set
     private var chosenVersion: String? = startVersion
-    /** Quality limit for this video only (bits per second); null = your setting in Settings. */
-    var qualityCap by mutableStateOf<Int?>(null); private set
+    /** Quality picked in the player (bits per second), kept for later videos until you change it; null = your setting in Settings. */
+    var qualityCap by mutableStateOf(Prefs.int(QUALITY_KEY, 0).takeIf { it > 0 }); private set
     var speed by mutableStateOf(1.0); private set
     var chapters by mutableStateOf<List<com.huefin.desktop.core.ChapterMarker>>(emptyList()); private set
     var reportSent by mutableStateOf(false); private set
@@ -161,7 +166,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
                 put("demuxer-lavf-probesize", "2000000"); put("demuxer-lavf-analyzeduration", "1.5"); put("cache-pause-wait", "1")
                 com.huefin.desktop.core.SubtitleStyle.mpvOptions().forEach { (k, v) -> put(k, v) }
                 put("network-timeout", "30"); put("user-agent", "Huefin for Windows"); put("ytdl", "no")
-                put("volume-max", "200"); put("audio-channels", "auto")
+                put("volume-max", "200"); put("volume", volume.toString()); put("audio-channels", "auto")
                 if (passthrough) { put("audio-spdif", "ac3,eac3,dts,dts-hd,truehd"); put("audio-exclusive", "yes") }
                 put("sub-ass-override", "no"); put("sub-scale-with-window", "yes"); put("sub-use-margins", "yes")
             }) ?: run { error = MpvApi.loadError ?: "Couldn't start the Huefin Engine."; loading = false; return@launch }
@@ -197,7 +202,13 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
             MpvApi.EVENT_PLAYBACK_RESTART -> {
                 restarted = true; loading = false; refreshTracks(); pictureInfo = describePicture(p)
             }
-            MpvApi.EVENT_VIDEO_RECONFIG -> pictureInfo = describePicture(p)
+            MpvApi.EVENT_VIDEO_RECONFIG -> {
+                pictureInfo = describePicture(p)
+                // The picture's shape as shown (display size, so non-square pixels count): a windowed player wraps it.
+                val dw = p.long("video-params/dw"); val dh = p.long("video-params/dh")
+                if (dw != null && dh != null && dw > 0 && dh > 0 && !item.isAudio)
+                    javax.swing.SwingUtilities.invokeLater { com.huefin.desktop.ui.WindowFrame.playerVideoShape(dw.toDouble() / dh) }
+            }
             MpvApi.EVENT_END_FILE -> when (reason) {
                 MpvApi.END_EOF -> onFinished()
                 MpvApi.END_ERROR -> if (isLive) { diary.stalled(p.errorText(err)); scope.launch { reload() } } else { error = "This couldn't be played (${p.errorText(err)})."; loading = false }
@@ -241,7 +252,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
             return
         }
         val c = client ?: run { error = "Not connected to your server."; return }
-        if (target.id != item.id) { chosenVersion = null; qualityCap = null }
+        if (target.id != item.id) chosenVersion = null
         val bitrate = qualityCap ?: AppState.playbackBitrate
         val info = try {
             (if (target.isLiveChannel || chosenVersion != null || qualityCap != null) null else takePrefetched(target.id))
@@ -299,7 +310,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
             val forced = if (m.flag("track-list/$i/forced")) "Forced" else null
             val label = listOfNotNull(m.string("track-list/$i/title"), lang, codec, ch, forced).distinct().joinToString(" · ")
                 .ifEmpty { if (type == "audio") "Track $id" else "Subtitles $id" }
-            TrackChoice(id, label) to m.flag("track-list/$i/selected")
+            TrackChoice(id, label, m.string("track-list/$i/lang"), forced != null) to m.flag("track-list/$i/selected")
         }
     }
 
@@ -491,7 +502,10 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
     /** Plays another version of this title (4K, 1080p, ...) from where it is now. */
     fun chooseVersion(id: String) { if (id != versionId) { chosenVersion = id; restartHere() } }
     /** A quality limit for this video only (null: back to your setting); the server converts when the file is above it. */
-    fun chooseQuality(bitsPerSecond: Int?) { if (bitsPerSecond != qualityCap) { qualityCap = bitsPerSecond; restartHere() } }
+    fun chooseQuality(bitsPerSecond: Int?) {
+        Prefs.set(QUALITY_KEY, bitsPerSecond ?: 0)
+        if (bitsPerSecond != qualityCap) { qualityCap = bitsPerSecond; restartHere() }
+    }
     private fun restartHere() {
         if (closed || item.isLiveChannel) return
         val at = positionMs * 10_000
@@ -515,10 +529,35 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
             else -> "480p · ${b / 1_000_000} Mbps"
         }
     }
-    fun changeVolume(v: Int) { volume = v.coerceIn(0, 200); mp?.set("volume", volume.toString()) }
+    fun changeVolume(v: Int) { volume = v.coerceIn(0, 200); mp?.set("volume", volume.toString()); Prefs.set(VOLUME_KEY, volume) }
     fun toggleMute() { muted = !muted; mp?.set("mute", if (muted) "yes" else "no") }
     fun selectAudio(id: Int) { mp?.set("aid", id.toString()); audioTrack = id }
     fun selectSubtitle(id: Int) { mp?.set("sid", if (id < 0) "no" else id.toString()); subtitleTrack = id }
+
+    /**
+     * You picked a track in the player's menu: besides this show (remembered per show), it becomes your default for
+     * everything from now on (audio language; subtitles off / forced only / on, and their language), saved to your
+     * account so your other Huefin apps follow too, until you pick differently.
+     */
+    fun userPickedAudio(t: TrackChoice) {
+        selectAudio(t.id)
+        com.huefin.desktop.core.TrackPrefs.rememberAudio(item.seriesId, t.label)
+        val code = t.lang?.lowercase()?.let { com.huefin.desktop.core.TrackPrefs.codeFor(it) ?: it.takeIf { c -> com.huefin.desktop.core.TrackPrefs.languages.any { l -> l.first == c } } }
+        if (code != null && code != com.huefin.desktop.core.TrackPrefs.audioLanguage) {
+            com.huefin.desktop.core.TrackPrefs.audioLanguage = code; com.huefin.desktop.core.TrackPrefsSync.push()
+        }
+    }
+    fun userPickedSubtitle(t: TrackChoice?) {
+        selectSubtitle(t?.id ?: -1)
+        com.huefin.desktop.core.TrackPrefs.rememberSubtitle(item.seriesId, t?.label)
+        val prefs = com.huefin.desktop.core.TrackPrefs
+        if (t == null) prefs.subtitleMode = com.huefin.desktop.core.SubtitleMode.Off
+        else {
+            prefs.subtitleMode = if (t.forced || t.label.contains("forced", true)) com.huefin.desktop.core.SubtitleMode.Forced else com.huefin.desktop.core.SubtitleMode.Always
+            t.lang?.lowercase()?.let { prefs.codeFor(it) ?: it.takeIf { c -> prefs.languages.any { l -> l.first == c } } }?.let { prefs.subtitleLanguage = it }
+        }
+        com.huefin.desktop.core.TrackPrefsSync.push()
+    }
 
     /** Audio sync (seconds; positive = sound later), remembered per title. */
     var audioDelay by mutableStateOf(0.0); private set

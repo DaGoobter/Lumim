@@ -84,7 +84,11 @@ private fun OverlayWindow(owner: java.awt.Window, content: @Composable () -> Uni
                 // The player's keyboard shortcuts work while this window has focus, same as in the main window.
                 val focus = remember { androidx.compose.ui.focus.FocusRequester() }
                 Box(Modifier.fillMaxSize().focusRequester(focus).focusable()
-                    .onPreviewKeyEvent { e -> e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && Nav.playerKey(e.key) }) { latest() }
+                    .onPreviewKeyEvent { e -> e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && Nav.playerKey(e.key) }) {
+                    latest()
+                    // The window's sides and bottom corners resize it while something plays, too (windowed only).
+                    ResizeEdges()
+                }
                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             } }
         }
@@ -408,7 +412,7 @@ private fun TrackMenu(p: PlayerController, onOpen: (Boolean) -> Unit) {
         IconButton({ open = true; onOpen(true) }) { Icon(Icons.Filled.ClosedCaption, "Audio and subtitles") }
         DropdownMenu(open, { open = false; onOpen(false) }, Modifier.heightIn(max = 520.dp)) {
             Text("Audio", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText)
-            p.audioTracks.forEach { t -> DropdownMenuItem({ Text((if (t.id == p.audioTrack) "✓  " else "     ") + t.label) }, { p.selectAudio(t.id); com.huefin.desktop.core.TrackPrefs.rememberAudio(p.item.seriesId, t.label); open = false; onOpen(false) }) }
+            p.audioTracks.forEach { t -> DropdownMenuItem({ Text((if (t.id == p.audioTrack) "✓  " else "     ") + t.label) }, { p.userPickedAudio(t); open = false; onOpen(false) }) }
             HorizontalDivider()
             DropdownMenuItem({ Text((if (p.nightMode) "✓  " else "     ") + "Night mode (dialogue boost)") }, { p.toggleNightMode() })
             Text("Audio sync · " + syncLabel(p.audioDelay), Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -420,8 +424,8 @@ private fun TrackMenu(p: PlayerController, onOpen: (Boolean) -> Unit) {
             }
             HorizontalDivider()
             Text("Subtitles", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText)
-            DropdownMenuItem({ Text((if (p.subtitleTrack < 0) "✓  " else "     ") + "Off") }, { p.selectSubtitle(-1); com.huefin.desktop.core.TrackPrefs.rememberSubtitle(p.item.seriesId, null); open = false; onOpen(false) })
-            p.subtitleTracks.forEach { t -> DropdownMenuItem({ Text((if (t.id == p.subtitleTrack) "✓  " else "     ") + t.label) }, { p.selectSubtitle(t.id); com.huefin.desktop.core.TrackPrefs.rememberSubtitle(p.item.seriesId, t.label); open = false; onOpen(false) }) }
+            DropdownMenuItem({ Text((if (p.subtitleTrack < 0) "✓  " else "     ") + "Off") }, { p.userPickedSubtitle(null); open = false; onOpen(false) })
+            p.subtitleTracks.forEach { t -> DropdownMenuItem({ Text((if (t.id == p.subtitleTrack) "✓  " else "     ") + t.label) }, { p.userPickedSubtitle(t); open = false; onOpen(false) }) }
             HorizontalDivider()
             // Subtitle timing: the menu stays open so you can keep nudging while the video plays.
             Text("Subtitle timing · " + syncLabel(p.subtitleDelay) + "   (G / H keys)", Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
