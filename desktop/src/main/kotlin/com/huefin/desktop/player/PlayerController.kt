@@ -324,7 +324,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
             tracksApplied = true
             val (au, sub) = com.huefin.desktop.core.TrackPrefs.choose(
                 audioTracks.map { Track(it.id.toString(), it.label, it.id == audioTrack) },
-                subtitleTracks.map { Track(it.id.toString(), it.label, it.id == subtitleTrack) }, item.seriesId)
+                subtitleTracks.map { Track(it.id.toString(), it.label, it.id == subtitleTrack) }, rememberKey)
             au?.toIntOrNull()?.let { selectAudio(it) }
             selectSubtitle(sub?.toIntOrNull() ?: -1)
         }
@@ -535,28 +535,18 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
     fun selectSubtitle(id: Int) { mp?.set("sid", if (id < 0) "no" else id.toString()); subtitleTrack = id }
 
     /**
-     * You picked a track in the player's menu: besides this show (remembered per show), it becomes your default for
-     * everything from now on (audio language; subtitles off / forced only / on, and their language), saved to your
-     * account so your other Huefin apps follow too, until you pick differently.
+     * You picked a track in the player's menu: remembered for this show (every episode) or this movie, so it starts
+     * the same way next time. Your general defaults in Settings don't change, so one foreign film or anime doesn't
+     * switch the language for everything else.
      */
+    private val rememberKey get() = item.seriesId ?: item.id
     fun userPickedAudio(t: TrackChoice) {
         selectAudio(t.id)
-        com.huefin.desktop.core.TrackPrefs.rememberAudio(item.seriesId, t.label)
-        val code = t.lang?.lowercase()?.let { com.huefin.desktop.core.TrackPrefs.codeFor(it) ?: it.takeIf { c -> com.huefin.desktop.core.TrackPrefs.languages.any { l -> l.first == c } } }
-        if (code != null && code != com.huefin.desktop.core.TrackPrefs.audioLanguage) {
-            com.huefin.desktop.core.TrackPrefs.audioLanguage = code; com.huefin.desktop.core.TrackPrefsSync.push()
-        }
+        com.huefin.desktop.core.TrackPrefs.rememberAudio(rememberKey, t.label)
     }
     fun userPickedSubtitle(t: TrackChoice?) {
         selectSubtitle(t?.id ?: -1)
-        com.huefin.desktop.core.TrackPrefs.rememberSubtitle(item.seriesId, t?.label)
-        val prefs = com.huefin.desktop.core.TrackPrefs
-        if (t == null) prefs.subtitleMode = com.huefin.desktop.core.SubtitleMode.Off
-        else {
-            prefs.subtitleMode = if (t.forced || t.label.contains("forced", true)) com.huefin.desktop.core.SubtitleMode.Forced else com.huefin.desktop.core.SubtitleMode.Always
-            t.lang?.lowercase()?.let { prefs.codeFor(it) ?: it.takeIf { c -> prefs.languages.any { l -> l.first == c } } }?.let { prefs.subtitleLanguage = it }
-        }
-        com.huefin.desktop.core.TrackPrefsSync.push()
+        com.huefin.desktop.core.TrackPrefs.rememberSubtitle(rememberKey, t?.label)
     }
 
     /** Audio sync (seconds; positive = sound later), remembered per title. */
