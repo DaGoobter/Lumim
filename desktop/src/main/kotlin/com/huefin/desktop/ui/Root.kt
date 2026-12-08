@@ -227,9 +227,11 @@ private fun WindowBar() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Drag here to move the window (windowed); double-click to switch full screen / window.
+                // Double-click handling goes outside the drag (earlier in the chain) so the drag sees the press first;
+                // the other way round, the double-click detector takes the press and the bar can't be dragged.
                 Row(Modifier.weight(1f).fillMaxHeight()
-                    .dragMovesWindow()
-                    .pointerInput(Unit) { detectTapGestures(onDoubleTap = { Nav.changeAppFullscreen(!WindowFrame.full) }) },
+                    .pointerInput(Unit) { detectTapGestures(onDoubleTap = { Nav.changeAppFullscreen(!WindowFrame.full) }) }
+                    .dragMovesWindow(),
                     verticalAlignment = Alignment.CenterVertically) {
                     HuefinMark(20.dp)
                     Spacer(Modifier.width(10.dp))
