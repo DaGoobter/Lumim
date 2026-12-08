@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.huefin.desktop.core.AppState
 import com.huefin.desktop.player.PlayerController
+import com.huefin.desktop.player.SyncPlay
 import kotlinx.coroutines.delay
 
 private fun clock(ms: Long): String { val s = ms / 1000; return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
@@ -148,6 +149,13 @@ private fun PlayerControls(p: PlayerController) {
             RemoteImage(AppState.client?.albumArtURL(p.item, 800), Modifier.align(Alignment.Center).size(420.dp).clip(RoundedCornerShape(24.dp)))
         }
         if (p.loading && p.error == null) CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Color.White)
+        if (p.groupPaused && SyncPlay.groupId != null && !p.loading && p.error == null) {
+            Row(Modifier.align(Alignment.Center).clip(RoundedCornerShape(18.dp)).background(HueNight.card.copy(alpha = 0.92f)).padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Groups, null, tint = Hue.coral)
+                Text("  Paused by Watch Together — press Play to start everyone", fontWeight = FontWeight.SemiBold)
+            }
+        }
         p.error?.let { e ->
             Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(22.dp)).background(HueNight.card).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Filled.Warning, null, Modifier.size(40.dp), tint = Hue.sun)

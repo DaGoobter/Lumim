@@ -24,6 +24,7 @@ class PlaybackDiary(private val player: String, private val title: String) {
     private val lines = mutableListOf<String>()
     private var problem: String? = null
     private var everPlayed = false
+    private var heldByGroup = false
     private var stalls = 0
     private var ended = false
 
@@ -34,6 +35,8 @@ class PlaybackDiary(private val player: String, private val title: String) {
         lines += String.format(java.util.Locale.US, "%7.2fs  ", (System.currentTimeMillis() - opened) / 1000.0) + clean(s)
     }
     fun playing() { if (!everPlayed) note("playing"); everPlayed = true }
+    /** Watch Together is holding the picture paused until someone presses Play: waiting, not a failure. */
+    fun heldByGroup() { if (!heldByGroup) note("held paused by Watch Together"); heldByGroup = true }
     fun stalled(detail: String = "") { stalls++; note("stall #$stalls $detail") }
     fun failed(why: String) { if (problem == null) problem = why; note("problem: $why") }
 
@@ -45,7 +48,7 @@ class PlaybackDiary(private val player: String, private val title: String) {
         val seconds = (System.currentTimeMillis() - opened) / 1000.0
         val why = when {
             problem != null -> "error: $problem"
-            !everPlayed && seconds > 1.5 -> "closed after ${seconds.toInt()} s without the picture ever starting"
+            !everPlayed && !heldByGroup && seconds > 1.5 -> "closed after ${seconds.toInt()} s without the picture ever starting"
             stalls >= 3 -> "$stalls stalls"
             else -> null
         } ?: return
