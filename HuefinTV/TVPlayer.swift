@@ -177,6 +177,14 @@ final class PlayerModel {
         do {
             trace("load \(target.name ?? "") live=\(target.isLiveChannel)")
             var info = try await client.playbackInfo(itemId: target.id, maxBitrate: app.playbackBitrate, startTicks: startTicks)
+            if closed {
+                // The player was closed while the server was still tuning (a channel can take several seconds):
+                // let that tuning go, or the server keeps the channel open for hours.
+                trace("closed while loading · letting the server's stream go")
+                if let live = info.mediaSources.first?.liveStreamId { await client.closeLiveStream(live) }
+                if let ps = info.playSessionId { await client.stopEncoding(playSessionId: ps) }
+                return
+            }
             guard var src = info.mediaSources.first else { throw URLError(.fileDoesNotExist) }
             trace("playbackInfo ok: sources=\(info.mediaSources.count) direct=\(src.supportsDirectPlay == true) transcodingUrl=\(src.transcodingUrl ?? "nil") liveStreamId=\(src.liveStreamId ?? "nil")")
             // The person's default audio and subtitle languages (Settings).
