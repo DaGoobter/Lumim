@@ -457,7 +457,9 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         let m = model
         MPVCore.resetDisplay(in: view.window)
         Task { await m.stop() }
-        dismiss(animated: true) { AppRouter.shared.playerClosedAt = Date() }
+        // Close from whatever presented the player, so anything still showing over it (a question, a menu) goes too
+        // and the player really leaves; aimed at the player itself, tvOS would only close the box on top.
+        (presentingViewController ?? self).dismiss(animated: true) { AppRouter.shared.playerClosedAt = Date() }
     }
 
     override func viewDidDisappear(_ animated: Bool) {

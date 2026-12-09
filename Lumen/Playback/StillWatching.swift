@@ -24,6 +24,10 @@ final class StillWatching {
     @ObservationIgnored var onAsk: (() -> Void)?
     /// For the playback diary.
     @ObservationIgnored var onNote: ((String) -> Void)?
+    /// Takes the question box off screen, then calls back (Apple TV's alert). It has to be gone before the player
+    /// closes: on tvOS a close aimed at the player while a box is showing only closes the box, which left the player
+    /// stopped on a frozen frame that Back could no longer leave.
+    @ObservationIgnored var dismissQuestion: ((@escaping () -> Void) -> Void)?
 
     /// Someone touched the screen or pressed the remote: they're here.
     func userActed() {
@@ -59,7 +63,12 @@ final class StillWatching {
                 self.onNote?("no answer within \(Self.answerSeconds) s: stopping playback")
                 self.secondsLeft = nil
                 self.countdown = nil
-                self.onTimeout?()
+                if let dismiss = self.dismissQuestion {
+                    self.dismissQuestion = nil
+                    dismiss { [weak self] in self?.onTimeout?() }
+                } else {
+                    self.onTimeout?()
+                }
                 return
             }
         }
@@ -69,6 +78,7 @@ final class StillWatching {
     func keepWatching() {
         countdown?.cancel()
         countdown = nil
+        dismissQuestion = nil
         if isAsking { onNote?("still watching: continue") }
         secondsLeft = nil
         userActed()
@@ -78,6 +88,7 @@ final class StillWatching {
     func stopNow() {
         countdown?.cancel()
         countdown = nil
+        dismissQuestion = nil
         secondsLeft = nil
         onNote?("still watching: stop chosen")
         onTimeout?()
@@ -87,6 +98,7 @@ final class StillWatching {
     func cancel() {
         countdown?.cancel()
         countdown = nil
+        dismissQuestion = nil
         secondsLeft = nil
     }
 }
@@ -230,6 +242,9 @@ enum StillWatchingAlert {
             Task { @MainActor in watching.stopNow() }
         })
         alert.preferredAction = alert.actions.first
+        watching.dismissQuestion = { [weak alert] done in
+            if let alert, alert.presentingViewController != nil { alert.dismiss(animated: false, completion: done) } else { done() }
+        }
         top.present(alert, animated: true)
         // Count down in the alert; take it away if the question ends some other way (timed out, player closed).
         Task { @MainActor [weak alert] in
