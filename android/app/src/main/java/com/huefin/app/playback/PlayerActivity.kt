@@ -90,6 +90,8 @@ import com.huefin.app.ui.HuefinTheme
 import com.huefin.app.ui.HueNight
 import com.huefin.app.ui.WatchTogetherDialog
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.SideEffect
+import com.huefin.app.ui.tvFocusRing
 import kotlinx.coroutines.launch
 
 class PlayerActivity : ComponentActivity() {
@@ -125,7 +127,8 @@ class PlayerActivity : ComponentActivity() {
             HuefinTheme(dark = true) {
                 val m = model
                 if (m == null) Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) { CircularProgressIndicator(color = Color.White) }
-                else PlayerScreen(m, inPip, tabletopHinge, lastTouchAt, lastWakeAt, onClose = { finish() }, onPip = { enterPip() })
+                else PlayerScreen(m, inPip, tabletopHinge, lastTouchAt, lastWakeAt, onClose = { finish() }, onPip = { enterPip() },
+                    onControls = { controlsShowing = it })
             }
         }
         if (Build.VERSION.SDK_INT >= 31) setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(true)
@@ -169,8 +172,38 @@ class PlayerActivity : ComponentActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         model?.userActivity(); lastTouchAt = System.currentTimeMillis(); return super.dispatchTouchEvent(ev)
     }
+    /** Whether the on-screen controls are showing (set by the player screen); the TV remote acts differently then. */
+    var controlsShowing = false
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        model?.userActivity(); lastWakeAt = System.currentTimeMillis(); return super.dispatchKeyEvent(event)
+        model?.userActivity()
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && remoteKey(event.keyCode)) return true
+        lastWakeAt = System.currentTimeMillis(); return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * TV remotes (Shield, Google TV) and media keys. With the controls hidden: select plays/pauses, left/right jump
+     * back/forward, up/down just bring the controls up. Media keys work any time. With the controls showing, the
+     * arrows move between buttons as usual.
+     */
+    private fun remoteKey(code: Int): Boolean {
+        val m = model ?: return false
+        fun wake() { lastWakeAt = System.currentTimeMillis() }
+        when (code) {
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK -> { m.togglePlay(); wake(); return true }
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> { if (!m.isPlaying) m.togglePlay(); wake(); return true }
+            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (m.isPlaying) m.togglePlay(); wake(); return true }
+            android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (!m.isLive) m.skip(Prefs.skipForward.toDouble()); wake(); return true }
+            android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> { if (!m.isLive) m.skip(-Prefs.skipBack.toDouble()); wake(); return true }
+        }
+        if (controlsShowing) return false
+        when (code) {
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> { m.togglePlay(); wake(); return true }
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { if (!m.isLive) m.skip(-Prefs.skipBack.toDouble()); wake(); return true }
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { if (!m.isLive) m.skip(Prefs.skipForward.toDouble()); wake(); return true }
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { wake(); return true }
+        }
+        return false
     }
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
         model?.userActivity(); lastWakeAt = System.currentTimeMillis(); return super.dispatchGenericMotionEvent(ev)
@@ -210,7 +243,7 @@ private fun fmt(s: Double): String {
 
 @Composable
 private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, lastTouchAt: Long, lastWakeAt: Long,
-                         onClose: () -> Unit, onPip: () -> Unit) {
+                         onClose: () -> Unit, onPip: () -> Unit, onControls: (Boolean) -> Unit = {}) {
     var visible by remember { mutableStateOf(true) }
     var scrubbing by remember { mutableStateOf<Float?>(null) }
     var lastTouch by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -228,6 +261,12 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, la
         visible = false
     }
     val touch = { visible = true; lastTouch = System.currentTimeMillis() }
+    val shown = visible || busy
+    SideEffect { onControls(shown) }
+    // On a TV remote the play button takes the highlight whenever the controls come up.
+    val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val tv = com.huefin.app.ui.isTv()
+    LaunchedEffect(shown) { if (shown && tv) { delay(80); runCatching { playFocus.requestFocus() } } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val density = androidx.compose.ui.platform.LocalDensity.current
@@ -279,7 +318,7 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, la
                 0.25f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))) else Modifier)
                 .safeDrawingPadding()) {
                 TopBar(m, onClose, onPip, onSync = { showSync = true; touch() }, onTouch = touch, onMenu = { menuOpen = it }, modifier = Modifier.align(Alignment.TopCenter))
-                Transport(m, touch, Modifier.align(Alignment.Center))
+                Transport(m, touch, Modifier.align(Alignment.Center), playFocus)
                 Scrubber(m, scrubbing, { scrubbing = it; touch() }, Modifier.align(Alignment.BottomCenter))
             }
         }
@@ -455,15 +494,16 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
 }
 
 @Composable
-private fun Transport(m: PlayerModel, onTouch: () -> Unit, modifier: Modifier) {
+private fun Transport(m: PlayerModel, onTouch: () -> Unit, modifier: Modifier, playFocus: androidx.compose.ui.focus.FocusRequester? = null) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!m.isLive) IconButton({ m.skip(-Prefs.skipBack.toDouble()); onTouch() }, Modifier.size(56.dp)) {
+        if (!m.isLive) IconButton({ m.skip(-Prefs.skipBack.toDouble()); onTouch() }, Modifier.size(56.dp).tvFocusRing(CircleShape)) {
             Icon(Icons.Filled.Replay10, "Back ${Prefs.skipBack} seconds", Modifier.size(38.dp), tint = Color.White)
         }
-        IconButton({ m.togglePlay(); onTouch() }, Modifier.size(78.dp).background(Color.White.copy(alpha = 0.16f), CircleShape)) {
+        IconButton({ m.togglePlay(); onTouch() }, Modifier.size(78.dp).then(if (playFocus != null) Modifier.focusRequester(playFocus) else Modifier)
+            .tvFocusRing(CircleShape).background(Color.White.copy(alpha = 0.16f), CircleShape)) {
             Icon(if (m.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (m.isPlaying) "Pause" else "Play", Modifier.size(46.dp), tint = Color.White)
         }
-        if (!m.isLive) IconButton({ m.skip(Prefs.skipForward.toDouble()); onTouch() }, Modifier.size(56.dp)) {
+        if (!m.isLive) IconButton({ m.skip(Prefs.skipForward.toDouble()); onTouch() }, Modifier.size(56.dp).tvFocusRing(CircleShape)) {
             Icon(Icons.Filled.Forward10, "Forward ${Prefs.skipForward} seconds", Modifier.size(38.dp), tint = Color.White)
         }
     }

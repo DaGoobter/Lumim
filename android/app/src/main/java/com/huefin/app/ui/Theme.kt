@@ -165,6 +165,7 @@ fun HueButton(
     Row(
         modifier
             .defaultMinSize(minHeight = 50.dp)
+            .tvFocusRing(ButtonShape)   // the TV remote's highlight (no ripple here, so it'd be invisible otherwise)
             .graphicsLayer { val k = if (pressed) 0.97f else 1f; scaleX = k; scaleY = k }
             .glow(glow ?: hue, if (enabled) 0.6f else 0f)
             .background(if (enabled) bg else bg.copy(alpha = 0.4f), ButtonShape)
@@ -191,6 +192,7 @@ fun SoftButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bool
     Row(
         modifier
             .defaultMinSize(minHeight = 50.dp)
+            .tvFocusRing(ButtonShape)
             .background(Color.White.copy(alpha = 0.08f), ButtonShape)
             .border(1.dp, Color.White.copy(alpha = 0.2f), ButtonShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
