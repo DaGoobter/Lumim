@@ -296,7 +296,17 @@ final class PlayerModel {
             NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: playerItem)
                 .sink { [weak self, weak playerItem] _ in
                     Task { @MainActor in
-                        guard let self, let playerItem, let ev = playerItem.errorLog()?.events.last, self.errorLogNotes < 12 else { return }
+                        guard let self, let playerItem, let ev = playerItem.errorLog()?.events.last else { return }
+                        // The server let go of the channel (it does that the moment this device's connection to
+                        // it blips): the playlist now answers 404. Apple's player often just freezes on that
+                        // instead of failing, so reopen the channel right away rather than leave a frozen picture.
+                        if self.isLive, ev.errorStatusCode == 404, ev.uri?.contains("live.m3u8") == true,
+                           playerItem === self.player.currentItem, !self.reconnecting, !self.closed {
+                            self.diary.stalled("live channel closed on the server (playlist 404)")
+                            _ = await self.reconnectLive()
+                            return
+                        }
+                        guard self.errorLogNotes < 12 else { return }
                         self.errorLogNotes += 1
                         self.trace("player error log: \(ev.errorStatusCode) \(ev.errorDomain) \(ev.errorComment ?? "") \(ev.uri.map { String($0.prefix(200)) } ?? "")")
                     }
