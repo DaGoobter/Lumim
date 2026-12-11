@@ -1,4 +1,4 @@
-' Settings: who's signed in, streaming quality, open-source licences, sign out.
+' Settings: who's signed in, streaming quality, send feedback, open-source licences, sign out.
 sub init()
     m.buttons = m.top.findNode("buttons")
     m.buttons.observeField("buttonSelected", "onButton")
@@ -28,6 +28,7 @@ sub render()
     m.buttons.buttons = [
         "Signed in as " + m.global.userName + " on " + sn,
         "Streaming quality: " + qualityLabel(),
+        "Send feedback",
         "Open-source licences",
         "Sign out"
     ]
@@ -42,8 +43,10 @@ sub onButton()
         end for
         showChoice("Streaming quality", "Keep Maximum at home. Lower it only if playback stutters away from home.", labels, "onQuality")
     else if i = 2
-        m.top.action = { kind: "licences" }
+        askFeedback()
     else if i = 3
+        m.top.action = { kind: "licences" }
+    else if i = 4
         showChoice("Sign out?", "You can sign back in any time.", ["Sign out", "Cancel"], "onSignOut")
     end if
 end sub
@@ -68,4 +71,43 @@ end sub
 
 sub onOut(e as Object)
     m.top.action = { kind: "signOut" }
+end sub
+
+' ---- Send feedback: a bug, an idea, anything; it goes to whoever runs this server (Huefin DJ plugin's page). ----
+
+sub askFeedback()
+    d = CreateObject("roSGNode", "StandardKeyboardDialog")
+    if d <> invalid
+        d.message = ["A bug, an idea, anything. It goes to whoever runs this Jellyfin server, with the app version and Roku model."]
+    else
+        d = CreateObject("roSGNode", "KeyboardDialog")
+        d.message = "A bug, an idea, anything. It goes to whoever runs this Jellyfin server."
+    end if
+    d.title = "Send feedback"
+    d.buttons = ["Send", "Cancel"]
+    d.observeField("buttonSelected", "onFeedbackButton")
+    m.top.getScene().dialog = d
+    m.openDialog = d
+end sub
+
+sub onFeedbackButton()
+    d = m.openDialog
+    if d = invalid then return
+    i = d.buttonSelected
+    text = d.text
+    closeDialog()
+    if i = 0 and text <> invalid and text.Trim() <> ""
+        info = CreateObject("roDeviceInfo")
+        jfPost("HuefinDJ/Feedback", invalid, { Text: text.Trim(), App: "Huefin for Roku", Version: m.global.appVersion, Device: info.GetModelDisplayName(), Screen: "" }, "feedback", "onFeedbackSent")
+    end if
+    m.buttons.setFocus(true)
+end sub
+
+sub onFeedbackSent(e as Object)
+    resp = e.getData()
+    if resp <> invalid and resp.code <> invalid and resp.code >= 200 and resp.code < 300
+        toast("Thanks! Your feedback was sent.")
+    else
+        toast("Couldn't send it. The server needs the Huefin DJ plugin (Dashboard, Plugins).")
+    end if
 end sub

@@ -818,6 +818,11 @@ struct TVSettingsView: View {
                 Button("Check connection") { Task { await app.recheckConnection() } }
             }
             Section("About") {
+                if let c = app.client {
+                    NavigationLink { FeedbackView(client: c) } label: {
+                        Label("Send feedback", systemImage: "bubble.left.and.text.bubble.right")
+                    }
+                }
                 NavigationLink { TVLicensesView() } label: {
                     Label("Open-source licences", systemImage: "doc.text")
                 }

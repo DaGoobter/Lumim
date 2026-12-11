@@ -61,6 +61,8 @@ fun SettingsScreen(nav: NavHostController) {
     var tick by remember { mutableIntStateOf(0) }   // bumps to re-read Prefs after a change
     var showWatchTogether by remember { mutableStateOf(false) }
     if (showWatchTogether) WatchTogetherDialog(null) { showWatchTogether = false }
+    var showFeedback by remember { mutableStateOf(false) }
+    if (showFeedback) FeedbackDialog { showFeedback = false }
     fun set(key: String, v: Any?) { Prefs.set(key, v); tick++ }
     LaunchedEffect(AppState.session?.key) { isAdmin = c?.isAdministrator() == true; canFamily = c?.canControlOthers() == true }
     // The list's scroll position lives outside the refresh below, so changing a setting keeps you where you are
@@ -79,6 +81,9 @@ fun SettingsScreen(nav: NavHostController) {
                 // opens by itself), or start a new group.
                 FormRow("Watch Together", if (com.huefin.app.playback.SyncPlay.groupId != null) "You're in a group" else "Join friends watching now, or start a group",
                     Icons.Filled.Groups, Hue.violet, chevron = true, onClick = { showWatchTogether = true })
+                FormDivider()
+                FormRow("Send feedback", "A bug, an idea, anything: it goes to whoever runs this server",
+                    Icons.Filled.Feedback, Hue.mint, chevron = true, onClick = { showFeedback = true })
             }
         }
         if (isAdmin) item {

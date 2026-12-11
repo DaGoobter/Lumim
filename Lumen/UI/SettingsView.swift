@@ -181,6 +181,9 @@ struct SettingsView: View {
                               systemImage: "person.2.wave.2")
                     }
                     .sheet(isPresented: $showSyncPlay) { SyncPlaySheet(model: nil, client: client) }
+                    NavigationLink { FeedbackView(client: client) } label: {
+                        Label("Send Feedback", systemImage: "bubble.left.and.text.bubble.right")
+                    }
                 }
             } header: {
                 Text("Accounts")

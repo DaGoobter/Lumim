@@ -70,6 +70,7 @@ function settingsScreen(): Page {
             { label: 'Skip intros automatically', value: 'auto', sub: 'Intros, recaps and previews; credits still show a button (or Up Next)' },
             { label: 'Off', value: 'off' }], Prefs.skipIntro(), v => Store.set('skip.intro', v))));
         body.appendChild(row('Watch Together', SyncPlay.inGroup() ? 'In a group' : 'Join a group', () => SyncPlay.openMenu(null)));
+        body.appendChild(row('Send feedback', 'A bug, an idea, anything', () => Nav.push(feedbackScreen())));
         body.appendChild(h('div', { class: 'note' }, 'Watch in sync with friends on other Huefin or Jellyfin apps (SyncPlay). To start a group, play something and choose ▼ → Watch Together.'));
         body.appendChild(row('Play the next episode', Prefs.autoNext() ? 'Automatically' : 'Ask', () => { Store.set('autoNext', !Prefs.autoNext()); render(); }));
 
@@ -94,4 +95,34 @@ function settingsScreen(): Page {
     }
     render();
     return { el: page.el, keep: true, onShow: render, start: () => body.querySelector('.f') as HTMLElement };
+}
+
+/** "Send feedback": type anything (the TV's keyboard opens) and it goes to whoever runs this server, on the Huefin DJ
+ *  plugin's page in the server's dashboard, with the app version and TV so a problem is easy to trace. */
+function feedbackScreen(): Page {
+    const box = h('input', { type: 'text', class: 'f', placeholder: 'Found a bug? Have an idea? Anything goes.', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+    const note = h('div', { class: 'note' }, 'This goes to whoever runs this Jellyfin server. Huefin adds the app version and TV, so a problem is easier to track down.');
+    let busy = false;
+    function sendIt(): void {
+        const text = box.value.trim();
+        if (!text || busy) return;
+        busy = true; note.textContent = 'Sending…';
+        api.send('HuefinDJ/Feedback', { Text: text, App: 'Huefin for LG TV', Version: VERSION, Device: Device.name(), Screen: '' })
+            .then(() => { box.value = ''; note.textContent = 'Thanks! Your feedback was sent.'; })
+            .catch(() => { note.textContent = "Couldn't send it. The server needs the Huefin DJ plugin (the admin can add it under Dashboard → Plugins)."; })
+            .then(() => { busy = false; });
+    }
+    (box as any).onsubmit = sendIt;
+    const form = h('div', { class: 'form' },
+        h('div', { class: 'field' }, h('label', null, 'Your feedback'), box),
+        button('Send', sendIt, { primary: true }),
+        button('Back', () => Nav.pop()),
+        note);
+    const el = h('div', { class: 'screen glow' },
+        h('div', { class: 'brandside' },
+            h('img', { src: 'img/mark.png' }),
+            h('div', { class: 'wordmark' }, 'Feedback'),
+            h('div', { class: 'dim', style: { fontSize: '32px' } }, 'A bug, an idea, anything')),
+        form);
+    return { el, start: () => box };
 }

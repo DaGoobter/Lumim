@@ -125,6 +125,7 @@ targets:
       - path: Lumen/Playback/AssRenderer.swift
       - path: Lumen/UI/PINPad.swift
       - path: Lumen/UI/LyricsView.swift
+      - path: Lumen/UI/FeedbackView.swift
       - path: Lumen/Fonts
         optional: true
       - path: Lumen/Licenses

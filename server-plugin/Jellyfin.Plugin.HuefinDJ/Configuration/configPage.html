@@ -60,6 +60,11 @@
                     <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
                 </div>
             </form>
+
+            <h2 class="sectionTitle" style="margin-top:2.5em">Feedback</h2>
+            <div class="fieldDescription" style="margin-bottom:1em">What people on this server sent from Huefin's "Send feedback" screen: bug reports, comments, anything. Newest first.</div>
+            <label class="checkboxContainer"><input type="checkbox" is="emby-checkbox" id="FeedbackShowDone" /><span>Show ones marked done</span></label>
+            <div id="FeedbackList" style="margin-top:1em">Loading…</div>
         </div>
     </div>
     <script type="text/javascript">
@@ -140,6 +145,41 @@
                 });
                 return false;
             });
+
+            // ---- Feedback ----
+            function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+            function loadFeedback() {
+                var box = page.querySelector('#FeedbackList');
+                var showDone = page.querySelector('#FeedbackShowDone').checked;
+                fetch(ApiClient.getUrl('HuefinDJ/Feedback'), { headers: auth() })
+                    .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.json(); })
+                    .then(function (list) {
+                        var shown = list.filter(function (e) { return showDone || !e.Done; });
+                        if (!shown.length) { box.innerHTML = '<div class="fieldDescription">' + (list.length ? 'Everything is marked done.' : 'No feedback yet.') + '</div>'; return; }
+                        box.innerHTML = shown.map(function (e) {
+                            var when = new Date(e.Date).toLocaleString();
+                            var from = [e.App, e.Version, e.Device, e.Screen ? 'on ' + e.Screen : null].filter(Boolean).join(' · ');
+                            return '<div class="paperList" style="padding:1em 1.2em;margin-bottom:.8em;opacity:' + (e.Done ? '.55' : '1') + '">' +
+                                '<div style="display:flex;justify-content:space-between;gap:1em;align-items:baseline">' +
+                                '<b>' + esc(e.UserName) + '</b><span class="fieldDescription">' + esc(when) + '</span></div>' +
+                                '<div style="white-space:pre-wrap;margin:.6em 0">' + esc(e.Text) + '</div>' +
+                                '<div style="display:flex;justify-content:space-between;align-items:center;gap:1em">' +
+                                '<span class="fieldDescription">' + esc(from) + '</span>' +
+                                '<button is="emby-button" class="raised emby-button" data-id="' + esc(e.Id) + '" data-done="' + (e.Done ? '0' : '1') + '">' +
+                                (e.Done ? 'Not done' : 'Mark done') + '</button></div></div>';
+                        }).join('');
+                        box.querySelectorAll('button[data-id]').forEach(function (b) {
+                            b.addEventListener('click', function () {
+                                fetch(ApiClient.getUrl('HuefinDJ/Feedback/' + b.getAttribute('data-id') + '/Done', { done: b.getAttribute('data-done') === '1' }),
+                                      { method: 'POST', headers: auth() }).then(loadFeedback);
+                            });
+                        });
+                    })
+                    .catch(function () { box.textContent = "Couldn't load feedback (this page needs an admin account)."; });
+            }
+            page.querySelector('#FeedbackShowDone').addEventListener('change', loadFeedback);
+            page.addEventListener('pageshow', loadFeedback);
+            loadFeedback();
         })();
     </script>
 </div>
