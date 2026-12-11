@@ -491,8 +491,10 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
     }
 
     // Watch Together hooks (the group's server tells every player what to do).
-    fun syncPlay() { mp?.set("pause", "no") }
-    fun syncPause() { mp?.set("pause", "yes") }
+    fun syncPlay() { groupPaused = false; mp?.set("pause", "no") }
+    fun syncPause() { groupPaused = true; diary.heldByGroup(); mp?.set("pause", "yes") }
+    /** Watch Together is holding this player paused until someone in the group presses Play. */
+    var groupPaused by mutableStateOf(false); private set
     fun syncSeek(ticks: Long) { positionMs = ticks / 10_000; seekMpv(ticks / 10_000) }
     fun disableAutoNext() = dismissUpNext()
     suspend fun waitUntilReady() { repeat(225) { if (!loading || closed) return; delay(200) } }
@@ -583,6 +585,8 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
         closed = true
         diary.end(client)
         if (active === this) active = null
+        // Closing the player leaves Watch Together, so the next video isn't held waiting for a paused group.
+        if (SyncPlay.controls(this)) AppState.scope.launch { SyncPlay.leave() }
         SyncPlay.unbind(this)
         report("Sessions/Playing/Stopped", true)
         ticker?.cancel(); stillWatchingJob?.cancel(); sleepJob?.cancel()
