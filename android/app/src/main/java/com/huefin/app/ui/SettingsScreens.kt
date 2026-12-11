@@ -204,7 +204,7 @@ fun SettingsScreen(nav: NavHostController) {
         }
         item {
             FormSection("About") {
-                FormRow("Open-source licences", "Huefin © 2026 DaGoobter. All rights reserved.", Icons.Filled.Description, Hue.sky, chevron = true, onClick = { nav.navigate("licences") })
+                FormRow("Open-source licences", "Huefin © 2026 DaGoobter · PolyForm Noncommercial 1.0.0", Icons.Filled.Description, Hue.sky, chevron = true, onClick = { nav.navigate("licences") })
             }
         }
         item {

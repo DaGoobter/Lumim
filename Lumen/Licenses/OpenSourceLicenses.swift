@@ -46,8 +46,8 @@ struct OpenSourceComponent: Identifiable, Hashable {
 }
 
 enum OpenSourceLicenses {
-    static let header = "Huefin © 2026 DaGoobter. All rights reserved."
-    static let intro = "Huefin's own code is not open source. It is built with the open-source parts below, each under its own licence. Nothing in Huefin's licence limits the rights these licences give you. For the LGPL libraries (mpv, FFmpeg and others) you may modify them and use your modified version with Huefin, and reverse-engineer Huefin to debug such changes."
+    static let header = "Huefin © 2026 DaGoobter · PolyForm Noncommercial 1.0.0"
+    static let intro = "Huefin's own code may be read, built and used for any noncommercial purpose (PolyForm Noncommercial 1.0.0); it may not be sold, and the Huefin name and logo are reserved. It is built with the open-source parts below, each under its own licence. Nothing in Huefin's licence limits the rights these licences give you. For the LGPL libraries (mpv, FFmpeg and others) you may modify them and use your modified version with Huefin, and reverse-engineer Huefin to debug such changes."
 
     private static let mpvkitRelease = "https://github.com/mpvkit/MPVKit/releases/tag/1.1.0-n9.0.2"
     private static let viaMPVKit = "Built for Huefin by MPVKit 1.1.0-n9.0.2 (https://github.com/mpvkit/MPVKit), its standard LGPL edition (not MPVKit-GPL)."

@@ -2,9 +2,9 @@
 sub init()
     m.text = m.top.findNode("text")
     lines = [
-        "Huefin © 2026 DaGoobter. All rights reserved.",
+        "Huefin © 2026 DaGoobter · PolyForm Noncommercial 1.0.0",
         "",
-        "Huefin's own code is not open source. Huefin for Roku includes one open-source part, under its own licence:",
+        "Huefin's own code may be read, built and used for any noncommercial purpose (PolyForm Noncommercial 1.0.0); it may not be sold, and the Huefin name and logo are reserved. Huefin for Roku includes one open-source part, under its own licence:",
         "",
         "Sora (typeface) 2.0",
         "Licence: SIL Open Font License 1.1",
