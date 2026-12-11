@@ -126,22 +126,23 @@ struct TVHueButtonStyle: ButtonStyle {
         @Environment(\.isFocused) private var focused
         @Environment(\.isEnabled) private var enabled
         @Environment(\.colorScheme) private var scheme
+        /// The label on one line, always: in a tight row it used to break mid-word ("Pla / y", "Sh / uff / le").
+        private var oneLine: some View {
+            let font: Font = expand ? Theme.display(29, .heavy, relativeTo: .headline) : Theme.display(25, .bold, relativeTo: .callout)
+            return configuration.label.font(font).lineLimit(1).fixedSize(horizontal: !expand, vertical: false)
+        }
+        private var fillColor: Color { focused ? (filled ? hue : Theme.paper) : (filled ? hue.opacity(0.85) : Color.white.opacity(0.1)) }
+        private var edgeColor: Color { focused ? .clear : Color.white.opacity(filled ? 0 : 0.18) }
+        private var glowColor: Color { focused ? hue.opacity(0.65) : (filled ? hue.opacity(0.3) : .clear) }
         var body: some View {
-            configuration.label
-                .font(expand ? Theme.display(29, .heavy, relativeTo: .headline) : Theme.display(25, .bold, relativeTo: .callout))
-                // One line, always: in a tight row a label used to break mid-word ("Pla / y", "Sh / uff / le").
-                .lineLimit(1)
-                .fixedSize(horizontal: !expand, vertical: false)
+            oneLine
                 .foregroundStyle(filled || focused ? Theme.ink : Color.white)
                 .padding(.horizontal, expand ? 36 : 26).padding(.vertical, expand ? 18 : 13)
                 .frame(maxWidth: expand ? .infinity : nil)
-                .background(
-                    Capsule().fill(focused ? (filled ? hue : Theme.paper)
-                                   : (filled ? hue.opacity(0.85) : Color.white.opacity(0.1)))
-                )
-                .overlay(Capsule().strokeBorder(focused ? .clear : Color.white.opacity(filled ? 0 : 0.18), lineWidth: 1.5))
+                .background(Capsule().fill(fillColor))
+                .overlay(Capsule().strokeBorder(edgeColor, lineWidth: 1.5))
                 // Huefin, glowing: the focused button lights up in its hue.
-                .shadow(color: focused ? hue.opacity(0.65) : (filled ? hue.opacity(0.3) : .clear), radius: focused ? 28 : 14)
+                .shadow(color: glowColor, radius: focused ? 28 : 14)
                 .scaleEffect(configuration.isPressed ? 0.97 : (focused ? 1.05 : 1))
                 .opacity(enabled ? 1 : 0.45)
                 .animation(.easeOut(duration: 0.18), value: focused)
