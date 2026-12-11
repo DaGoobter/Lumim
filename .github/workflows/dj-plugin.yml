@@ -87,6 +87,20 @@ jobs:
             http://localhost:8096/HuefinDJ/v1/audio/speech -d '{"input":"Welcome back to Huefin radio. [pause:0.4s] Here comes a good one.","voice":"am_michael+am_puck","speed":1.1,"response_format":"mp3"}' | tee r.txt
           echo "--- config page"; curl -s -o /dev/null -w '%{http_code}\n' -H "$A" "http://localhost:8096/web/configurationpage?name=Huefin%20DJ"
           echo "--- unauthenticated must be refused"; curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8096/HuefinDJ/Status | tee u.txt
+          echo "--- rewind (fake Playback Reporting history for the ci user)"
+          UID_=$(curl -sf -H "$A" http://localhost:8096/Users/Me | python3 -c 'import sys,json;print(json.load(sys.stdin)["Id"].replace("-",""))')
+          python3 - "$UID_" <<'PY'
+          import sqlite3, sys, datetime
+          uid = sys.argv[1]; y = datetime.date.today().year
+          c = sqlite3.connect('config/data/playback_reporting.db')
+          c.execute('CREATE TABLE IF NOT EXISTS PlaybackActivity (DateCreated DATETIME NOT NULL, UserId TEXT, ItemId TEXT, ItemType TEXT, ItemName TEXT, PlaybackMethod TEXT, ClientName TEXT, DeviceName TEXT, PlayDuration INT)')
+          rows = [(f'{y}-02-03 21:0{i}:00.1', uid, f'{i:032x}', 'Episode', f'Test Show - s01e0{i} - Part {i}', 'DirectPlay', 'Huefin for Apple TV', 'Living room', 1500) for i in range(1, 7)]
+          rows += [(f'{y}-03-04 23:30:00.5', uid, 'f'*32, 'Movie', 'Test Movie', 'DirectPlay', 'Huefin for iOS', 'Phone', 6000)]
+          c.executemany('INSERT INTO PlaybackActivity VALUES (?,?,?,?,?,?,?,?,?)', rows); c.commit()
+          PY
+          curl -s -X POST -o /dev/null -w 'sharing %{http_code}\n' -H "$A" "http://localhost:8096/HuefinDJ/Rewind/Sharing?share=true"
+          curl -s -H "$A" "http://localhost:8096/HuefinDJ/Rewind/$(date +%Y)" | tee rw.json | cut -c1-1500; echo
+          python3 -c 'import json;r=json.load(open("rw.json"));assert r["minutes"]>=200,r;assert r["topShows"][0]["name"]=="Test Show",r;assert r["binge"]["episodes"]==6,r;assert r["topMovies"][0]["name"]=="Test Movie",r;assert r["sharing"] is True;print("rewind ok:",r["persona"]["name"])'
           grep -q '^200 audio/mpeg' r.txt && grep -qE '^(401|403)' u.txt
       - if: always()
         run: docker logs jf 2>&1 | grep -iE "huefin|kokoro|plugin|error|exception" | head -80

@@ -15,7 +15,11 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         : base(applicationPaths, xmlSerializer)
     {
         Instance = this;
+        JellyfinDataPath = applicationPaths.DataPath;
     }
+
+    /// <summary>Jellyfin's own data folder (where the Playback Reporting plugin keeps playback_reporting.db).</summary>
+    public static string JellyfinDataPath { get; private set; } = string.Empty;
 
     public static Plugin? Instance { get; private set; }
 

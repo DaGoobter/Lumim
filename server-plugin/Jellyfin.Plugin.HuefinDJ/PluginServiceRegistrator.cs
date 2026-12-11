@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.HuefinDJ.Rewind;
 using Jellyfin.Plugin.HuefinDJ.Tts;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
@@ -11,5 +12,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddSingleton<VoiceService>();
         serviceCollection.AddHostedService<StartupWarmup>();
+        serviceCollection.AddSingleton<RewindService>();
+        serviceCollection.AddHostedService<PlayRecorder>();
     }
 }

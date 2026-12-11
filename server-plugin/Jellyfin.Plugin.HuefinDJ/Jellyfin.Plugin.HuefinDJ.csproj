@@ -14,6 +14,8 @@
     <!-- Jellyfin provides these at runtime; never ship them in the plugin. -->
     <PackageReference Include="Jellyfin.Controller" Version="10.11.*" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Jellyfin.Model" Version="10.11.*" PrivateAssets="all" ExcludeAssets="runtime" />
+    <!-- Rewind reads the Playback Reporting plugin's history; Jellyfin already ships SQLite. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.0" PrivateAssets="all" ExcludeAssets="runtime" />
     <!-- Kokoro text-to-speech on ONNX Runtime, with a pure C# phonemizer (no espeak). -->
     <PackageReference Include="KokoroSharp.CPU" Version="0.8.5" />
   </ItemGroup>
