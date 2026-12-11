@@ -46,6 +46,8 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
         const val QUALITY_KEY = "player.qualityCap"
         /** Ask after this many episodes in a row start by themselves, or after this long on a live channel, with no input. */
         const val STILL_WATCHING_EPISODES = 3
+        /** …and at least this long with no input, so short sitcoms don't trigger it after an hour. */
+        const val STILL_WATCHING_IDLE_MS = 2 * 60 * 60 * 1000L
         const val STILL_WATCHING_LIVE_MS = 3 * 60 * 60 * 1000L
         const val STILL_WATCHING_SECONDS = 60
 
@@ -393,7 +395,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
     private fun autoNext() {
         if (nextEpisode == null || closed || switching) return
         autoplayedInARow++
-        if (autoplayedInARow >= STILL_WATCHING_EPISODES) askWhenReady = true
+        if (autoplayedInARow >= STILL_WATCHING_EPISODES && System.currentTimeMillis() - lastInputAt >= STILL_WATCHING_IDLE_MS) askWhenReady = true
         playNext()
     }
     fun dismissUpNext() { upNextDismissed = true; upNextIn = null }

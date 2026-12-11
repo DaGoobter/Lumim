@@ -2,12 +2,14 @@ import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-/// "Are you still watching?": after 3 episodes have started by themselves in a row, or 3 hours of live TV, with
-/// nobody touching the screen or the remote, Huefin asks. With no answer in 60 seconds playback stops properly
+/// "Are you still watching?": after 3 episodes have started by themselves in a row AND at least 2 hours with nobody
+/// touching the screen or the remote (or 3 hours of live TV), Huefin asks, as the next episode starts. With no answer in 60 seconds playback stops properly
 /// (the server is told, a live tuner is let go) instead of streaming to an empty room all night.
 @MainActor @Observable
 final class StillWatching {
     static let episodesInARow = 3
+    /// …and this long without any input, so a run of short sitcoms doesn't trigger it after an hour.
+    static let idleLimit: TimeInterval = 2 * 60 * 60
     static let liveLimit: TimeInterval = 3 * 60 * 60
     static let answerSeconds = 60
 
@@ -38,7 +40,9 @@ final class StillWatching {
     /// The next episode started by itself (Up Next countdown, credits skipped, or the end of the last one).
     func episodeAutoplayed() {
         autoEpisodes += 1
-        if autoEpisodes >= Self.episodesInARow { ask("\(autoEpisodes) episodes in a row started by themselves") }
+        if autoEpisodes >= Self.episodesInARow, Date().timeIntervalSince(lastInput) >= Self.idleLimit {
+            ask("\(autoEpisodes) episodes in a row started by themselves, no input for 2 hours")
+        }
     }
 
     /// Called regularly during playback; asks after 3 hours of live TV with no input.

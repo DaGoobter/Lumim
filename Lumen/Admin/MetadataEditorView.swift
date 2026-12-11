@@ -672,20 +672,31 @@ private struct MetaIdentifyTab: View {
 
     /// Returns an error message, or nil when it worked.
     private func apply(_ r: MetaIdentifyResult, replaceImages: Bool) async -> String? {
-        do {
-            try await client.metadataApplyMatch(itemId: itemId, result: r, replaceImages: replaceImages)
-            status = "Matched to \(r.name). The server is downloading the new details and artwork; it can take a moment."
-            results = nil
-            onChanged()
-            // The server fills in the new details in the background: reload again shortly.
-            Task {
-                try? await Task.sleep(for: .seconds(4))
-                onChanged()
-            }
-            return nil
-        } catch {
+        // The server can take a long time fetching the new details (big shows, slow providers), longer than a request
+        // may wait. So the match is sent and the app moves on: a quick refusal still shows here, anything slower
+        // carries on in the background and the page reloads when it's done.
+        let client = client, itemId = itemId
+        let work = Task { try await client.metadataApplyMatch(itemId: itemId, result: r, replaceImages: replaceImages) }
+        let quick: Result<Void, Error>? = await withTaskGroup(of: Result<Void, Error>?.self) { group in
+            group.addTask { do { try await work.value; return .success(()) } catch { return .failure(error) } }
+            group.addTask { try? await Task.sleep(for: .seconds(3)); return nil }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        if case .failure(let error) = quick, (error as? URLError)?.code != .timedOut {
             return "Couldn't apply this match: \(error.localizedDescription)"
         }
+        status = "Matched to \(r.name). Updating in the background: the new details and artwork appear here when the server has them."
+        results = nil
+        onChanged()
+        Task {
+            _ = try? await work.value
+            onChanged()
+            try? await Task.sleep(for: .seconds(4))
+            onChanged()
+        }
+        return nil
     }
 }
 

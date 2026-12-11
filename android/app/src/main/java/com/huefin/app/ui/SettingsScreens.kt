@@ -61,8 +61,14 @@ fun SettingsScreen(nav: NavHostController) {
     var tick by remember { mutableIntStateOf(0) }   // bumps to re-read Prefs after a change
     fun set(key: String, v: Any?) { Prefs.set(key, v); tick++ }
     LaunchedEffect(AppState.session?.key) { isAdmin = c?.isAdministrator() == true; canFamily = c?.canControlOthers() == true }
+    // The list's scroll position lives outside the refresh below, so changing a setting keeps you where you are
+    // (it used to jump back to the top), and a small "Saved" note confirms the change.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var savedNote by remember { mutableStateOf(false) }
+    LaunchedEffect(tick) { if (tick > 0) { savedNote = true; kotlinx.coroutines.delay(1600); savedNote = false } }
+    Box(Modifier.fillMaxSize()) {
     key(tick) {
-    FormScreen("Settings", nav) {
+    FormScreen("Settings", nav, state = listState) {
         item {
             FormSection {
                 FormRow("Huefin Rewind", "Your year of watching, at a glance", Icons.Filled.AutoAwesome, Hue.sun, chevron = true, onClick = { nav.navigate("rewind") })
@@ -193,6 +199,15 @@ fun SettingsScreen(nav: NavHostController) {
             FormSection(footer = "Huefin ${JellyfinClient.VERSION} (build ${com.huefin.app.BuildConfig.VERSION_CODE}) · Downloads stay on this device after signing out.") {
                 FormRow("Sign Out", icon = Icons.AutoMirrored.Filled.Logout, iconTint = Hue.coral, titleColor = Hue.coral, onClick = { scope.launch { AppState.logout() } })
             }
+        }
+    }
+    }
+    androidx.compose.animation.AnimatedVisibility(savedNote, Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
+        enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+        Row(Modifier.background(Hue.card, RoundedCornerShape(50)).border(1.dp, Hue.hairline, RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Filled.CheckCircle, null, tint = Hue.mint, modifier = Modifier.size(18.dp))
+            Text("Saved", fontWeight = FontWeight.SemiBold)
         }
     }
     }

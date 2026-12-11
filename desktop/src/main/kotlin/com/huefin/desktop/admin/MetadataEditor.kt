@@ -37,6 +37,7 @@ import com.huefin.desktop.core.JellyfinClient
 import com.huefin.desktop.core.JellyfinJson
 import com.huefin.desktop.ui.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -428,9 +429,16 @@ private fun IdentifyTab(itemId: String, type: String, raw: JsonObject, idFields:
                 TextButton({
                     applying = true
                     scope.launch {
-                        runCatching { c.adminApplyMatch(itemId, p, replaceImages) }
-                            .onSuccess { status = "Updated to ${p.name ?: "the new match"}. New artwork can take a moment to show up." to false; results = null; onApplied() }
-                            .onFailure { status = (it.message ?: "Couldn't apply the match.") to true }
+                        // The server can take a long time fetching the new details. Send the match and move on: a quick
+                        // refusal still shows here, anything slower finishes in the background and the page reloads then.
+                        val work = AppState.scope.async { runCatching { c.adminApplyMatch(itemId, p, replaceImages) } }
+                        val quick = kotlinx.coroutines.withTimeoutOrNull(3000) { work.await() }
+                        if (quick?.isFailure == true) status = (quick.exceptionOrNull()?.message ?: "Couldn't apply the match.") to true
+                        else {
+                            status = "Matched to ${p.name ?: "the new match"}. Updating in the background: the new details and artwork appear when the server has them." to false
+                            results = null; onApplied()
+                            if (quick == null) AppState.scope.launch { work.await(); onApplied() }
+                        }
                         applying = false; picked = null
                     }
                 }, enabled = !applying) { Text(if (applying) "Replacing…" else "Replace") }

@@ -485,7 +485,8 @@ end sub
 
 sub autoNext()
     if m.asking or m.closing then return
-    if m.autoInRow >= 3
+    ' Ask only after 3 episodes in a row AND 2 hours with no button press (short sitcoms would trigger it after an hour).
+    if m.autoInRow >= 3 and nowSecs() - m.lastInput >= 2 * 3600
         askStillWatching("next")
         return
     end if

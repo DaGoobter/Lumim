@@ -10,6 +10,7 @@ const Activity = (() => {
 })();
 const StillWatching = {
     EPISODES: 3,
+    IDLE_MS: 2 * 3600000,   // …and 2 hours with no button press, so short sitcoms don't trigger it after an hour
     LIVE_MS: 3 * 3600000,
     ANSWER_SEC: 60,
     ask(onContinue, onStop) {
@@ -807,7 +808,7 @@ const Player = (() => {
                     }
                     if (isAudio)
                         playNext(n);
-                    else if (Activity.autoplays() >= StillWatching.EPISODES)
+                    else if (Activity.autoplays() >= StillWatching.EPISODES && Activity.idleMs() >= StillWatching.IDLE_MS)
                         askStill(() => playNext(n));
                     else {
                         playNext(n);

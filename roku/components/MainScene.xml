@@ -3,6 +3,8 @@
 <component name="MainScene" extends="Scene">
   <interface>
     <field id="launchItem" type="string" alwaysNotify="true" />
+    <!-- Set when Roku warns the app is running short of memory (see source/main.brs). -->
+    <field id="lowMemory" type="boolean" alwaysNotify="true" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
   <script type="text/brightscript" uri="MainScene.brs" />

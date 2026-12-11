@@ -380,7 +380,7 @@ struct TVAlbumView: View {
                     Button { audio.play(tracks, shuffle: true, client: app.client) } label: { Label("Shuffle", systemImage: "shuffle") }.hueAction()
                     Button { if let c = app.client { Task { await audio.play(station: Stations.radio(name: "\(album.name ?? "Album") Radio", seedId: album.id), client: c) } } } label: { Image(systemName: "dot.radiowaves.left.and.right") }.hueAction()
                 }
-            }.frame(width: 420)
+            }.frame(width: 540, alignment: .leading)   // room for Play, Shuffle and Radio side by side under the cover
             List {
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { n, t in
                     Button { audio.play(tracks, startAt: n, client: app.client) } label: {

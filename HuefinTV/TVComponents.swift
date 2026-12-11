@@ -129,6 +129,9 @@ struct TVHueButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(expand ? Theme.display(29, .heavy, relativeTo: .headline) : Theme.display(25, .bold, relativeTo: .callout))
+                // One line, always: in a tight row a label used to break mid-word ("Pla / y", "Sh / uff / le").
+                .lineLimit(1)
+                .fixedSize(horizontal: !expand, vertical: false)
                 .foregroundStyle(filled || focused ? Theme.ink : Color.white)
                 .padding(.horizontal, expand ? 36 : 26).padding(.vertical, expand ? 18 : 13)
                 .frame(maxWidth: expand ? .infinity : nil)

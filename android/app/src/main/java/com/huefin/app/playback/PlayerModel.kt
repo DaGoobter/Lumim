@@ -319,7 +319,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     private suspend fun autoNext() {
         if (advancing || nextEpisode == null || stopped) return
         autoplayedInARow++
-        if (autoplayedInARow >= STILL_WATCHING_EPISODES) askWhenReady = true
+        if (autoplayedInARow >= STILL_WATCHING_EPISODES && System.currentTimeMillis() - lastInputAt >= STILL_WATCHING_IDLE_MS) askWhenReady = true
         playNext()
     }
 
@@ -548,6 +548,8 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         @Volatile var active: PlayerModel? = null
         /** Ask after this many episodes in a row start by themselves, or after this long on a live channel, with no input. */
         const val STILL_WATCHING_EPISODES = 3
+        /** …and at least this long with no input, so short sitcoms don't trigger it after an hour. */
+        const val STILL_WATCHING_IDLE_MS = 2 * 60 * 60 * 1000L
         const val STILL_WATCHING_LIVE_MS = 3 * 60 * 60 * 1000L
         const val STILL_WATCHING_SECONDS = 60
     }
