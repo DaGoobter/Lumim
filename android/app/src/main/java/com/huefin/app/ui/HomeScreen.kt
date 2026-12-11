@@ -59,19 +59,29 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
+@kotlinx.serialization.Serializable
 private data class HomeData(
     val resume: List<BaseItem> = emptyList(), val nextUp: List<BaseItem> = emptyList(),
     val myList: List<BaseItem> = emptyList(), val latest: List<Pair<BaseItem, List<BaseItem>>> = emptyList(),
     val collections: List<BaseItem> = emptyList(),
 )
 
-private object HomeCache { var data: HomeData? = null; var key: String? = null }
+private object HomeCache {
+    var data: HomeData? = null; var key: String? = null
+    /** Last time's Home, from memory or (right after launching) from disk, so it shows instantly while it refreshes. */
+    fun saved(key: String?): HomeData? = if (this.key == key && data != null) data
+        else key?.let { com.huefin.app.core.ScreenCache.load("home-" + it.hashCode(), HomeData.serializer()) }
+    fun remember(key: String?, d: HomeData) {
+        data = d; this.key = key
+        key?.let { com.huefin.app.core.ScreenCache.save("home-" + it.hashCode(), d, HomeData.serializer()) }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(nav: NavHostController) {
     val key = AppState.session?.key
-    var data by remember { mutableStateOf(if (HomeCache.key == key) HomeCache.data else null) }
+    var data by remember { mutableStateOf(HomeCache.saved(key)) }
     var error by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -91,7 +101,7 @@ fun HomeScreen(nav: NavHostController) {
                     .map { it.await() }.filter { it.second.isNotEmpty() }
                 HomeData(r.await(), n.await(), fav.await(), latest, col.await())
             }
-            HomeCache.data = data; HomeCache.key = key
+            data?.let { HomeCache.remember(key, it) }
             runCatching { com.huefin.app.core.StudioCatalog.load(c) }
             error = null
         } catch (e: Exception) { error = e.message }

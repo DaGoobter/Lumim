@@ -64,14 +64,24 @@ fun playOrResume(item: BaseItem) {
 
 // MARK: Home
 
+@kotlinx.serialization.Serializable
 private data class HomeData(val resume: List<BaseItem>, val nextUp: List<BaseItem>, val myList: List<BaseItem>,
                             val latest: List<Pair<BaseItem, List<BaseItem>>>, val collections: List<BaseItem>)
-private object HomeCache { var data: HomeData? = null; var key: String? = null }
+private object HomeCache {
+    var data: HomeData? = null; var key: String? = null
+    /** Last time's Home, from memory or (right after launching) from disk, so it shows instantly while it refreshes. */
+    fun saved(key: String?): HomeData? = if (this.key == key && data != null) data
+        else key?.let { com.huefin.desktop.core.ScreenCache.load("home-" + it.hashCode(), HomeData.serializer()) }
+    fun remember(key: String?, d: HomeData) {
+        data = d; this.key = key
+        key?.let { com.huefin.desktop.core.ScreenCache.save("home-" + it.hashCode(), d, HomeData.serializer()) }
+    }
+}
 
 @Composable
 fun HomeScreen() {
     val key = AppState.session?.key
-    var data by remember { mutableStateOf(if (HomeCache.key == key) HomeCache.data else null) }
+    var data by remember { mutableStateOf(HomeCache.saved(key)) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     suspend fun load() {
@@ -87,7 +97,7 @@ fun HomeScreen() {
                 val latest = views.map { lib -> async { lib to runCatching { c.latest(lib.id) }.getOrDefault(emptyList()) } }.map { it.await() }.filter { it.second.isNotEmpty() }
                 HomeData(r.await(), n.await(), fav.await(), latest, col.await())
             }
-            HomeCache.data = data; HomeCache.key = key; error = null
+            data?.let { HomeCache.remember(key, it) }; error = null
             runCatching { com.huefin.desktop.core.StudioCatalog.load(c) }
         } catch (e: Exception) { error = e.message }
     }
@@ -265,10 +275,15 @@ private typealias Dp = androidx.compose.ui.unit.Dp
 /** Opens the right page for any item: a folder grid, a show, a movie, an album. */
 @Composable
 fun ItemScreen(id: String, preview: BaseItem?) {
-    var item by remember { mutableStateOf<BaseItem?>(null) }
+    // Opens straight away: from the full details seen earlier, or from what the poster already knew; the rest fills in.
+    var item by remember(id) { mutableStateOf(com.huefin.desktop.core.ScreenCache.items[id]) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(id) { runCatching { AppState.client!!.item(id) }.onSuccess { item = it }.onFailure { error = it.message } }
-    val it = item ?: preview?.takeIf { p -> p.type in setOf("CollectionFolder", "UserView", "Folder", "BoxSet") }
+    LaunchedEffect(id) {
+        runCatching { AppState.client!!.item(id) }
+            .onSuccess { item = it; com.huefin.desktop.core.ScreenCache.items[id] = it }
+            .onFailure { if (item == null) error = it.message }
+    }
+    val it = item ?: preview?.takeIf { p -> p.type != null && p.id == id }
     when {
         it == null -> Column { PageHeader(preview?.displayTitle ?: ""); Box(Modifier.fillMaxSize(), Alignment.Center) { if (error != null) ErrorBanner(error!!) else CircularProgressIndicator() } }
         (it.type == "CollectionFolder" || it.type == "UserView") && it.collectionType == "music" -> MusicLibraryScreen(it, nav)
@@ -284,7 +299,8 @@ fun ItemScreen(id: String, preview: BaseItem?) {
 
 @Composable
 private fun DetailScreen(start: BaseItem) {
-    var item by remember { mutableStateOf(start) }
+    var item by remember(start.id) { mutableStateOf(start) }
+    LaunchedEffect(start) { item = start }   // the full details arrived after the page opened
     var seasons by remember { mutableStateOf<List<BaseItem>>(emptyList()) }
     var season by remember { mutableStateOf<BaseItem?>(null) }
     var episodes by remember { mutableStateOf<List<BaseItem>>(emptyList()) }
@@ -295,9 +311,14 @@ private fun DetailScreen(start: BaseItem) {
     LaunchedEffect(item.id) {
         val cl = c ?: return@LaunchedEffect
         com.huefin.desktop.player.PlayerController.prefetch(item)   // Instant Play: Play won't wait for the server
-        similar = cl.similar(if (item.type == "Season" || item.type == "Episode") item.seriesId ?: item.id else item.id)
+        // "More Like This" and the seasons at the same time (they used to load one after the other).
+        coroutineScope {
+            val sim = async { cl.similar(if (item.type == "Season" || item.type == "Episode") item.seriesId ?: item.id else item.id) }
+            val ss = async { if (showId != null) runCatching { cl.seasons(showId) }.getOrDefault(emptyList()) else emptyList() }
+            seasons = ss.await()
+            similar = sim.await()
+        }
         if (showId != null) {
-            seasons = runCatching { cl.seasons(showId) }.getOrDefault(emptyList())
             season = if (item.type == "Season") seasons.firstOrNull { it.id == item.id } else
                 seasons.firstOrNull { s -> (s.userData?.unplayedItemCount ?: 0) > 0 && (s.indexNumber ?: 0) > 0 } ?: seasons.firstOrNull()
         }

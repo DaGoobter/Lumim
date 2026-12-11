@@ -338,7 +338,7 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
 
     /** Ask the server (which resizes smoothly) for images sized for this screen's scaling, at high quality. */
     fun imageURL(itemId: String, type: String = "Primary", maxWidth: Int = 400, tag: String? = null) =
-        url("Items/$itemId/Images/$type", mapOf("maxWidth" to (maxWidth * screenScale * 1.25).toInt().coerceAtMost(3840).toString(), "quality" to "96", "tag" to tag))
+        url("Items/$itemId/Images/$type", mapOf("maxWidth" to (maxWidth * screenScale).toInt().coerceAtMost(3840).toString(), "quality" to "85", "tag" to tag))
     fun posterURL(item: BaseItem, width: Int = 400): String =
         if (item.type == "Episode" && item.seriesId != null) imageURL(item.seriesId, maxWidth = width, tag = item.seriesPrimaryImageTag)
         else imageURL(item.id, maxWidth = width, tag = item.imageTag("Primary"))
