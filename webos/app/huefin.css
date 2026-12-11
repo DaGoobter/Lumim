@@ -290,3 +290,57 @@ html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hid
 .lyr.past { color: rgba(246,244,255,.25); }
 .lyr.on { color: #F6F4FF; }
 .lyr.plain { color: rgba(246,244,255,.85); font-size: 32px; font-weight: 600; }
+
+/* Huefin Rewind */
+.rw { transition: background .6s; }
+.rw-stage { position: absolute; left: 140px; right: 140px; top: 110px; bottom: 80px; }
+.rw-bars { position: absolute; left: 140px; right: 140px; top: 50px; display: flex; }
+.rw-seg { flex: 1; height: 6px; margin-right: 8px; border-radius: 3px; background: rgba(255,255,255,.25); }
+.rw-seg.on { background: #fff; }
+.rw-col { position: absolute; left: 0; right: 0; top: 50%; -webkit-transform: translateY(-50%); transform: translateY(-50%); }
+.rw-in { -webkit-animation: rwIn .45s ease-out; animation: rwIn .45s ease-out; }
+@-webkit-keyframes rwIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rwIn { from { opacity: 0; } to { opacity: 1; } }
+.rw-eyebrow { font-size: 40px; font-weight: 800; }
+.rw-huge { font-size: 150px; font-weight: 800; line-height: 1.05; }
+.rw-big { font-size: 72px; font-weight: 800; line-height: 1.1; }
+.rw-body { font-size: 36px; line-height: 1.35; margin: 6px 0; }
+.rw-small { font-size: 26px; line-height: 1.3; }
+.rw .b { font-weight: 700; }
+.rw .dim { opacity: .72; }
+.rw-fact { margin: 26px 0; }
+.rw-months { display: flex; align-items: flex-end; height: 430px; margin-top: 30px; }
+.rw-mcol { flex: 1; margin-right: 14px; text-align: center; }
+.rw-mbar { border-radius: 8px; background: rgba(255,255,255,.35); margin-bottom: 8px; }
+.rw-mbar.on { background: #FFE45C; }
+.rw-genre { margin: 12px 0; }
+.rw-gbar { height: 14px; border-radius: 7px; background: rgba(255,255,255,.4); margin-top: 6px; max-width: 1100px; }
+.rw-gbar.on { background: #3EF0A0; }
+.rw-split { display: flex; height: 100%; align-items: center; }
+.rw-left { flex: 1; padding-right: 60px; }
+.rw-art { width: 900px; height: 506px; border-radius: 28px; background-size: cover; background-position: center; }
+.rw-ranked { margin-top: 24px; }
+.rw-rrow { display: flex; align-items: center; font-size: 34px; margin: 10px 0; }
+.rw-rnum { width: 70px; font-weight: 800; }
+.rw-rname { flex: 1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 20px; }
+.rw-posters { display: flex; margin-top: 30px; }
+.rw-poster { width: 300px; margin-right: 34px; }
+.rw-pimg { position: relative; width: 300px; height: 450px; border-radius: 20px; background: rgba(255,255,255,.08) center / cover; margin-bottom: 14px; }
+.rw-rank { position: absolute; left: 16px; top: 8px; font-size: 64px; font-weight: 800; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+.rw-center { position: absolute; left: 0; right: 0; top: 0; bottom: 0; text-align: center; }
+.rw-card { display: inline-block; text-align: left; width: 480px; height: 820px; padding: 36px; border-radius: 36px; box-sizing: border-box;
+  background: radial-gradient(circle at 100% 0%, rgba(155,92,255,.9), rgba(7,6,15,0) 60%), radial-gradient(circle at 0% 100%, rgba(255,77,109,.7), rgba(7,6,15,0) 60%), #07060F;
+  box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.rw-chead { display: flex; justify-content: space-between; font-size: 24px; font-weight: 800; }
+.rw-cpersona { font-size: 46px; font-weight: 800; color: #FFE45C; margin: 20px 0; line-height: 1.1; }
+.rw-cstats { display: flex; margin-bottom: 18px; }
+.rw-cstats > div { margin-right: 30px; }
+.rw-cnum { font-size: 40px; font-weight: 800; }
+.rw-clabel { font-size: 18px; font-weight: 700; opacity: .8; }
+.rw-clist { margin: 14px 0; }
+.rw-ctitle { font-size: 20px; font-weight: 800; margin-bottom: 4px; }
+.rw-citem { font-size: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rw-banner { margin: 10px 80px 30px; padding: 34px 44px; border-radius: 30px; background: linear-gradient(90deg, #9B5CFF, #FF4D6D, #FFA62B); }
+.rw-banner.focus { box-shadow: 0 0 0 6px #fff; -webkit-transform: scale(1.02); transform: scale(1.02); }
+.rw-btitle { font-size: 46px; font-weight: 800; }
+.rw-bsub { font-size: 26px; opacity: .9; margin-top: 6px; }
