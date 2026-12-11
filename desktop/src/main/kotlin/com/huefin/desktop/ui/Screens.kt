@@ -105,6 +105,7 @@ fun HomeScreen() {
         d?.let { h ->
             if (h.resume.isNotEmpty()) item { Shelf("Continue Watching") { items(h.resume, key = { it.id }) { LandscapeCard(it, { playOrResume(it) }) } } }
             if (h.nextUp.isNotEmpty()) item { Shelf("Up Next") { items(h.nextUp, key = { it.id }) { LandscapeCard(it, { playOrResume(it) }) } } }
+            if (com.huefin.desktop.core.RewindSeason.featuredYear() != null) item { RewindBanner(nav, Modifier.padding(horizontal = 24.dp)) }
             if (h.myList.isNotEmpty()) item { Shelf("My List") { items(h.myList, key = { it.id }) { PosterCard(it, { Nav.open(it) }) } } }
             h.latest.forEach { (lib, list) ->
                 item(key = "latest-${lib.id}") {
@@ -476,6 +477,7 @@ fun PathScreen(path: String) {
     when {
         path == "settings" -> SettingsScreen(nav)
         path == "rewind" -> RewindScreen(nav)
+        path.startsWith("rewind/story/") -> RewindStoryScreen(path.removePrefix("rewind/story/").toIntOrNull() ?: 0, nav)
         path == "requests" -> RequestsScreen(nav)
         path == "family" -> FamilyScreen(nav)
         path == "quickconnect" -> QuickConnectApproveScreen(nav)
