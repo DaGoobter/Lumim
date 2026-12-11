@@ -267,7 +267,9 @@ public sealed class RewindService
             if (play.ItemType is not ("Movie" or "Episode") || play.Seconds < 60) { continue; }
             var meta = Lookup(play.ItemId, play.ItemType, play.ItemName);
             var counted = play.Seconds >= Math.Min(300, (meta.RuntimeMinutes ?? 10) * 30);
-            p.Add(play.Date, meta, play.Seconds / 60.0, counted, string.IsNullOrEmpty(play.Client) ? play.Device : play.Client);
+            var screen = string.IsNullOrEmpty(play.Client) ? play.Device : play.Client;
+            if (screen.StartsWith("Huefin for ", StringComparison.OrdinalIgnoreCase)) { screen = screen[11..]; }
+            p.Add(play.Date, meta, play.Seconds / 60.0, counted, screen);
         }
 
         // Before the full history begins: each title's last-played date, counted once at its runtime.
@@ -381,8 +383,9 @@ public sealed class RewindService
         else if (type == "Episode")
         {
             // Gone from the library: Playback Reporting names episodes "Show - s01e02 - Title".
-            var show = name.Split(" - ")[0].Trim();
-            m = new Meta(id.ToString("N"), id.ToString("N"), name, true, "name:" + show.ToLowerInvariant(), null, show, Array.Empty<string>(), null);
+            var bits = name.Split(" - ", 2);
+            var show = bits[0].Trim();
+            m = new Meta(id.ToString("N"), id.ToString("N"), bits.Length > 1 ? bits[1].Trim() : name, true, "name:" + show.ToLowerInvariant(), null, show, Array.Empty<string>(), null);
         }
         else
         {
