@@ -71,7 +71,7 @@ jobs:
           sudo chown -R 1001:1001 config cache media || true
           docker run -d --name jf --user 1001:1001 -p 8096:8096 -v "$PWD/config:/config" -v "$PWD/cache:/cache" -v "$PWD/media:/media" jellyfin/jellyfin:10.11.11 || \
           docker run -d --name jf --user 1001:1001 -p 8096:8096 -v "$PWD/config:/config" -v "$PWD/cache:/cache" -v "$PWD/media:/media" jellyfin/jellyfin:latest
-          for i in $(seq 1 60); do curl -sf http://localhost:8096/health && break; sleep 3; done; echo
+          for i in $(seq 1 80); do curl -s http://localhost:8096/health | grep -q Healthy && break; sleep 3; done; curl -s http://localhost:8096/health; echo   # wait for Healthy, not just Degraded (still starting)
           H='Authorization: MediaBrowser Client="ci", Device="ci", DeviceId="ci", Version="1.0"'
           curl -sf -X POST -H "$H" -H 'Content-Type: application/json' http://localhost:8096/Startup/Configuration -d '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}'
           curl -sf -H "$H" http://localhost:8096/Startup/User >/dev/null || true
