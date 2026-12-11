@@ -126,6 +126,7 @@ fun HomeScreen(nav: NavHostController) {
             d?.let { h ->
                 if (h.resume.isNotEmpty()) item { Shelf("Continue Watching") { items(h.resume, key = { it.id }) { LandscapeCard(it, { play(it) }) } } }
                 if (h.nextUp.isNotEmpty()) item { Shelf("Up Next") { items(h.nextUp, key = { it.id }) { LandscapeCard(it, { play(it) }) } } }
+                if (com.huefin.app.core.RewindSeason.featuredYear() != null) item { RewindBanner(nav, Modifier.padding(horizontal = 16.dp)) }
                 if (h.myList.isNotEmpty()) item { Shelf("My List") { items(h.myList, key = { it.id }) { PosterCard(it, { nav.openItem(it) }) } } }
                 h.latest.forEach { (lib, list) ->
                     item(key = "latest-${lib.id}") {

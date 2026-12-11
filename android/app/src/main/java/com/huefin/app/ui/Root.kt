@@ -204,6 +204,7 @@ fun NavGraphBuilder.sharedRoutes(nav: NavHostController) {
     composable("studio/{id}") { StudioBrandScreen(it.arguments?.getString("id") ?: "", nav) }
     composable("settings") { SettingsScreen(nav) }
     composable("rewind") { RewindScreen(nav) }
+    composable("rewind/story/{year}") { RewindStoryScreen(it.arguments?.getString("year")?.toIntOrNull() ?: 0, nav) }
     composable("requests") { RequestsScreen(nav) }
     composable("family") { FamilyScreen(nav) }
     composable("quickconnect") { QuickConnectApproveScreen(nav) }
