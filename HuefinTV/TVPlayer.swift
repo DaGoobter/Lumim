@@ -73,9 +73,9 @@ final class PlayerModel {
         drawnIndex = index
         // Remember for the rest of this show.
         if let s = source?.subtitleStreams.first(where: { $0.index == index }) {
-            ShowTrackChoice.remember(seriesId: item.seriesId, subtitle: ShowTrackChoice.pick(of: s))
+            ShowTrackChoice.remember(seriesId: item.seriesId ?? item.id, subtitle: ShowTrackChoice.pick(of: s))
         } else if index < 0 {
-            ShowTrackChoice.remember(seriesId: item.seriesId, subtitle: .init(off: true))
+            ShowTrackChoice.remember(seriesId: item.seriesId ?? item.id, subtitle: .init(off: true))
         }
         Task { await loadDrawnSubtitles() }
         onActionsChanged?()
@@ -192,7 +192,7 @@ final class PlayerModel {
             guard var src = info.mediaSources.first(where: { $0.id == version }) ?? info.mediaSources.first else { throw URLError(.fileDoesNotExist) }
             trace("playbackInfo ok: sources=\(info.mediaSources.count) direct=\(src.supportsDirectPlay == true) transcodingUrl=\(src.transcodingUrl ?? "nil") liveStreamId=\(src.liveStreamId ?? "nil")")
             // The person's default audio and subtitle languages (Settings).
-            let choice = app.trackPrefs.choose(for: src, seriesId: target.seriesId)
+            let choice = app.trackPrefs.choose(for: src, seriesId: target.seriesId ?? target.id)
             audioIndex = choice.audio; subtitleIndex = choice.subtitle
             // Text subtitles are drawn by Huefin (in sync, adjustable); only picture subtitles need the server's stream.
             textSubtitles = target.isLiveChannel ? [] : src.subtitleStreams.filter(AppSubtitles.isText)

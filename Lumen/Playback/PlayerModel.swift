@@ -686,7 +686,8 @@ final class PlayerModel {
 
     /// A track picked by hand is remembered for the rest of the show.
     private func rememberForShow(audio: Int?, subtitle: Int) {
-        guard let src = source ?? request.item.mediaSources?.first, let seriesId = request.item.seriesId else { return }
+        guard let src = source ?? request.item.mediaSources?.first else { return }
+        let seriesId = request.item.seriesId ?? request.item.id   // a show (every episode) or this movie
         var a: ShowTrackChoice.Pick?, s: ShowTrackChoice.Pick?
         if audio != audioIndex {
             let idx = audio ?? src.defaultAudioStreamIndex
@@ -785,7 +786,7 @@ final class PlayerModel {
                 // First load: apply the user's default languages, then ask again with those tracks.
                 if !appliedPreferences {
                     appliedPreferences = true
-                    let choice = prefs.choose(for: src, seriesId: request.item.seriesId)
+                    let choice = prefs.choose(for: src, seriesId: request.item.seriesId ?? request.item.id)
                     if choice.audio != audioIndex || choice.subtitle != subtitleIndex {
                         source = src
                         let before = serverSub, audioBefore = audioIndex

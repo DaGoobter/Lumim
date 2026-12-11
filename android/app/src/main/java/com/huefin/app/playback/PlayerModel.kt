@@ -213,7 +213,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         val audio = backend.audioTracks()
         if (audio.isEmpty()) return
         tracksApplied = true
-        val (a, sub) = com.huefin.app.core.TrackPrefs.choose(audio, subtitleTracks(), item.seriesId)
+        val (a, sub) = com.huefin.app.core.TrackPrefs.choose(audio, subtitleTracks(), item.seriesId ?: item.id)
         a?.let { if (!audio.first { t -> t.id == it }.selected) backend.selectAudio(it) }
         selectSubtitle(sub)
     }

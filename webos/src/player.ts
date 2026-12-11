@@ -315,6 +315,25 @@ const Player = (() => {
         }
 
         /** Audio and subtitles to start with: the server's choice (your Jellyfin language settings), or this TV's subtitle setting. */
+        // Audio and subtitle picks made in the player are remembered for this show (every episode) or this movie, so
+        // it starts the same way next time; the general defaults in Settings don't change.
+        type TrackPick = { off?: boolean; lang?: string; title?: string; forced?: boolean };
+        const trackKey = 'tracks.' + ((item as any).SeriesId || item.Id);
+        function rememberPick(kind: 'audio' | 'sub', st: any | null): void {
+            const t = Store.get<Record<string, TrackPick>>(trackKey, {});
+            t[kind] = st ? { lang: st.Language || '', title: st.DisplayTitle || st.Title || '', forced: !!st.IsForced } : { off: true };
+            Store.set(trackKey, t);
+        }
+        function rememberedIndex(kind: 'audio' | 'sub', list: any[]): number | undefined {
+            const p = (Store.get<Record<string, TrackPick> | null>(trackKey, null) || {})[kind];
+            if (!p) return undefined;
+            if (p.off) return -1;
+            const m = list.find(x => (x.DisplayTitle || x.Title || '') === p.title)
+                || list.find(x => (x.Language || '') === p.lang && !!x.IsForced === !!p.forced)
+                || list.find(x => (x.Language || '') === p.lang);
+            return m ? m.Index : undefined;
+        }
+
         function chooseTracks(): void {
             if (!src) return;
             if (audioIndex === undefined && src.DefaultAudioStreamIndex !== undefined) audioIndex = src.DefaultAudioStreamIndex;
@@ -328,6 +347,11 @@ const Player = (() => {
             // Picture-based subtitles would make the server re-draw the whole picture (no more untouched Dolby Vision),
             // so they never switch on by themselves; choosing them in Subtitles still works.
             if (needsBurnIn()) { subIndex = -1; pictureSubsSkipped = true; }
+            // What was picked in the player for this show or movie wins (even picture subtitles: that was a choice).
+            const ra = rememberedIndex('audio', streams('Audio'));
+            if (ra !== undefined && ra >= 0) audioIndex = ra;
+            const rs = rememberedIndex('sub', subs);
+            if (rs !== undefined) subIndex = rs;
         }
 
         /** Picture-based subtitles (Blu-ray PGS, DVD) can't be drawn by the app; the server has to draw them into the picture. */
@@ -630,7 +654,7 @@ const Player = (() => {
 
         function pickAudio(): void {
             const audios = streams('Audio');
-            menu('Audio', audios.map(s => ({ label: label(s), sub: s.Title && s.Title !== s.DisplayTitle ? s.Title : undefined, on: s.Index === audioIndex, action: () => setAudio(s.Index) })));
+            menu('Audio', audios.map(s => ({ label: label(s), sub: s.Title && s.Title !== s.DisplayTitle ? s.Title : undefined, on: s.Index === audioIndex, action: () => { rememberPick('audio', s); setAudio(s.Index); } })));
         }
 
         function setAudio(index: number): void {
@@ -649,10 +673,10 @@ const Player = (() => {
 
         function pickSubs(): void {
             const subs = streams('Subtitle');
-            const opts: MenuOption[] = [{ label: 'Off', on: subIndex < 0, action: () => setSubs(-1) }];
+            const opts: MenuOption[] = [{ label: 'Off', on: subIndex < 0, action: () => { rememberPick('sub', null); setSubs(-1); } }];
             for (const s of subs) opts.push({
                 label: label(s), sub: (s.IsForced ? 'Forced · ' : '') + (s.IsTextSubtitleStream ? (s.IsExternal ? 'External file' : 'Text') : 'Picture-based: the server draws them into the video'),
-                on: s.Index === subIndex, action: () => setSubs(s.Index),
+                on: s.Index === subIndex, action: () => { rememberPick('sub', s); setSubs(s.Index); },
             });
             menu('Subtitles', opts);
         }

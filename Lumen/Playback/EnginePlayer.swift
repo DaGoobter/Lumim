@@ -374,7 +374,7 @@ final class EnginePlayerModel {
     /// (Audio & Subtitles), the same on every device.
     private func applyShowMemory() {
         guard (namesReady || request.localDownload != nil), !(memoryAudioDone && memorySubDone) else { return }
-        let memory = ShowTrackChoice.load(seriesId: item.seriesId)
+        let memory = ShowTrackChoice.load(seriesId: item.seriesId ?? item.id)
         let prefs = TrackPreferences.load()
         if !memoryAudioDone, !audioTracks.isEmpty {
             memoryAudioDone = true
@@ -450,12 +450,12 @@ final class EnginePlayerModel {
     func setAudio(_ index: Int32) {
         player.selectAudio(index); audioTrack = index
         memoryAudioDone = true
-        ShowTrackChoice.remember(seriesId: item.seriesId, audio: pick(for: index, in: audioTracks, streams: serverAudioStreams))
+        ShowTrackChoice.remember(seriesId: item.seriesId ?? item.id, audio: pick(for: index, in: audioTracks, streams: serverAudioStreams))
     }
     func setSubtitle(_ index: Int32) {
         player.selectSubtitle(index); subtitleTrack = index
         memorySubDone = true
-        ShowTrackChoice.remember(seriesId: item.seriesId, subtitle: index < 0 ? .init(off: true)
+        ShowTrackChoice.remember(seriesId: item.seriesId ?? item.id, subtitle: index < 0 ? .init(off: true)
             : pick(for: index, in: Array(subtitleTracks.dropFirst()), streams: serverSubStreams))
     }
 
