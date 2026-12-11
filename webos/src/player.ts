@@ -17,9 +17,10 @@ const Activity = (() => {
     return { poke, idleMs: () => Date.now() - at, autoplays: () => autoplays, autoplayed: () => { autoplays++; } };
 })();
 
-/** "Are you still watching?" after 3 episodes in a row or 3 hours of Live TV with no remote input. */
+/** "Are you still watching?" after 3 episodes in a row AND 2 hours with no remote input, or 3 hours of Live TV with no input. */
 const StillWatching = {
     EPISODES: 3,
+    IDLE_MS: 2 * 3600000,
     LIVE_MS: 3 * 3600000,
     ANSWER_SEC: 60,
     /** Shows the question; no answer in 60 s counts as Stop. Returns a function that takes it away without answering. */
@@ -753,7 +754,7 @@ const Player = (() => {
                     if (!n) { close(true); return; }
                     // Episodes keep playing by themselves; after a few with no remote input, check someone's still there.
                     if (isAudio) playNext(n);
-                    else if (Activity.autoplays() >= StillWatching.EPISODES) askStill(() => playNext(n));
+                    else if (Activity.autoplays() >= StillWatching.EPISODES && Activity.idleMs() >= StillWatching.IDLE_MS) askStill(() => playNext(n));
                     else { playNext(n); Activity.autoplayed(); }
                 });
             } else close(true);
