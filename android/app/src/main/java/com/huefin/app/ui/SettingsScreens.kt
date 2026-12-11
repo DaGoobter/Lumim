@@ -59,6 +59,8 @@ fun SettingsScreen(nav: NavHostController) {
     var remote by remember { mutableStateOf(AppState.session?.serverURL ?: "") }
     var local by remember { mutableStateOf(if (AppState.session?.localURLIsManual == true) AppState.session?.localURL ?: "" else "") }
     var tick by remember { mutableIntStateOf(0) }   // bumps to re-read Prefs after a change
+    var showWatchTogether by remember { mutableStateOf(false) }
+    if (showWatchTogether) WatchTogetherDialog(null) { showWatchTogether = false }
     fun set(key: String, v: Any?) { Prefs.set(key, v); tick++ }
     LaunchedEffect(AppState.session?.key) { isAdmin = c?.isAdministrator() == true; canFamily = c?.canControlOthers() == true }
     // The list's scroll position lives outside the refresh below, so changing a setting keeps you where you are
@@ -72,6 +74,11 @@ fun SettingsScreen(nav: NavHostController) {
         item {
             FormSection {
                 FormRow("Huefin Rewind", "Your year of watching, at a glance", Icons.Filled.AutoAwesome, Hue.sun, chevron = true, onClick = { nav.navigate("rewind") })
+                FormDivider()
+                // Watch Together without starting a video first: see the open groups and join one (the group's video
+                // opens by itself), or start a new group.
+                FormRow("Watch Together", if (com.huefin.app.playback.SyncPlay.groupId != null) "You're in a group" else "Join friends watching now, or start a group",
+                    Icons.Filled.Groups, Hue.violet, chevron = true, onClick = { showWatchTogether = true })
             }
         }
         if (isAdmin) item {
