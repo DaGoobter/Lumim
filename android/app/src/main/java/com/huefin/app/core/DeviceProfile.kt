@@ -75,6 +75,13 @@ object DeviceProfile {
             if (c.ac3 || ffmpeg) add("ac3")
             if (c.eac3 || ffmpeg) add("eac3")
             if (ffmpeg) addAll(listOf("truehd", "mlp", "dts", "dca"))
+            // A receiver or soundbar on HDMI that takes these untouched (Shield, Google TV): Android's player sends them
+            // straight through (Atmos in TrueHD, DTS:X in DTS-HD MA), so the server sends the original audio.
+            val hdmi = com.huefin.app.playback.MpvBackend.passthroughCodecs(context)
+            if ("ac3" in hdmi && "ac3" !in this) add("ac3")
+            if ("eac3" in hdmi && "eac3" !in this) add("eac3")
+            if ("truehd" in hdmi && "truehd" !in this) { add("truehd"); add("mlp") }
+            if (("dts" in hdmi || "dts-hd" in hdmi) && "dts" !in this) { add("dts"); add("dca") }
         }.joinToString(",")
 
         val ranges = buildList {

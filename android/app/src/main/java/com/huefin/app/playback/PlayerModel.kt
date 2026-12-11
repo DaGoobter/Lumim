@@ -121,6 +121,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         if (stopped) { src.liveStreamId?.let { c.closeLiveStream(it) }; return }
         mediaSourceId = src.id; playSessionId = info.playSessionId; liveStreamId = src.liveStreamId
         src.videoStream?.let { v -> backend.setVideoHint(v.videoRangeType ?: v.videoRange, v.codec, v.width, v.height) }
+        contentFrameRate = src.videoStream?.realFrameRate ?: 0f
         val subs = mutableListOf<SubtitleSource>()
         val url: String
         var hls = false
@@ -330,6 +331,8 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     private var lastInputAt = System.currentTimeMillis()
     private var askWhenReady = false
     private var stillWatchingJob: Job? = null
+    /** The video's own frame rate (from the server), for switching a TV to match it. 0 = unknown / not video. */
+    var contentFrameRate by mutableStateOf(0f); private set
     /** Seconds left to answer "Are you still watching?" (null when not asking). */
     var stillWatchingIn by mutableStateOf<Int?>(null); private set
 

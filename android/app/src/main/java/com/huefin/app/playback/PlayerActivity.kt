@@ -172,6 +172,25 @@ class PlayerActivity : ComponentActivity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         model?.userActivity(); lastTouchAt = System.currentTimeMillis(); return super.dispatchTouchEvent(ev)
     }
+    /**
+     * TV (Shield, Google TV): switch the TV to the film's own frame rate (23.976 Hz for most films, 25/50 for PAL TV)
+     * at the resolution it's already using, so motion is smooth with no judder; the TV goes back by itself when the
+     * player closes. Only a mode that matches exactly (or an exact multiple) is used.
+     */
+    private var matchedFps = 0f
+    fun matchDisplayTo(fps: Float) {
+        if (fps <= 0f || fps == matchedFps || !com.huefin.app.ui.isTvDevice(this)) return
+        if (!Prefs.bool("tv.matchFrameRate", true)) return
+        val d = (if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay) ?: return
+        val now = d.mode
+        val same = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+        fun fit(rate: Float): Int? = (1..5).firstOrNull { n -> kotlin.math.abs(rate - fps * n) / (fps * n) < 0.0015f }
+        val best = same.mapNotNull { m -> fit(m.refreshRate)?.let { n -> m to n } }.minByOrNull { it.second }?.first ?: return
+        matchedFps = fps
+        com.huefin.app.core.CrashReport.step("TV frame rate: ${"%.3f".format(fps)} fps → ${"%.3f".format(best.refreshRate)} Hz")
+        if (best.modeId != now.modeId) window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+    }
+
     /** Whether the on-screen controls are showing (set by the player screen); the TV remote acts differently then. */
     var controlsShowing = false
 
@@ -263,6 +282,9 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, la
     val touch = { visible = true; lastTouch = System.currentTimeMillis() }
     val shown = visible || busy
     SideEffect { onControls(shown) }
+    // TV: run the screen at the film's own frame rate.
+    val activity = androidx.compose.ui.platform.LocalContext.current as? PlayerActivity
+    LaunchedEffect(m.contentFrameRate) { activity?.matchDisplayTo(m.contentFrameRate) }
     // On a TV remote the play button takes the highlight whenever the controls come up.
     val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val tv = com.huefin.app.ui.isTv()

@@ -58,6 +58,8 @@ data class MediaStream(
     val bitDepth: Int? = null,
     val videoRange: String? = null,
     val videoRangeType: String? = null,
+    /** Frames per second (23.976 for most films), for switching a TV to the film's own rate. */
+    val realFrameRate: Float? = null,
     val audioSpatialFormat: String? = null,
     val isDefault: Boolean? = null,
     val isForced: Boolean? = null,
