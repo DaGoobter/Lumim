@@ -59,6 +59,10 @@ struct HomeView: View {
                         ErrorBanner(message: error) { Task { await load() } }
                     }
 
+                    if let y = RewindSeason.featuredYear() {
+                        RewindBanner(year: y).padding(.horizontal, 18)
+                    }
+
                     if !resume.isEmpty {
                         Shelf("Continue Watching") {
                             ForEach(resume) { item in playableCard(item) }

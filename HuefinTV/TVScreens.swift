@@ -163,6 +163,9 @@ struct TVHomeView: View {
                 if !nextUp.isEmpty {
                     TVShelf(title: "Up Next") { ForEach(nextUp) { i in TVLandscapeCard(item: i) { play(i) } } }
                 }
+                if let y = RewindSeason.featuredYear() {
+                    RewindBanner(year: y).padding(.horizontal, 80)
+                }
                 if !myList.isEmpty {
                     TVShelf(title: "My List") { ForEach(myList) { TVPosterCard(item: $0) } }
                 }
