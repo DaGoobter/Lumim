@@ -98,10 +98,9 @@ final class AudioPlayer {
         await DJVoice.shared.connect(client)
         let first = await station.refill(client, [])
         guard !first.isEmpty else { return }
-        // Get the first intro ready before the music starts.
+        // Start making the first line now; the music starts right away under it (no waiting on the voice).
         if djVoiceEnabled, let intro = first.first?.intro, DJVoice.shared.active != .iPhone {
             DJVoice.shared.prefetch(intro)
-            try? await Task.sleep(for: .milliseconds(1500))
         }
         play(entries: first, startAt: 0, shuffle: false, station: station, client: client)
     }

@@ -38,12 +38,15 @@ enum Stations {
                 state.remember(set)
                 var parts: [String] = []
                 if !state.greeted {
+                    // The very first line is short ("Morning! Here's Tame Impala, Let It Happen."): it's ready in
+                    // under a second, so the DJ talks almost as soon as you press play. Longer chat comes later.
                     state.greeted = true
-                    parts.append(greeting)
-                } else if Int.random(in: 0..<3) > 0 {
-                    parts.append(transitions.randomElement()!)
+                    parts.append(shortGreeting)
+                    parts.append(intro(for: kind, seed: seed, short: true))
+                } else {
+                    if Int.random(in: 0..<3) > 0 { parts.append(transitions.randomElement()!) }
+                    parts.append(intro(for: kind, seed: seed))
                 }
-                parts.append(intro(for: kind, seed: seed))
                 state.lastKind = kind
                 let line = parts.joined(separator: breath)
                 return set.enumerated().map { i, item in QueueEntry(item: item, intro: i == 0 ? line : nil) }
@@ -140,7 +143,7 @@ enum Stations {
         "Let's change the mood a little.", "Okay, so.", "Keeping it moving.", "Right, next up.",
     ]
 
-    private static func intro(for kind: DJSet, seed: BaseItem) -> String {
+    private static func intro(for kind: DJSet, seed: BaseItem, short: Bool = false) -> String {
         let song = seed.name.map(cleanTitle) ?? "this one"
         let artist = seed.artistLine ?? "someone you like"
         let reveal = [
@@ -150,6 +153,7 @@ enum Stations {
             "It's \(song)," + beat + "by \(artist).",
         ].randomElement()!
 
+        if short { return reveal }
         var setup: [String]
         switch kind {
         case .heavyRotation:
@@ -219,6 +223,16 @@ enum Stations {
             t.removeSubrange(r)
         }
         return t.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// A quick hello for the very first line of a session.
+    private static var shortGreeting: String {
+        switch Calendar.current.component(.hour, from: Date()) {
+        case 5..<12: return ["Morning!", "Good morning!"].randomElement()!
+        case 12..<17: return ["Hey, good afternoon!", "Afternoon!"].randomElement()!
+        case 17..<22: return ["Good evening!", "Hey, hey!"].randomElement()!
+        default: return ["Hey, night owl.", "Still up? Me too."].randomElement()!
+        }
     }
 
     private static var greeting: String {

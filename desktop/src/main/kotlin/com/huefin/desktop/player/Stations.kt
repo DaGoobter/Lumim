@@ -31,8 +31,10 @@ object Stations {
                 val similar = runCatching { c.instantMix(seed.id, 40) }.getOrDefault(emptyList()).filter { it.id != seed.id && it.id !in exclude }
                 val set = listOf(seed) + similar.take(12).shuffled().take(5)
                 val parts = mutableListOf<String>()
-                if (!greeted) { greeted = true; parts += greeting() } else if ((0..2).random() > 0) parts += transitions.random()
-                parts += intro(kind, seed)
+                // The very first line is short ("Morning! Here's Tame Impala, Let It Happen."): ready in under a second,
+                // so the DJ talks almost as soon as you press play. Longer chat comes with the next sets.
+                if (!greeted) { greeted = true; parts += shortGreeting(); parts += intro(kind, seed, short = true) }
+                else { if ((0..2).random() > 0) parts += transitions.random(); parts += intro(kind, seed) }
                 val line = parts.joinToString(breath)
                 out = set.mapIndexed { i, item -> QueueEntry(item, if (i == 0) line else null) }
                 break
@@ -51,7 +53,7 @@ object Stations {
         return pool.filter { it.id !in exclude }.randomOrNull()
     }
 
-    private fun intro(kind: DJSet, seed: BaseItem): String {
+    private fun intro(kind: DJSet, seed: BaseItem, short: Boolean = false): String {
         val song = seed.name?.let(::cleanTitle) ?: "this one"
         val artist = seed.artistLine ?: "someone you like"
         val reveal = listOf("Here's $artist,$beat$song.", "This is $song,${beat}from $artist.", "$artist.$beat$song.", "It's $song,${beat}by $artist.").random()
@@ -66,6 +68,7 @@ object Stations {
             DJSet.Discover -> listOf("So here's something that's been sitting in your library, and you've never actually played it.",
                 "Trying something new on you. Trust me on this.", "First listen, for you anyway. Let's see what you think.", "Little bit of a wildcard here.")
         }
+        if (short) return reveal
         val parts = mutableListOf(setup.random(), reveal)
         val year = seed.productionYear
         if ((0..2).random() == 0 && year != null && year > 1900) {
@@ -85,6 +88,14 @@ object Stations {
 
     private val editionNote = Regex("""\s*[(\[][^)\]]*(version|remaster|edit|mix|mono|stereo|live|explicit|feat\.?)[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
     private fun cleanTitle(t: String) = editionNote.replace(t, "").trim()
+
+    /** A quick hello for the very first line of a session. */
+    private fun shortGreeting(): String = when (java.time.LocalTime.now().hour) {
+        in 5..11 -> listOf("Morning!", "Good morning!").random()
+        in 12..16 -> listOf("Hey, good afternoon!", "Afternoon!").random()
+        in 17..21 -> listOf("Good evening!", "Hey, hey!").random()
+        else -> listOf("Hey, night owl.", "Still up? Me too.").random()
+    }
 
     private fun greeting(): String {
         val now = LocalDateTime.now()

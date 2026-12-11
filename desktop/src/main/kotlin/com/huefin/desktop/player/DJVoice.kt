@@ -3,6 +3,7 @@ package com.huefin.desktop.player
 import com.huefin.desktop.HuefinApp
 import com.huefin.desktop.core.Prefs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,7 +58,18 @@ object DJVoice {
         return s
     }
 
-    suspend fun prefetch(text: String) { if (engine != Engine.Phone && cache[text] == null) audio(text) }
+    /** A line in pieces that are quick to make: each sentence (and each longer pause) on its own, so the first is
+     *  ready in well under a second and the DJ starts talking while the rest is still being made. */
+    fun pieces(text: String): List<String> = text
+        .replace(Regex("""\s*\[pause:0\.4s]\s*"""), "\u0001")
+        .replace(Regex("""([.!?])\s+(?=[A-Z0-9"“'‘])"""), "$1\u0001")
+        .split('\u0001').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(text) }
+
+    /** Start making a line now, first sentence first, so it's ready when the set begins. */
+    suspend fun prefetch(text: String) { if (engine != Engine.Phone) for (p in pieces(text)) if (cache[p] == null) audio(p) }
+
+    /** Bumped by stop() and by each new say(), so an older line stops between sentences. */
+    @Volatile private var sayTicket = 0
 
     private suspend fun audio(text: String): File? = withContext(Dispatchers.IO) {
         cache[text]?.let { return@withContext it }
@@ -113,7 +125,20 @@ object DJVoice {
     }
 
     /** Speak, returning when finished. Falls back to Windows' own voice if the service can't be reached. */
+    /** Speak sentence by sentence (the next one is made while this one plays), returning when finished. */
     suspend fun say(text: String) {
+        val ticket = ++sayTicket
+        val parts = if (engine == Engine.Phone) listOf(text) else pieces(text)
+        kotlinx.coroutines.coroutineScope {
+            parts.forEachIndexed { i, part ->
+                if (sayTicket != ticket) return@coroutineScope
+                parts.getOrNull(i + 1)?.let { next -> if (cache[next] == null) launch { audio(next) } }
+                sayOne(part)
+            }
+        }
+    }
+
+    private suspend fun sayOne(text: String) {
         val f = if (engine == Engine.Phone) null else audio(text)
         if (f != null) {
             // A small audio-only Huefin Engine player of its own, so the music keeps playing (ducked) underneath.
@@ -149,6 +174,7 @@ object DJVoice {
     }
 
     fun stop() {
+        sayTicket++;
         val p = player; player = null
         if (p != null) Thread { runCatching { p.destroy() } }.start()
         tts?.destroy(); tts = null

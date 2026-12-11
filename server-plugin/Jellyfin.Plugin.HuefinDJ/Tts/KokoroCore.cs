@@ -35,7 +35,8 @@ public sealed class KokoroCore : IDisposable
     {
         this.installFolder = installFolder;
         this.dataFolder = dataFolder;
-        this.threads = threads > 0 ? threads : Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+        // Half the computer's threads, up to 12 (a 32-thread PC makes a line about twice as fast as with the old cap of 4).
+        this.threads = threads > 0 ? threads : Math.Clamp(Environment.ProcessorCount / 2, 1, 12);
         this.log = log ?? (_ => { });
         Directory.CreateDirectory(dataFolder);
         InstallNativeResolver(installFolder);

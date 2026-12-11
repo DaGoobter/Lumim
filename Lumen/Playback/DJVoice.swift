@@ -156,10 +156,22 @@ final class DJVoice: NSObject {
         synth.delegate = self
     }
 
-    /// Start generating the audio for an intro now, so it's ready when the set begins.
+    /// A line in pieces that are quick to make: each sentence (and each longer pause) on its own, so the first one is
+    /// ready in well under a second and the DJ starts talking while the rest is still being made.
+    static func pieces(_ text: String) -> [String] {
+        let marked = text
+            .replacingOccurrences(of: #"\s*\[pause:0\.4s\]\s*"#, with: "\u{1}", options: .regularExpression)
+            .replacingOccurrences(of: #"([.!?])\s+(?=[A-Z0-9"“'‘])"#, with: "$1\u{1}", options: .regularExpression)
+        let parts = marked.split(separator: "\u{1}").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return parts.isEmpty ? [text] : parts
+    }
+
+    /// Start generating the audio for a line now (first sentence first), so it's ready when the set begins.
     func prefetch(_ text: String) {
-        guard active != .iPhone, cache[text] == nil else { return }
-        Task { _ = await audio(for: text) }
+        guard active != .iPhone else { return }
+        let parts = Self.pieces(text).filter { cache[$0] == nil }
+        guard !parts.isEmpty else { return }
+        Task { for p in parts { _ = await audio(for: p) } }
     }
 
     /// Speak and return when finished. Neural engines that can't be reached stay silent (the line still
@@ -170,15 +182,26 @@ final class DJVoice: NSObject {
             await speakSystem(text)
             return
         }
-        guard let data = await audio(for: text), let p = try? AVAudioPlayer(data: data) else { return }
-        player = p
-        p.delegate = self
-        p.volume = 1
-        p.play()
-        await withCheckedContinuation { continuation = $0 }
+        // Sentence by sentence: the first plays as soon as it's made, the next is made while it plays.
+        let ticket = UUID()
+        sayTicket = ticket
+        let parts = Self.pieces(text)
+        for (i, part) in parts.enumerated() {
+            guard sayTicket == ticket else { return }
+            if i + 1 < parts.count, cache[parts[i + 1]] == nil { let next = parts[i + 1]; Task { _ = await audio(for: next) } }
+            guard let data = await audio(for: part), sayTicket == ticket, let p = try? AVAudioPlayer(data: data) else { continue }
+            player = p
+            p.delegate = self
+            p.volume = 1
+            p.play()
+            await withCheckedContinuation { continuation = $0 }
+        }
     }
+    /// The line being said now; a newer say() or stop() ends the older one's remaining sentences.
+    private var sayTicket: UUID?
 
     func stop() {
+        sayTicket = nil
         player?.stop()
         player = nil
         if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
@@ -207,7 +230,20 @@ final class DJVoice: NSObject {
     /// The Kokoro address that answered last, so we don't keep waiting on the home address while away.
     private var preferredKokoroBase: String?
 
+    /// Requests already on their way, so asking twice for the same sentence waits for the first answer.
+    private var inFlight: [String: Task<Data?, Never>] = [:]
+
     private func audio(for text: String) async -> Data? {
+        if let hit = cache[text] { return hit }
+        if let pending = inFlight[text] { return await pending.value }
+        let task = Task { await self.fetchAudio(for: text) }
+        inFlight[text] = task
+        let data = await task.value
+        inFlight[text] = nil
+        return data
+    }
+
+    private func fetchAudio(for text: String) async -> Data? {
         if let hit = cache[text] { return hit }
         var bases: [String?] = [nil]
         if active == .kokoro {
