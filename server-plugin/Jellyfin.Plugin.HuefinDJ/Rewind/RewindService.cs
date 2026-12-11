@@ -151,6 +151,22 @@ public sealed class RewindService
         }
     }
 
+    /// <summary>Everyone on the server (IUserManager's list moved between Jellyfin versions, so look it up by name).</summary>
+    private List<Guid> AllUserIds()
+    {
+        var t = users.GetType();
+        var list = t.GetProperty("Users")?.GetValue(users) ?? t.GetMethod("GetUsers", Type.EmptyTypes)?.Invoke(users, null);
+        var ids = new List<Guid>();
+        if (list is System.Collections.IEnumerable e)
+        {
+            foreach (var o in e)
+            {
+                if (o?.GetType().GetProperty("Id")?.GetValue(o) is Guid g) { ids.Add(g); }
+            }
+        }
+        return ids;
+    }
+
     private string NameOf(Guid id)
     {
         try { return users.GetUserById(id)?.Username ?? "Someone"; }
@@ -260,10 +276,12 @@ public sealed class RewindService
         {
             var end = cutoff < to ? cutoff : to;
             var added = false;
-            foreach (var user in users.Users.ToList())
+            foreach (var uid in AllUserIds())
             {
                 try
                 {
+                    var user = users.GetUserById(uid);
+                    if (user == null) { continue; }
                     var items = library.GetItemList(new InternalItemsQuery(user) { IsPlayed = true, Recursive = true });
                     foreach (var item in items)
                     {
