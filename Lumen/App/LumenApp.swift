@@ -148,7 +148,7 @@ struct RootView: View {
 }
 
 struct MainTabView: View {
-    enum TabID: Hashable { case home, library, live, downloads, search }
+    enum TabID: Hashable { case home, library, music, live, downloads, search }
     @State private var selection: TabID = .home
 
     /// The tab bar takes the color of the section you're in.
@@ -156,6 +156,7 @@ struct MainTabView: View {
         switch selection {
         case .home: return Theme.home
         case .library: return Theme.library
+        case .music: return Theme.music
         case .live: return Theme.live
         case .downloads: return Theme.downloads
         case .search: return Theme.search
@@ -171,6 +172,9 @@ struct MainTabView: View {
                 }
                 Tab("Library", systemImage: "square.grid.2x2.fill", value: TabID.library) {
                     NavigationStack { LibrariesView() }.withMiniPlayer().sectionHue(Theme.library)
+                }
+                Tab("Music", systemImage: "music.note", value: TabID.music) {
+                    NavigationStack { MusicTabView() }.withMiniPlayer().sectionHue(Theme.music)
                 }
                 Tab("Live TV", systemImage: "tv", value: TabID.live) {
                     NavigationStack { LiveTVView() }.withMiniPlayer().sectionHue(Theme.live)
@@ -191,6 +195,8 @@ struct MainTabView: View {
                     .tabItem { Label("Home", systemImage: "house.fill") }.tag(TabID.home)
                 NavigationStack { LibrariesView() }.withMiniPlayer().sectionHue(Theme.library)
                     .tabItem { Label("Library", systemImage: "square.grid.2x2.fill") }.tag(TabID.library)
+                NavigationStack { MusicTabView() }.withMiniPlayer().sectionHue(Theme.music)
+                    .tabItem { Label("Music", systemImage: "music.note") }.tag(TabID.music)
                 NavigationStack { LiveTVView() }.withMiniPlayer().sectionHue(Theme.live)
                     .tabItem { Label("Live TV", systemImage: "tv") }.tag(TabID.live)
                 NavigationStack { DownloadsView() }.withMiniPlayer().sectionHue(Theme.downloads)
@@ -226,5 +232,30 @@ struct AccountButton: View {
             }
         }
         .accessibilityLabel("Account and settings")
+    }
+}
+
+/// The Music tab: straight into your music library (Home with the DJ, Albums, Artists, Songs, Playlists).
+/// With more than one music library, the first one; with none, a short note.
+struct MusicTabView: View {
+    @Environment(AppState.self) private var app
+    @State private var library: BaseItem?
+    @State private var checked = false
+
+    var body: some View {
+        Group {
+            if let library {
+                MusicLibraryView(library: library)
+            } else if checked {
+                ContentUnavailableView("No music library", systemImage: "music.note",
+                                       description: Text("Add a Music library on your Jellyfin server and it shows up here."))
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: app.session?.key) {
+            library = try? await app.client?.userViews().first { $0.collectionType == "music" }
+            checked = true
+        }
     }
 }
