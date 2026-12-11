@@ -45,6 +45,7 @@ object WindowFrame {
     fun windowChanged() {
         val w = window() ?: return
         if (full || w.width < 300 || aspect != null) return   // the player's video-shaped window isn't the app's window
+        if (NativeFrame.isMaximised()) return                 // snapped to the top: keep the size to come back to
         Prefs.set("win.x", w.x); Prefs.set("win.y", w.y); Prefs.set("win.w", w.width); Prefs.set("win.h", w.height)
     }
 
@@ -53,6 +54,9 @@ object WindowFrame {
         if (on == full) return
         if (!on) forPlayer = false
         full = on
+        // Maximised by Windows (snapped to the top)? Back to a normal window first, then Huefin's own size.
+        if (NativeFrame.isMaximised()) (window() as? java.awt.Frame)?.extendedState = java.awt.Frame.NORMAL
+        NativeFrame.setFullScreen(on)
         window()?.bounds = if (on) screen() else windowedBounds()
         if (!on && aspect != null) { if (appSize == null) appSize = window()?.size; fitToVideo() }
     }
@@ -171,6 +175,9 @@ fun Modifier.dragMovesWindow(): Modifier = pointerInput(Unit) {
             if (!ch.pressed) break
             if (!moving && (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) {
                 moving = true; WindowFrame.beginMove()
+                // On Windows, Windows itself does the move from here, so it snaps to edges and corners like any window.
+                // (Not while a video plays: that window keeps the picture's shape.)
+                if (Nav.player == null && NativeFrame.startMove()) { ch.consume(); return@awaitEachGesture }
             }
             if (moving) { ch.consume(); WindowFrame.dragTo(emptySet()) }
         }

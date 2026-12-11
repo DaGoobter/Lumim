@@ -22,6 +22,7 @@ import coil3.request.crossfade
 import com.huefin.desktop.core.AppState
 import com.huefin.desktop.ui.HuefinRoot
 import com.huefin.desktop.ui.Nav
+import com.huefin.desktop.ui.NativeFrame
 import com.huefin.desktop.ui.WindowFrame
 import okio.Path.Companion.toOkioPath
 import java.io.File
@@ -61,6 +62,8 @@ fun main() {
             window.minimumSize = java.awt.Dimension(900, 600)
             Nav.awtWindow = window
             LaunchedEffect(window) {
+                // Windows: snapping, Win + arrow keys and Windows' own resizing for the borderless window.
+                NativeFrame.install(window)
                 window.addComponentListener(object : java.awt.event.ComponentAdapter() {
                     override fun componentMoved(e: java.awt.event.ComponentEvent?) = WindowFrame.windowChanged()
                     override fun componentResized(e: java.awt.event.ComponentEvent?) = WindowFrame.windowChanged()

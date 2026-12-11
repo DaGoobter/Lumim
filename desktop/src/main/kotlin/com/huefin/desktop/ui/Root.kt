@@ -140,7 +140,7 @@ fun HuefinRoot() {
                     NowPlayingContent { com.huefin.desktop.player.AudioPlayer.showNowPlaying = false }
                 }
                 Nav.player?.let { PlayerScreen(it) }
-                if (Nav.player == null) { ResizeEdges(); WindowBar() }
+                if (Nav.player == null) { if (!NativeFrame.active) ResizeEdges(); WindowBar() }
                 NoticeOverlay()
             }
         }
@@ -268,7 +268,9 @@ private fun TopBar(overArt: Boolean) {
     Row(
         Modifier.fillMaxWidth().height(TopBarHeight)
             .background(if (overArt) Brush.verticalGradient(listOf(Hue.night.copy(alpha = 0.75f), Color.Transparent)) else Brush.verticalGradient(listOf(Hue.night, Hue.night)))
-            // Works like a title bar: drag any empty part of it to move the window.
+            // Works like a title bar: drag any empty part of it to move (and snap) the window, double-click to switch
+            // between full screen and a window. The double-click sits outside the drag so the drag still sees the press.
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { Nav.changeAppFullscreen(!WindowFrame.full) }) }
             .dragMovesWindow()
             .padding(horizontal = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
