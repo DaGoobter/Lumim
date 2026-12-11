@@ -1,6 +1,8 @@
 package com.huefin.desktop.ui
 
 import com.huefin.desktop.core.Platform
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.sun.jna.Callback
 import com.sun.jna.Library
 import com.sun.jna.Memory
