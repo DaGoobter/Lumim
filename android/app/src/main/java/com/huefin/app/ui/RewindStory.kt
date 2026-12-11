@@ -97,6 +97,8 @@ private object Sizes {
     /** Room for the progress bar and close button above each slide. */
     val topInset get() = if (tv) 110.dp else 76.dp
     val chart get() = if (tv) 320.dp else 240.dp
+    val backdrop get() = if (tv) 300.dp else 200.dp
+    val posters get() = if (tv) 900.dp else 560.dp
 }
 
 private fun hueOf(s: RewindSlide): Pair<Color, Color> = when (s) {
@@ -210,7 +212,7 @@ private fun SlideContent(s: RewindSlide, d: RewindData, hue: Color, hue2: Color,
         RewindSlide.TopShows -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
             T("Your #1 show", Sizes.body)
             d.topShows.firstOrNull()?.let { top ->
-                Art(top.id, "Backdrop", Modifier.fillMaxWidth().aspectRatio(if (Sizes.tv) 2.6f else 1.78f).clip(RoundedCornerShape(20.dp)))
+                Art(top.id, "Backdrop", Modifier.fillMaxWidth().height(Sizes.backdrop).clip(RoundedCornerShape(20.dp)))
                 T(top.name, Sizes.mid, white, FontWeight.Black, maxLines = 2)
                 T("${top.count} episode${if (top.count == 1) "" else "s"}${if (top.minutes > 0) " · ${top.minutes / 60} hours" else ""}", Sizes.body, hue, FontWeight.Bold)
             }
@@ -219,7 +221,7 @@ private fun SlideContent(s: RewindSlide, d: RewindData, hue: Color, hue2: Color,
 
         RewindSlide.TopMovies -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             T("Your top movies", Sizes.body)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.widthIn(max = Sizes.posters), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 d.topMovies.take(3).forEachIndexed { i, m ->
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box {
@@ -368,25 +370,30 @@ private suspend fun shareCard(ctx: android.content.Context, layer: GraphicsLayer
 @Composable
 fun RewindSummaryCard(d: RewindData, modifier: Modifier = Modifier) {
     Column(
-        modifier.widthIn(max = 420.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(28.dp))
+        modifier.widthIn(max = 360.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(28.dp))
             .background(Hue.night)
             .background(Brush.radialGradient(listOf(Hue.violet.copy(alpha = 0.9f), Color.Transparent), center = Offset(Float.POSITIVE_INFINITY, 0f), radius = 1100f))
             .background(Brush.radialGradient(listOf(Hue.coral.copy(alpha = 0.7f), Color.Transparent), center = Offset(0f, Float.POSITIVE_INFINITY), radius = 1000f))
             .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Spread over the whole card (no empty bottom half), sized to read well when shared as a picture.
         Row { Text("Huefin Rewind", color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp); Spacer(Modifier.weight(1f)); Text("${d.year}", color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp) }
-        Text(d.persona.name, color = Hue.sun, fontWeight = FontWeight.Black, fontSize = 30.sp, maxLines = 2, lineHeight = 34.sp)
+        Spacer(Modifier.weight(1f).heightIn(min = 10.dp))
+        Text(d.persona.name, color = Hue.sun, fontWeight = FontWeight.Black, fontSize = 32.sp, maxLines = 2, lineHeight = 36.sp)
+        if (d.persona.blurb.isNotEmpty()) Text(d.persona.blurb, color = Color.White.copy(alpha = 0.85f), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.weight(1f).heightIn(min = 10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             listOf(d.hours.n() to "hours", d.movies.n() to "movies", d.episodes.n() to "episodes").forEach { (n, l) ->
-                Column { Text(n, color = Color.White, fontWeight = FontWeight.Black, fontSize = 26.sp); Text(l, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                Column { Text(n, color = Color.White, fontWeight = FontWeight.Black, fontSize = 28.sp); Text(l, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             }
         }
-        if (d.topShows.isNotEmpty()) CardList("Top shows", d.topShows.take(5).map { it.name }, Hue.sky)
-        if (d.topMovies.isNotEmpty()) CardList("Top movies", d.topMovies.take(3).map { it.name }, Hue.coral)
-        d.topGenres.firstOrNull()?.let { Text("Top genre: ${it.name}", color = Hue.mint, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
-        Spacer(Modifier.weight(1f))
-        Text("Made with Huefin", color = Color.White.copy(alpha = 0.6f), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Spacer(Modifier.weight(1f).heightIn(min = 10.dp))
+        if (d.topShows.isNotEmpty()) { CardList("Top shows", d.topShows.take(5).map { it.name }, Hue.sky); Spacer(Modifier.weight(1f).heightIn(min = 10.dp)) }
+        if (d.topMovies.isNotEmpty()) { CardList("Top movies", d.topMovies.take(3).map { it.name }, Hue.coral); Spacer(Modifier.weight(1f).heightIn(min = 10.dp)) }
+        Row(verticalAlignment = Alignment.Bottom) {
+            d.topGenres.firstOrNull()?.let { Text("Top genre: ${it.name}", color = Hue.mint, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f)) } ?: Spacer(Modifier.weight(1f))
+            Text("Made with Huefin", color = Color.White.copy(alpha = 0.6f), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
     }
 }
 
@@ -394,7 +401,7 @@ fun RewindSummaryCard(d: RewindData, modifier: Modifier = Modifier) {
 private fun CardList(title: String, names: List<String>, hue: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, color = hue, fontWeight = FontWeight.Black, fontSize = 13.sp)
-        names.forEachIndexed { i, n -> Text("${i + 1}. $n", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        names.forEachIndexed { i, n -> Text("${i + 1}. $n", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 

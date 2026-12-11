@@ -182,13 +182,14 @@ function rewindStory(start: RewindData): Page {
             h('div', { class: 'rw-ctitle', style: { color } }, title), names.map((n, i) => h('div', { class: 'rw-citem' }, (i + 1) + '. ' + n))) : null;
         return h('div', { class: 'rw-card' },
             h('div', { class: 'rw-chead' }, h('span', null, 'Huefin Rewind'), h('span', null, String(d.year))),
-            h('div', { class: 'rw-cpersona' }, d.persona.name),
+            h('div', null, h('div', { class: 'rw-cpersona' }, d.persona.name), d.persona.blurb ? h('div', { class: 'rw-cblurb' }, d.persona.blurb) : null),
             h('div', { class: 'rw-cstats' }, [[num(d.minutes / 60), 'hours'], [num(d.movies), 'movies'], [num(d.episodes), 'episodes']].map(x =>
                 h('div', null, h('div', { class: 'rw-cnum' }, String(x[0])), h('div', { class: 'rw-clabel' }, String(x[1]))))),
             list('Top shows', d.topShows.slice(0, 5).map(x => x.name), '#3DA9FF'),
             list('Top movies', d.topMovies.slice(0, 3).map(x => x.name), '#FF4D6D'),
-            d.topGenres.length ? h('div', { class: 'rw-ctitle', style: { color: '#3EF0A0' } }, 'Top genre: ' + d.topGenres[0].name) : null,
-            h('div', { class: 'rw-cfoot' }, 'Made with Huefin'));
+            h('div', { class: 'rw-cbottom' },
+                h('span', { class: 'rw-ctitle', style: { color: '#3EF0A0' } }, d.topGenres.length ? 'Top genre: ' + d.topGenres[0].name : ''),
+                h('span', { class: 'rw-cfoot' }, 'Made with Huefin')));
     }
 
     function col(...kids: Child[]): HTMLElement { return h('div', { class: 'rw-col' }, kids); }

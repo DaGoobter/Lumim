@@ -20,10 +20,10 @@ struct RewindStoryView: View {
     }
 
     #if os(tvOS)
-    static let big: CGFloat = 120, mid: CGFloat = 64, pad: CGFloat = 120, topInset: CGFloat = 110
+    static let big: CGFloat = 120, mid: CGFloat = 64, pad: CGFloat = 120, topInset: CGFloat = 110, maxWidth: CGFloat = 1500
     @FocusState private var focused: Bool
     #else
-    static let big: CGFloat = 64, mid: CGFloat = 34, pad: CGFloat = 26, topInset: CGFloat = 76
+    static let big: CGFloat = 64, mid: CGFloat = 34, pad: CGFloat = 26, topInset: CGFloat = 76, maxWidth: CGFloat = 820
     #endif
 
     private var slides: [RewindSlide] { data.slides }
@@ -36,7 +36,7 @@ struct RewindStoryView: View {
                 slideView(slide)
                     .id(slide)
                     .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94)), removal: .opacity))
-                    .frame(maxWidth: 820, maxHeight: .infinity)
+                    .frame(maxWidth: Self.maxWidth, maxHeight: .infinity)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, Self.pad)
                     .padding(.top, Self.topInset)
@@ -236,6 +236,7 @@ struct RewindStoryView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
+            .frame(maxWidth: Self.big * 9)
             ranked(d.topMovies.dropFirst(3).map { ($0.name, $0.count > 1 ? "\($0.count)×" : "") }, start: 4, hue: hue(s))
             Spacer(minLength: 0)
         }
@@ -538,30 +539,41 @@ private struct Artwork: View {
 struct RewindSummaryCard: View {
     let data: RewindData
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        // Spread over the whole card (no empty bottom half), sized to read well when shared as a picture.
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Huefin Rewind").font(.system(size: 18, weight: .heavy, design: .rounded))
                 Spacer()
                 Text(String(data.year)).font(.system(size: 18, weight: .heavy, design: .rounded))
             }
-            Text(data.persona.name).font(.system(size: 34, weight: .black, design: .rounded)).foregroundStyle(Theme.yellow)
+            Spacer(minLength: 10)
+            Text(data.persona.name).font(.system(size: 36, weight: .black, design: .rounded)).foregroundStyle(Theme.yellow)
                 .minimumScaleFactor(0.5).lineLimit(2)
+            if !data.persona.blurb.isEmpty {
+                Text(data.persona.blurb).font(.system(size: 14, weight: .semibold, design: .rounded)).opacity(0.85).lineLimit(3).padding(.top, 4)
+            }
+            Spacer(minLength: 10)
             HStack(spacing: 18) {
                 stat(data.hours.formatted(), "hours")
                 stat(data.movies.formatted(), "movies")
                 stat(data.episodes.formatted(), "episodes")
             }
+            Spacer(minLength: 10)
             if !data.topShows.isEmpty {
                 section("Top shows", data.topShows.prefix(5).map(\.name), Theme.blue)
+                Spacer(minLength: 10)
             }
             if !data.topMovies.isEmpty {
                 section("Top movies", data.topMovies.prefix(3).map(\.name), Theme.red)
+                Spacer(minLength: 10)
             }
-            if let g = data.topGenres.first?.name {
-                Text("Top genre: \(g)").font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Theme.green)
+            HStack(alignment: .firstTextBaseline) {
+                if let g = data.topGenres.first?.name {
+                    Text("Top genre: \(g)").font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Theme.green)
+                }
+                Spacer(minLength: 8)
+                Text("Made with Huefin").font(.system(size: 12, weight: .bold, design: .rounded)).opacity(0.6)
             }
-            Spacer(minLength: 0)
-            Text("Made with Huefin").font(.system(size: 13, weight: .bold, design: .rounded)).opacity(0.6)
         }
         .foregroundStyle(.white)
         .padding(26)
@@ -578,7 +590,7 @@ struct RewindSummaryCard: View {
 
     private func stat(_ n: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(n).font(.system(size: 30, weight: .black, design: .rounded))
+            Text(n).font(.system(size: 32, weight: .black, design: .rounded))
             Text(label).font(.system(size: 13, weight: .semibold, design: .rounded)).opacity(0.8)
         }
     }
@@ -587,7 +599,7 @@ struct RewindSummaryCard: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.system(size: 14, weight: .heavy, design: .rounded)).foregroundStyle(hue)
             ForEach(Array(names.enumerated()), id: \.offset) { i, n in
-                Text("\(i + 1). \(n)").font(.system(size: 15, weight: .semibold, design: .rounded)).lineLimit(1)
+                Text("\(i + 1). \(n)").font(.system(size: 16, weight: .semibold, design: .rounded)).lineLimit(1)
             }
         }
     }

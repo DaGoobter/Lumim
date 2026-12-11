@@ -328,20 +328,22 @@ html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hid
 .rw-pimg { position: relative; width: 300px; height: 450px; border-radius: 20px; background: rgba(255,255,255,.08) center / cover; margin-bottom: 14px; }
 .rw-rank { position: absolute; left: 16px; top: 8px; font-size: 64px; font-weight: 800; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
 .rw-center { position: absolute; left: 0; right: 0; top: 0; bottom: 0; text-align: center; }
-.rw-card { position: relative; display: inline-block; text-align: left; width: 480px; height: 820px; padding: 36px; border-radius: 36px; box-sizing: border-box;
+.rw-card { display: -webkit-inline-flex; display: inline-flex; -webkit-flex-direction: column; flex-direction: column; -webkit-justify-content: space-between; justify-content: space-between; text-align: left; width: 480px; height: 820px; padding: 36px; border-radius: 36px; box-sizing: border-box;
   background: radial-gradient(circle at 100% 0%, rgba(155,92,255,.9), rgba(7,6,15,0) 60%), radial-gradient(circle at 0% 100%, rgba(255,77,109,.7), rgba(7,6,15,0) 60%), #07060F;
   box-shadow: 0 20px 60px rgba(0,0,0,.6); }
 .rw-chead { display: flex; justify-content: space-between; font-size: 24px; font-weight: 800; }
-.rw-cpersona { font-size: 46px; font-weight: 800; color: #FFE45C; margin: 20px 0; line-height: 1.1; }
-.rw-cstats { display: flex; margin-bottom: 18px; }
+.rw-cpersona { font-size: 48px; font-weight: 800; color: #FFE45C; line-height: 1.1; }
+.rw-cstats { display: flex; }
 .rw-cstats > div { margin-right: 30px; }
 .rw-cnum { font-size: 40px; font-weight: 800; }
 .rw-clabel { font-size: 18px; font-weight: 700; opacity: .8; }
-.rw-clist { margin: 14px 0; }
+.rw-clist { }
 .rw-ctitle { font-size: 20px; font-weight: 800; margin-bottom: 4px; }
-.rw-citem { font-size: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rw-citem { font-size: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rw-banner { margin: 10px 80px 30px; padding: 34px 44px; border-radius: 30px; background: linear-gradient(90deg, #9B5CFF, #FF4D6D, #FFA62B); }
 .rw-banner.focus { box-shadow: 0 0 0 6px #fff; -webkit-transform: scale(1.02); transform: scale(1.02); }
 .rw-btitle { font-size: 46px; font-weight: 800; }
 .rw-bsub { font-size: 26px; opacity: .9; margin-top: 6px; }
-.rw-cfoot { position: absolute; left: 36px; bottom: 30px; font-size: 18px; font-weight: 700; opacity: .6; }
+.rw-cfoot { font-size: 18px; font-weight: 700; opacity: .6; }
+.rw-cbottom { display: -webkit-flex; display: flex; -webkit-justify-content: space-between; justify-content: space-between; -webkit-align-items: baseline; align-items: baseline; }
+.rw-cblurb { font-size: 22px; font-weight: 600; opacity: .85; margin-top: 6px; }
