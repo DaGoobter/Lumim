@@ -1,0 +1,68 @@
+name: Build Linux app
+
+on:
+  push:
+    branches: [main]
+    paths: ['VERSION', 'scripts/version.sh', 'desktop/**', '.github/workflows/linux.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04   # older base = the .deb installs on more systems (Ubuntu 22.04+, Debian 12+, Mint 21+)
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scripts/version.sh counts commits
+
+      - name: Version (scripts/version.sh)
+        run: echo "HUEFIN_VERSION=$(../scripts/version.sh)" >> "$GITHUB_ENV"
+
+      - name: Packaging tools (rpm for the Fedora package, fakeroot for the .deb)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm fakeroot
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      # Video and music play through the system's libmpv (installed with the mpv package), so no player library ships
+      # inside the Linux app; the app tells people the one command to install it if it's missing.
+      - name: Build the packages (.deb, .rpm and a portable folder)
+        run: gradle packageDeb packageRpm createDistributable --stacktrace --console=plain
+
+      - name: Portable download (any Linux, no install)
+        run: |
+          cd build/compose/binaries/main/app
+          tar -czf ../../../../../Huefin-linux-x64.tar.gz Huefin
+          cd -; ls -la Huefin-linux-x64.tar.gz build/compose/binaries/main/deb build/compose/binaries/main/rpm
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: Huefin-linux
+          path: |
+            desktop/build/compose/binaries/main/deb/*.deb
+            desktop/build/compose/binaries/main/rpm/*.rpm
+            desktop/Huefin-linux-x64.tar.gz
+          retention-days: 30
+
+      - name: Publish to the "linux-latest" release (direct download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/compose/binaries/main/deb/*.deb Huefin.deb
+          cp build/compose/binaries/main/rpm/*.rpm Huefin.rpm
+          gh release view linux-latest >/dev/null 2>&1 || gh release create linux-latest --title "Huefin for Linux (latest)" --notes "Newest Linux build. Ubuntu, Debian, Mint, Pop!_OS: download Huefin.deb and open it (or: sudo apt install ./Huefin.deb). Fedora: Huefin.rpm. Any other Linux: Huefin-linux-x64.tar.gz, unpack and run Huefin/bin/Huefin. Video and music need the mpv library: sudo apt install libmpv2 (Fedora: sudo dnf install mpv-libs, Arch: sudo pacman -S mpv)." --prerelease
+          gh release upload linux-latest Huefin.deb Huefin.rpm Huefin-linux-x64.tar.gz --clobber
