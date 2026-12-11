@@ -63,6 +63,17 @@ function busiestMonth() as Integer
     return best
 end function
 
+' 1915 -> "1,915"
+function fmt(n as Dynamic) as String
+    t = Int(n).ToStr()
+    out = ""
+    while Len(t) > 3
+        out = "," + Right(t, 3) + out
+        t = Left(t, Len(t) - 3)
+    end while
+    return t + out
+end function
+
 function monthName(i as Integer) as String
     names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
     if i < 0 or i > 11 then return ""
@@ -144,9 +155,9 @@ sub show()
         gap(160)
         hours = Int(d.minutes / 60 + 0.5)
         addLine("You watched", 36)
-        addLine(hours.ToStr(), 150, h, true)
+        addLine(fmt(hours), 150, h, true)
         if hours = 1 then addLine("hour", 64, "0xF6F4FFFF", true) else addLine("hours", 64, "0xF6F4FFFF", true)
-        addLine(d.titles.ToStr() + " titles · " + d.movies.ToStr() + " movies · " + d.episodes.ToStr() + " episodes", 34)
+        addLine(fmt(d.titles) + " titles · " + fmt(d.movies) + " movies · " + fmt(d.episodes) + " episodes", 34)
         if d.percentile <> invalid and d.percentile >= 10 then addLine("That's more than " + d.percentile.ToStr() + "% of the people on this server.", 34, "0xF6F4FFFF", true)
         if d.liveMinutes >= 60 then addLine("Plus " + Int(d.liveMinutes / 60).ToStr() + " hours of Live TV.", 26, "0xB9B4D6FF")
     else if name = "months"
@@ -261,7 +272,7 @@ sub show()
     else if name = "together"
         gap(40)
         addLine("This server's year", 34)
-        addLine(d.server.hours.ToStr() + " hours", 72, h, true)
+        addLine(fmt(d.server.hours) + " hours", 72, h, true)
         line = "watched by " + d.server.people.ToStr() + " people"
         if d.server.topShow <> invalid then line = line + ". The favourite show: " + d.server.topShow.name
         if d.server.topMovie <> invalid then line = line + "; the favourite movie: " + d.server.topMovie.name
@@ -294,7 +305,7 @@ sub show()
         gap(120)
         addLine("Huefin Rewind " + d.year.ToStr(), 36, h, true)
         addLine(d.persona.name, 90, "0xFFE45CFF", true)
-        addLine(Int(d.minutes / 60 + 0.5).ToStr() + " hours · " + d.movies.ToStr() + " movies · " + d.episodes.ToStr() + " episodes", 36)
+        addLine(fmt(Int(d.minutes / 60 + 0.5)) + " hours · " + fmt(d.movies) + " movies · " + fmt(d.episodes) + " episodes", 36)
         shows = []
         for each s in d.topShows
             shows.Push(s.name)

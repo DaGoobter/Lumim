@@ -46,6 +46,8 @@ function rwPretty(s: string): string {
     const d = rwDay(s);
     return d ? DAYS[d.getDay()] + ', ' + MONTHS[d.getMonth()] + ' ' + d.getDate() : s;
 }
+/** 1915 → "1,915". */
+function num(n: number): string { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function rgba(hex: string, a: number): string {
     const n = parseInt(hex.slice(1), 16);
     return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
@@ -85,7 +87,7 @@ function rewindStory(start: RewindData): Page {
             const p = d.percentile;
             return col(h('div', { class: 'rw-body' }, 'You watched'), n,
                 h('div', { class: 'rw-big' }, Math.round(d.minutes / 60) === 1 ? 'hour' : 'hours'),
-                h('div', { class: 'rw-body' }, d.titles + ' titles · ' + d.movies + ' movies · ' + d.episodes + ' episodes'),
+                h('div', { class: 'rw-body' }, num(d.titles) + ' titles · ' + num(d.movies) + ' movies · ' + num(d.episodes) + ' episodes'),
                 p !== null && p !== undefined && p >= 10 ? h('div', { class: 'rw-body b' }, "That's more than " + p + '% of the people on this server.') : null,
                 d.liveMinutes >= 60 ? h('div', { class: 'rw-small dim' }, 'Plus ' + Math.floor(d.liveMinutes / 60) + ' hours of Live TV.') : null);
         } });
@@ -157,7 +159,7 @@ function rewindStory(start: RewindData): Page {
         if (d.server.topShow) line += '. The favourite show: ' + d.server.topShow.name;
         if (d.server.topMovie) line += '; the favourite movie: ' + d.server.topMovie.name;
         const parts: Child[] = [h('div', { class: 'rw-body' }, "This server's year"),
-            h('div', { class: 'rw-big', style: { color: '#3EF0A0' } }, d.server.hours + ' hours'), h('div', { class: 'rw-body' }, line + '.')];
+            h('div', { class: 'rw-big', style: { color: '#3EF0A0' } }, num(d.server.hours) + ' hours'), h('div', { class: 'rw-body' }, line + '.')];
         if (d.sharing) {
             if (d.twin) {
                 let tl = 'You both watched ' + d.twin.titles.map(t => t.name).join(', ');
@@ -181,11 +183,12 @@ function rewindStory(start: RewindData): Page {
         return h('div', { class: 'rw-card' },
             h('div', { class: 'rw-chead' }, h('span', null, 'Huefin Rewind'), h('span', null, String(d.year))),
             h('div', { class: 'rw-cpersona' }, d.persona.name),
-            h('div', { class: 'rw-cstats' }, [[Math.round(d.minutes / 60), 'hours'], [d.movies, 'movies'], [d.episodes, 'episodes']].map(x =>
+            h('div', { class: 'rw-cstats' }, [[num(d.minutes / 60), 'hours'], [num(d.movies), 'movies'], [num(d.episodes), 'episodes']].map(x =>
                 h('div', null, h('div', { class: 'rw-cnum' }, String(x[0])), h('div', { class: 'rw-clabel' }, String(x[1]))))),
             list('Top shows', d.topShows.slice(0, 5).map(x => x.name), '#3DA9FF'),
             list('Top movies', d.topMovies.slice(0, 3).map(x => x.name), '#FF4D6D'),
-            d.topGenres.length ? h('div', { class: 'rw-ctitle', style: { color: '#3EF0A0' } }, 'Top genre: ' + d.topGenres[0].name) : null);
+            d.topGenres.length ? h('div', { class: 'rw-ctitle', style: { color: '#3EF0A0' } }, 'Top genre: ' + d.topGenres[0].name) : null,
+            h('div', { class: 'rw-cfoot' }, 'Made with Huefin'));
     }
 
     function col(...kids: Child[]): HTMLElement { return h('div', { class: 'rw-col' }, kids); }
@@ -200,7 +203,7 @@ function rewindStory(start: RewindData): Page {
         const t0 = Date.now();
         const tick = () => {
             const k = Math.min(1, (Date.now() - t0) / 1200);
-            node.textContent = String(Math.round(target * (1 - Math.pow(1 - k, 3))));
+            node.textContent = num(target * (1 - Math.pow(1 - k, 3)));
             if (k < 1 && document.body.contains(node)) setTimeout(tick, 33);
         };
         setTimeout(tick, 200);

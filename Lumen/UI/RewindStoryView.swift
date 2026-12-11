@@ -20,10 +20,10 @@ struct RewindStoryView: View {
     }
 
     #if os(tvOS)
-    static let big: CGFloat = 120, mid: CGFloat = 64, pad: CGFloat = 120
+    static let big: CGFloat = 120, mid: CGFloat = 64, pad: CGFloat = 120, topInset: CGFloat = 110
     @FocusState private var focused: Bool
     #else
-    static let big: CGFloat = 64, mid: CGFloat = 34, pad: CGFloat = 26
+    static let big: CGFloat = 64, mid: CGFloat = 34, pad: CGFloat = 26, topInset: CGFloat = 76
     #endif
 
     private var slides: [RewindSlide] { data.slides }
@@ -36,10 +36,11 @@ struct RewindStoryView: View {
                 slideView(slide)
                     .id(slide)
                     .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94)), removal: .opacity))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: 820, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, Self.pad)
-                    .padding(.top, Self.pad * 0.9)
-                    .padding(.bottom, Self.pad * 0.6)
+                    .padding(.top, Self.topInset)
+                    .padding(.bottom, Self.pad)
                     #if !os(tvOS)
                     .contentShape(Rectangle())
                     .onTapGesture { loc in loc.x < geo.size.width / 3 ? back() : next() }
@@ -163,9 +164,11 @@ struct RewindStoryView: View {
         VStack(alignment: .leading, spacing: 16) {
             Spacer()
             Text("You watched").font(.sora(.title2))
-            CountUp(target: d.hours, font: Theme.display(Self.big * 1.4)).foregroundStyle(hue(s))
-            Text(d.hours == 1 ? "hour" : "hours").font(Theme.display(Self.mid))
-            Text("\(d.titles) titles · \(d.movies) movies · \(d.episodes) episodes").font(.sora(.title3))
+            VStack(alignment: .leading, spacing: 0) {
+                CountUp(target: d.hours, font: Theme.display(Self.big * 1.4)).foregroundStyle(hue(s))
+                Text(d.hours == 1 ? "hour" : "hours").font(Theme.display(Self.mid))
+            }
+            Text("\(d.titles.formatted()) titles · \(d.movies.formatted()) movies · \(d.episodes.formatted()) episodes").font(.sora(.title3))
             if let p = d.percentile, p >= 10 {
                 Text("That's more than \(p)% of the people on this server.").font(.sora(.title3).weight(.semibold))
                     .padding(.top, 6)
@@ -182,21 +185,24 @@ struct RewindStoryView: View {
 
     @ViewBuilder private func monthsSlide(_ d: RewindData, _ s: RewindSlide) -> some View {
         VStack(alignment: .leading, spacing: 16) {
+            Spacer(minLength: 0)
             Text("Your year, month by month").font(.sora(.title3))
             if let m = d.busiestMonth {
                 Text(RewindData.monthName(m)).font(Theme.display(Self.big)).foregroundStyle(hue(s)).minimumScaleFactor(0.5)
                 Text(d.offline ? "was your busiest month: \(d.months[m]) titles." : "was your busiest month: \(d.months[m] / 60) hours.")
                     .font(.sora(.title3))
             }
-            Spacer(minLength: 10)
             MonthBars(values: d.months, hue: hue(s), highlight: d.busiestMonth)
-                .frame(maxHeight: Self.big * 3.2)
+                .frame(height: Self.big * 3.6)
+                .padding(.top, 12)
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private func topShowsSlide(_ d: RewindData, _ s: RewindSlide) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            Spacer(minLength: 0)
             Text("Your #1 show").font(.sora(.title3))
             if let top = d.topShows.first {
                 Artwork(client: client, id: top.id, type: "Backdrop")
@@ -213,6 +219,7 @@ struct RewindStoryView: View {
 
     @ViewBuilder private func topMoviesSlide(_ d: RewindData, _ s: RewindSlide) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            Spacer(minLength: 0)
             Text("Your top movies").font(.sora(.title3))
             HStack(alignment: .top, spacing: 14) {
                 ForEach(Array(d.topMovies.prefix(3).enumerated()), id: \.offset) { i, m in
@@ -316,9 +323,10 @@ struct RewindStoryView: View {
     }
 
     @ViewBuilder private func together(_ d: RewindData, _ h: Color) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 20) {
+            Spacer(minLength: 0)
             Text("This server's year").font(.sora(.title3))
-            Text("\(d.server.hours) hours").font(Theme.display(Self.mid)).foregroundStyle(h)
+            Text("\(d.server.hours.formatted()) hours").font(Theme.display(Self.mid)).foregroundStyle(h)
             Text(serverLine(d)).font(.sora(.title3))
             if d.sharing {
                 if let t = d.twin {
@@ -451,7 +459,7 @@ private struct CountUp: View {
     let font: Font
     @State private var value = 0
     var body: some View {
-        Text("\(value)")
+        Text(value.formatted())
             .font(font)
             .contentTransition(.numericText())
             .minimumScaleFactor(0.4)
@@ -539,9 +547,9 @@ struct RewindSummaryCard: View {
             Text(data.persona.name).font(.system(size: 34, weight: .black, design: .rounded)).foregroundStyle(Theme.yellow)
                 .minimumScaleFactor(0.5).lineLimit(2)
             HStack(spacing: 18) {
-                stat("\(data.hours)", "hours")
-                stat("\(data.movies)", "movies")
-                stat("\(data.episodes)", "episodes")
+                stat(data.hours.formatted(), "hours")
+                stat(data.movies.formatted(), "movies")
+                stat(data.episodes.formatted(), "episodes")
             }
             if !data.topShows.isEmpty {
                 section("Top shows", data.topShows.prefix(5).map(\.name), Theme.blue)
@@ -553,6 +561,7 @@ struct RewindSummaryCard: View {
                 Text("Top genre: \(g)").font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Theme.green)
             }
             Spacer(minLength: 0)
+            Text("Made with Huefin").font(.system(size: 13, weight: .bold, design: .rounded)).opacity(0.6)
         }
         .foregroundStyle(.white)
         .padding(26)

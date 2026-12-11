@@ -89,6 +89,9 @@ private object Sizes {
     val body get() = if (tv) 26.sp else 18.sp
     val small get() = if (tv) 20.sp else 14.sp
     val pad get() = if (tv) 96.dp else 24.dp
+    /** Room for the progress bar and close button above each slide. */
+    val topInset get() = if (tv) 110.dp else 76.dp
+    val chart get() = if (tv) 320.dp else 240.dp
 }
 
 private fun hueOf(s: RewindSlide): Pair<Color, Color> = when (s) {
@@ -145,8 +148,12 @@ fun RewindStory(initial: RewindData, onClose: () -> Unit) {
             .pointerInput(slides.size) { detectTapGestures { o -> if (o.x < width / 3f) back() else next() } }
     ) {
         AnimatedContent(slide, transitionSpec = { (fadeIn(tween(350)) + scaleIn(initialScale = 0.94f)) togetherWith fadeOut(tween(200)) }, label = "slide") { s ->
-            Box(Modifier.fillMaxSize().padding(start = Sizes.pad, end = Sizes.pad, top = Sizes.pad + 24.dp, bottom = Sizes.pad)) {
-                SlideContent(s, data, c1, c2, onShared = { fresh -> val at = s; data = fresh; index = fresh.slides.indexOf(at).coerceAtLeast(0) })
+            // Clear of the status bar and the progress bar/close button, and a readable width on tablets and big windows.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.fillMaxHeight().widthIn(max = if (Sizes.tv) 1400.dp else 820.dp).fillMaxWidth()
+                    .padding(start = Sizes.pad, end = Sizes.pad, top = Sizes.topInset, bottom = Sizes.pad)) {
+                    SlideContent(s, data, c1, c2, onShared = { fresh -> val at = s; data = fresh; index = fresh.slides.indexOf(at).coerceAtLeast(0) })
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = Sizes.pad * 0.6f, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -177,7 +184,7 @@ private fun SlideContent(s: RewindSlide, d: RewindData, hue: Color, hue2: Color,
             T("You watched", Sizes.body)
             CountUp(d.hours, Sizes.big * 1.4f, hue)
             T(if (d.hours == 1) "hour" else "hours", Sizes.mid, white, FontWeight.Black)
-            T("${d.titles} titles · ${d.movies} movies · ${d.episodes} episodes", Sizes.body)
+            T("${d.titles.n()} titles · ${d.movies.n()} movies · ${d.episodes.n()} episodes", Sizes.body)
             Spacer(Modifier.height(8.dp))
             val p = d.percentile
             if (p != null && p >= 10) T("That's more than $p% of the people on this server.", Sizes.body, white, FontWeight.Bold)
@@ -185,17 +192,17 @@ private fun SlideContent(s: RewindSlide, d: RewindData, hue: Color, hue2: Color,
             if (d.liveMinutes >= 60) T("Plus ${d.liveMinutes / 60} hours of Live TV.", Sizes.small, white.copy(alpha = 0.75f))
         }
 
-        RewindSlide.Months -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RewindSlide.Months -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
             T("Your year, month by month", Sizes.body)
             d.busiestMonth?.let { m ->
                 T(RewindData.monthName(m), Sizes.big, hue, FontWeight.Black)
                 T(if (d.offline) "was your busiest month: ${d.months[m]} titles." else "was your busiest month: ${d.months[m] / 60} hours.", Sizes.body)
             }
-            Spacer(Modifier.weight(0.2f))
-            MonthBars(d.months, hue, d.busiestMonth, Modifier.fillMaxWidth().weight(1f))
+            Spacer(Modifier.height(12.dp))
+            MonthBars(d.months, hue, d.busiestMonth, Modifier.fillMaxWidth().height(Sizes.chart))
         }
 
-        RewindSlide.TopShows -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RewindSlide.TopShows -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
             T("Your #1 show", Sizes.body)
             d.topShows.firstOrNull()?.let { top ->
                 Art(top.id, "Backdrop", Modifier.fillMaxWidth().aspectRatio(if (Sizes.tv) 2.6f else 1.78f).clip(RoundedCornerShape(20.dp)))
@@ -205,7 +212,7 @@ private fun SlideContent(s: RewindSlide, d: RewindData, hue: Color, hue2: Color,
             Ranked(d.topShows.drop(1).map { it.name to "${it.count} ep" }, 2, hue)
         }
 
-        RewindSlide.TopMovies -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        RewindSlide.TopMovies -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             T("Your top movies", Sizes.body)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 d.topMovies.take(3).forEachIndexed { i, m ->
@@ -270,9 +277,9 @@ private fun SlideContent(s: RewindSlide, d: RewindData, hue: Color, hue2: Color,
 private fun Together(d: RewindData, hue: Color, hue2: Color, onShared: (RewindData) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
         T("This server's year", Sizes.body)
-        T("${d.server.hours} hours", Sizes.mid, hue, FontWeight.Black)
+        T("${d.server.hours.n()} hours", Sizes.mid, hue, FontWeight.Black)
         val line = buildString {
             append("watched by ${d.server.people} people")
             d.server.topShow?.let { append(". The favourite show: ${it.name}") }
@@ -351,7 +358,7 @@ private suspend fun saveCard(layer: GraphicsLayer, year: Int): String = runCatch
 @Composable
 fun RewindSummaryCard(d: RewindData, modifier: Modifier = Modifier) {
     Column(
-        modifier.aspectRatio(9f / 16f).widthIn(max = 420.dp).clip(RoundedCornerShape(28.dp))
+        modifier.widthIn(max = 420.dp).aspectRatio(9f / 16f).clip(RoundedCornerShape(28.dp))
             .background(Hue.night)
             .background(Brush.radialGradient(listOf(Hue.violet.copy(alpha = 0.9f), Color.Transparent), center = Offset(Float.POSITIVE_INFINITY, 0f), radius = 1100f))
             .background(Brush.radialGradient(listOf(Hue.coral.copy(alpha = 0.7f), Color.Transparent), center = Offset(0f, Float.POSITIVE_INFINITY), radius = 1000f))
@@ -361,13 +368,15 @@ fun RewindSummaryCard(d: RewindData, modifier: Modifier = Modifier) {
         Row { Text("Huefin Rewind", color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp); Spacer(Modifier.weight(1f)); Text("${d.year}", color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp) }
         Text(d.persona.name, color = Hue.sun, fontWeight = FontWeight.Black, fontSize = 30.sp, maxLines = 2, lineHeight = 34.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            listOf("${d.hours}" to "hours", "${d.movies}" to "movies", "${d.episodes}" to "episodes").forEach { (n, l) ->
+            listOf(d.hours.n() to "hours", d.movies.n() to "movies", d.episodes.n() to "episodes").forEach { (n, l) ->
                 Column { Text(n, color = Color.White, fontWeight = FontWeight.Black, fontSize = 26.sp); Text(l, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             }
         }
         if (d.topShows.isNotEmpty()) CardList("Top shows", d.topShows.take(5).map { it.name }, Hue.sky)
         if (d.topMovies.isNotEmpty()) CardList("Top movies", d.topMovies.take(3).map { it.name }, Hue.coral)
         d.topGenres.firstOrNull()?.let { Text("Top genre: ${it.name}", color = Hue.mint, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+        Spacer(Modifier.weight(1f))
+        Text("Made with Huefin", color = Color.White.copy(alpha = 0.6f), fontWeight = FontWeight.Bold, fontSize = 12.sp)
     }
 }
 
@@ -390,7 +399,7 @@ private fun T(text: String, size: TextUnit, color: Color = Color.White, weight: 
 private fun CountUp(target: Int, size: TextUnit, color: Color) {
     val v = remember { Animatable(0f) }
     LaunchedEffect(target) { v.snapTo(0f); v.animateTo(target.toFloat(), tween(1200)) }
-    T("${v.value.toInt()}", size, color, FontWeight.Black)
+    T(v.value.toInt().n(), size, color, FontWeight.Black)
 }
 
 @Composable
@@ -452,6 +461,9 @@ private fun Art(id: String, type: String, modifier: Modifier) {
     if (url != null) RemoteImage(url, modifier, ContentScale.Crop)
     else Box(modifier.background(Color.White.copy(alpha = 0.08f)), Alignment.Center) { Icon(Icons.Filled.AutoAwesome, null, tint = Color.White.copy(alpha = 0.4f)) }
 }
+
+/** 1915 → "1,915". */
+private fun Int.n(): String = "%,d".format(this)
 
 private fun hoursText(minutes: Int) = when {
     minutes >= 120 -> "${minutes / 60} hours"
