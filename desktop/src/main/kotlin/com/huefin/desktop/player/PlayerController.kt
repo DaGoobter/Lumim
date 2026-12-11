@@ -68,7 +68,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
         }
 
         fun profile(): JsonObject = buildJsonObject {
-            put("Name", "Huefin for Windows")
+            put("Name", com.huefin.desktop.core.Platform.appName)
             put("MaxStreamingBitrate", AppState.playbackBitrate)
             put("MaxStaticBitrate", 400_000_000)
             // The Huefin Engine (mpv) plays every container and codec, so the server always sends the original file.
@@ -156,7 +156,13 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
             val passthrough = Prefs.bool(Prefs.Keys.passthrough)
             val p = Mpv.create(buildMap {
                 put("wid", wid.toString())
-                put("vo", "gpu-next"); put("gpu-api", "d3d11"); put("hwdec", "d3d11va"); put("hwdec-codecs", "all")
+                put("vo", "gpu-next"); put("hwdec-codecs", "all")
+                if (com.huefin.desktop.core.Platform.isWindows) { put("gpu-api", "d3d11"); put("hwdec", "d3d11va") }
+                else {
+                    // Linux: the picture goes into Huefin's window by its X11 id (Java runs on X11, or XWayland under
+                    // Wayland), so mpv draws through X11 too; the graphics card decodes when it can (VA-API, NVDEC).
+                    put("gpu-context", "x11egl,x11vk,x11"); put("hwdec", "auto-safe")
+                }
                 // HDR straight to the screen when Windows HDR is on; libplacebo tone-maps it otherwise.
                 put("target-colorspace-hint", "yes"); put("tone-mapping", "auto"); put("hdr-compute-peak", "auto"); put("gamut-mapping-mode", "auto")
                 put("keep-open", "no"); put("idle", "yes"); put("force-window", "yes")
@@ -165,7 +171,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
                 put("cache", "yes"); put("demuxer-max-bytes", "500MiB"); put("demuxer-max-back-bytes", "100MiB"); put("demuxer-readahead-secs", "60")
                 put("demuxer-lavf-probesize", "2000000"); put("demuxer-lavf-analyzeduration", "1.5"); put("cache-pause-wait", "1")
                 com.huefin.desktop.core.SubtitleStyle.mpvOptions().forEach { (k, v) -> put(k, v) }
-                put("network-timeout", "30"); put("user-agent", "Huefin for Windows"); put("ytdl", "no")
+                put("network-timeout", "30"); put("user-agent", com.huefin.desktop.core.Platform.appName); put("ytdl", "no")
                 put("volume-max", "200"); put("volume", volume.toString()); put("audio-channels", "auto")
                 if (passthrough) { put("audio-spdif", "ac3,eac3,dts,dts-hd,truehd"); put("audio-exclusive", "yes") }
                 put("sub-ass-override", "no"); put("sub-scale-with-window", "yes"); put("sub-use-margins", "yes")

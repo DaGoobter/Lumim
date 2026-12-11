@@ -57,9 +57,21 @@ interface MpvApi : Library {
                     // libmpv's own DLLs (FFmpeg, libass, libplacebo, ...) sit next to it; let Windows find them there.
                     runCatching { Native.load("kernel32", Kernel32::class.java).SetDllDirectoryW(com.sun.jna.WString(it.absolutePath)) }
                 }
-                Native.load("libmpv-2", MpvApi::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8")).also { api = it }
+                val opts = mapOf(Library.OPTION_STRING_ENCODING to "UTF-8")
+                if (com.huefin.desktop.core.Platform.isWindows) Native.load("libmpv-2", MpvApi::class.java, opts).also { api = it }
+                else {
+                    // Linux uses the system's libmpv (the mpv package): libmpv.so.2 on current systems, .so.1 on older.
+                    val names = listOf("mpv", "libmpv.so.2", "libmpv.so.1")
+                    var last: Throwable? = null
+                    for (n in names) {
+                        val lib = runCatching { Native.load(n, MpvApi::class.java, opts) }.onFailure { last = it }.getOrNull()
+                        if (lib != null) { api = lib; return lib }
+                    }
+                    throw last ?: UnsatisfiedLinkError("libmpv not found")
+                }
             } catch (t: Throwable) {
-                loadError = "Couldn't start the Huefin Engine (${t.message}). Reinstall Huefin to fix it."
+                loadError = if (com.huefin.desktop.core.Platform.isWindows) "Couldn't start the Huefin Engine (${t.message}). Reinstall Huefin to fix it."
+                else "Huefin needs mpv's player library to play. Install it, then open Huefin again: Ubuntu, Debian, Mint, Pop!_OS: sudo apt install libmpv2 · Fedora: sudo dnf install mpv-libs · Arch: sudo pacman -S mpv"
                 null
             }
         }

@@ -66,7 +66,7 @@ fun LicencesScreen(nav: NavHostController) {
     FormScreen("Open-source licences", nav) {
         item {
             FormSection(footer = l.intro) {
-                FormRow(l.header, subtitle = "Huefin ${com.huefin.desktop.core.JellyfinClient.VERSION} for Windows")
+                FormRow(l.header, subtitle = "Huefin ${com.huefin.desktop.core.JellyfinClient.VERSION} for ${com.huefin.desktop.core.Platform.name}")
             }
         }
         item {

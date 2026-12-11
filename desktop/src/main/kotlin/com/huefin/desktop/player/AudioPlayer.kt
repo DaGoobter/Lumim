@@ -53,7 +53,7 @@ object AudioPlayer {
         put("vid", "no"); put("vo", "null"); put("audio-display", "no"); put("force-window", "no")
         put("idle", "yes"); put("keep-open", "no"); put("terminal", "no"); put("msg-level", "all=warn")
         put("input-default-bindings", "no"); put("osc", "no"); put("ytdl", "no")
-        put("audio-client-name", "Huefin"); put("user-agent", "Huefin for Windows"); put("network-timeout", "30")
+        put("audio-client-name", "Huefin"); put("user-agent", com.huefin.desktop.core.Platform.appName); put("network-timeout", "30")
         put("cache", "yes"); put("gapless-audio", "weak"); put("prefetch-playlist", "yes")
         put("volume", "100"); put("volume-max", "100")
     })?.also { p ->

@@ -45,7 +45,7 @@ compose.desktop {
         mainClass = "com.huefin.desktop.MainKt"
         jvmArgs += listOf("-Dsun.java2d.uiScale.enabled=true")
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
             // libmpv (LGPL build, video and music), fetched by the build, ships inside the app (appres/windows/mpv).
             // The open-source licence texts go in too (appres/common/licenses, copied by copyLicenses).
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appres"))
@@ -67,6 +67,16 @@ compose.desktop {
                     msiPackageVersion = it; exePackageVersion = it
                 }
                 iconFile.set(project.file("src/main/resources/huefin.ico"))
+            }
+            // Linux (.deb for Ubuntu/Debian/Mint/Pop!_OS, .rpm for Fedora/openSUSE). Video and music use the system's
+            // libmpv (the mpv package), which the app asks for by name; nothing GPL ships inside Huefin itself.
+            linux {
+                packageName = "huefin"
+                menuGroup = "AudioVideo"
+                appCategory = "AudioVideo"
+                shortcut = true
+                debMaintainer = "huefin@users.noreply.github.com"
+                iconFile.set(project.file("src/main/resources/huefin.png"))
             }
         }
     }

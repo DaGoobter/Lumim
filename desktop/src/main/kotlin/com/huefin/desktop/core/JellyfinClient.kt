@@ -33,7 +33,7 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
             runCatching { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.maxOf { it.defaultConfiguration.defaultTransform.scaleX } }
                 .getOrDefault(1.0).coerceIn(1.0, 3.0)
         }
-        const val CLIENT_NAME = "Huefin for Windows"
+        val CLIENT_NAME = Platform.appName
         val VERSION: String = (JellyfinClient::class.java.getResource("/huefin-version.txt")?.readText()?.trim() ?: "0.3")
         const val LIST_FIELDS = "PrimaryImageAspectRatio,Overview,Genres"
         const val SEARCH_TYPES = "Movie,Series,Episode,BoxSet,MusicArtist,MusicAlbum,Audio,Book,AudioBook,TvChannel,Playlist"

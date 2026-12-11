@@ -178,7 +178,7 @@ fun SettingsScreen(nav: NavHostController) {
             }
         }
         item {
-            FormSection(footer = "Huefin ${JellyfinClient.VERSION} for Windows · Downloads stay on this PC after signing out.") {
+            FormSection(footer = "Huefin ${JellyfinClient.VERSION} for ${com.huefin.desktop.core.Platform.name} · Downloads stay on this computer after signing out.") {
                 FormRow("Sign Out", icon = Icons.AutoMirrored.Filled.Logout, iconTint = Hue.coral, titleColor = Hue.coral, onClick = { scope.launch { AppState.logout() } })
             }
         }
