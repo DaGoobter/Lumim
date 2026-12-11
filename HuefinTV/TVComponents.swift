@@ -6,12 +6,9 @@ struct TVImage: View {
     let url: URL?
     var contentMode: ContentMode = .fill
     var body: some View {
+        // Through Huefin's image cache: posters seen before show instantly instead of reloading as you scroll back.
         Rectangle().fill(contentMode == .fill ? Theme.wash : .clear)
-            .overlay {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
-                    if let img = phase.image { img.resizable().aspectRatio(contentMode: contentMode) }
-                }
-            }
+            .overlay { CachedImage(url: url, contentMode: contentMode) }
             .clipped()
     }
 }

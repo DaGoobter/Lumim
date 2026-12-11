@@ -215,15 +215,37 @@ struct TVHomeView: View {
 
     private func play(_ i: BaseItem) { AppRouter.shared.playRequest = PlaybackRequest(item: i, startTicks: i.resumeTicks) }
 
+    /// What Home showed last time, saved so it appears instantly on launch (then refreshes).
+    private struct SavedHome: Codable { var resume, nextUp, myList: [BaseItem]; var latestLibs: [BaseItem]; var latestItems: [[BaseItem]] }
+    private var savedKey: String { "home-tv-" + (app.client?.userId ?? "") }
+
     private func load() async {
         guard let c = app.client else { return }
+        if !loaded, let saved = ScreenCache.load(SavedHome.self, savedKey) {
+            resume = saved.resume; nextUp = saved.nextUp; myList = saved.myList
+            latest = Array(zip(saved.latestLibs, saved.latestItems))
+            featured = resume.first ?? latest.first?.1.first { $0.backdropImageTags?.isEmpty == false }
+            loaded = true
+        }
         async let r = (try? await c.resume()) ?? []
         async let n = (try? await c.nextUp()) ?? []
         async let fav = c.favorites()
         let views = ((try? await c.userViews()) ?? []).filter { ["movies", "tvshows", "homevideos", "mixed", nil].contains($0.collectionType) }
-        var out: [(BaseItem, [BaseItem])] = []
-        for v in views { if let l = try? await c.latest(parentId: v.id), !l.isEmpty { out.append((v, l)) } }
+        // Every library's "Latest" at the same time (it used to fetch them one after another), kept in library order.
+        let fetched = await withTaskGroup(of: (Int, [BaseItem]).self) { group in
+            for (i, v) in views.enumerated() { group.addTask { (i, (try? await c.latest(parentId: v.id)) ?? []) } }
+            var all: [Int: [BaseItem]] = [:]
+            for await (i, items) in group { all[i] = items }
+            return all
+        }
+        let out: [(BaseItem, [BaseItem])] = views.enumerated().compactMap { i, v in
+            guard let l = fetched[i], !l.isEmpty else { return nil }
+            return (v, l)
+        }
         resume = await r; nextUp = await n; myList = await fav; latest = out
+        ScreenCache.save(SavedHome(resume: resume, nextUp: nextUp, myList: myList, latestLibs: out.map(\.0), latestItems: out.map(\.1)), savedKey)
+        // Posters for the rows below the screen start loading now, so they're ready when you scroll down.
+        ImagePipeline.shared.prefetch(out.flatMap { $0.1.prefix(8) }.map { c.posterURL(for: $0, width: 400) })
         let (rr, nn) = (resume, nextUp)
         Task.detached(priority: .utility) { await ShelfPublisher.publish(resume: rr, nextUp: nn, client: c) }
         featured = resume.first ?? out.first?.1.first { $0.backdropImageTags?.isEmpty == false }
@@ -444,13 +466,19 @@ struct TVDetailView: View {
 
     private func reload() async {
         guard let c = app.client else { return }
-        item = try? await c.item(start.id)
-        if seasons.isEmpty, let sid = showId {
-            seasons = (try? await c.seasons(seriesId: sid)) ?? []
+        // The page, its seasons and "More Like This" all at once (they used to load one after another).
+        let needSeasons = seasons.isEmpty, needSimilar = similar.isEmpty
+        let sid = showId, simId = start.seriesId ?? start.id
+        async let fresh = try? await c.item(start.id)
+        async let ss: [BaseItem] = (needSeasons && sid != nil) ? ((try? await c.seasons(seriesId: sid!)) ?? []) : []
+        async let sim: [BaseItem] = needSimilar ? await c.similar(simId) : []
+        item = await fresh
+        if needSeasons, sid != nil {
+            seasons = await ss
             season = i.type == "Season" ? seasons.first { $0.id == i.id }
                 : seasons.first { ($0.userData?.unplayedItemCount ?? 0) > 0 && ($0.indexNumber ?? 0) > 0 } ?? seasons.first
         }
-        if similar.isEmpty { similar = await c.similar(i.seriesId ?? i.id) }
+        if needSimilar { similar = await sim; ImagePipeline.shared.prefetch(similar.map { c.posterURL(for: $0, width: 400) }) }
         await instantPlay(c)
     }
 

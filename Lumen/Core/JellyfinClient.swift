@@ -623,7 +623,7 @@ final class JellyfinClient {
     // MARK: Images
 
     func imageURL(_ itemId: String, type: String = "Primary", maxWidth: Int = 400, tag: String? = nil) -> URL {
-        url("Items/\(itemId)/Images/\(type)", query: ["maxWidth": String(maxWidth), "quality": "90", "tag": tag])
+        url("Items/\(itemId)/Images/\(type)", query: ["maxWidth": String(maxWidth), "quality": "85", "tag": tag])
     }
 
     func posterURL(for item: BaseItem, width: Int = 400) -> URL {
