@@ -15,6 +15,12 @@ sub init()
         { name: "Live TV", comp: "LiveTvScreen" }, { name: "Search", comp: "SearchScreen" },
         { name: "Requests", comp: "RequestsScreen" }, { name: "Settings", comp: "SettingsScreen" }
     ]
+    ' December and January: Huefin Rewind gets its own spot on the menu, just above Settings.
+    if rewindFeaturedYear() > 0
+        settingsTab = m.tabs.Pop()
+        m.tabs.Push({ name: "Rewind " + rewindFeaturedYear().ToStr(), comp: "RewindHubScreen" })
+        m.tabs.Push(settingsTab)
+    end if
     root = CreateObject("roSGNode", "ContentNode")
     for each t in m.tabs
         c = root.createChild("ContentNode")
@@ -171,6 +177,12 @@ sub onAction(e as Object)
         showLogin()
     else if a.kind = "play"
         play(a)
+    else if a.kind = "rewind"
+        r = CreateObject("roSGNode", "RewindScreen")
+        push(r, true)
+        r.params = { year: a.year }
+    else if a.kind = "rewindHub"
+        push(CreateObject("roSGNode", "RewindHubScreen"), false)
     else if a.kind = "licences"
         push(CreateObject("roSGNode", "LicencesScreen"), false)
     else if a.kind = "grid"

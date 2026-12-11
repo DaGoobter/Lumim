@@ -302,3 +302,28 @@ sub closeDialog()
         m.openDialog = invalid
     end if
 end sub
+
+' ---- Huefin Rewind season: all of December (this year) and January (the year that just ended). ----
+
+function rewindFeaturedYear() as Integer
+    dt = CreateObject("roDateTime")
+    dt.ToLocalTime()
+    if dt.GetMonth() = 12 then return dt.GetYear()
+    if dt.GetMonth() = 1 and dt.GetYear() - 1 >= 2026 then return dt.GetYear() - 1
+    return 0
+end function
+
+' Years to offer, newest first: this year's Rewind (in season) and every finished one since 2026.
+function rewindYears() as Object
+    dt = CreateObject("roDateTime")
+    dt.ToLocalTime()
+    list = []
+    f = rewindFeaturedYear()
+    if f > 0 and f = dt.GetYear() then list.Push(f)
+    y = dt.GetYear() - 1
+    while y >= 2026
+        list.Push(y)
+        y = y - 1
+    end while
+    return list
+end function

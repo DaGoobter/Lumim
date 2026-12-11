@@ -28,6 +28,7 @@ sub render()
     m.buttons.buttons = [
         "Signed in as " + m.global.userName + " on " + sn,
         "Streaming quality: " + qualityLabel(),
+        "Huefin Rewind",
         "Send feedback",
         "Open-source licences",
         "Sign out"
@@ -43,10 +44,12 @@ sub onButton()
         end for
         showChoice("Streaming quality", "Keep Maximum at home. Lower it only if playback stutters away from home.", labels, "onQuality")
     else if i = 2
-        askFeedback()
+        m.top.action = { kind: "rewindHub" }
     else if i = 3
-        m.top.action = { kind: "licences" }
+        askFeedback()
     else if i = 4
+        m.top.action = { kind: "licences" }
+    else if i = 5
         showChoice("Sign out?", "You can sign back in any time.", ["Sign out", "Cancel"], "onSignOut")
     end if
 end sub
