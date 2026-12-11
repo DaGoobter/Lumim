@@ -96,8 +96,8 @@ public class FeedbackController : ControllerBase
     {
         try
         {
-            return File.Exists(FilePath)
-                ? JsonSerializer.Deserialize<List<FeedbackEntry>>(File.ReadAllText(FilePath)) ?? new List<FeedbackEntry>()
+            return System.IO.File.Exists(FilePath)
+                ? JsonSerializer.Deserialize<List<FeedbackEntry>>(System.IO.File.ReadAllText(FilePath)) ?? new List<FeedbackEntry>()
                 : new List<FeedbackEntry>();
         }
         catch (JsonException)
@@ -110,8 +110,8 @@ public class FeedbackController : ControllerBase
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         var tmp = FilePath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(all, Json));
-        File.Move(tmp, FilePath, overwrite: true);
+        System.IO.File.WriteAllText(tmp, JsonSerializer.Serialize(all, Json));
+        System.IO.File.Move(tmp, FilePath, overwrite: true);
     }
 
     /// <summary>What an app sends.</summary>
