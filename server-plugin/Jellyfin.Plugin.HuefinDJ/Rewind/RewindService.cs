@@ -424,7 +424,7 @@ public sealed class RewindService
         public Dictionary<string, int> Genres { get; } = new();
         public Dictionary<DateTime, (double Minutes, HashSet<string> Titles)> Days { get; } = new();
         public Dictionary<string, double> Devices { get; } = new();
-        public Dictionary<(DateTime, string), int> ShowDays { get; } = new();
+        public Dictionary<(DateTime, string), HashSet<string>> ShowDays { get; } = new();
         public int LatePlays { get; set; }
         public int AllPlays { get; set; }
         public BingeAgg? Binge { get; set; }
@@ -464,7 +464,9 @@ public sealed class RewindService
                 s.Episodes.Add(m.Key);
                 s.Minutes += minutes;
                 var k = (day, m.SeriesKey!);
-                var n = ShowDays[k] = ShowDays.GetValueOrDefault(k) + 1;
+                if (!ShowDays.TryGetValue(k, out var eps)) { ShowDays[k] = eps = new HashSet<string>(); }
+                eps.Add(m.Key);
+                var n = eps.Count;   // different episodes that day, not replays
                 if (Binge == null || n > Binge.Episodes) { Binge = new BingeAgg(s.Id, s.Name, n, day); }
             }
             else
