@@ -116,6 +116,9 @@ def main():
         plat = platform_of.get(pv)
         if plat and plat not in newest and b["attributes"]["processingState"] == "VALID" and not b["attributes"].get("expired"):
             newest[plat] = b
+    for b in builds["data"]:
+        pv = (b.get("relationships", {}).get("preReleaseVersion", {}).get("data") or {}).get("id")
+        print("  build", b["attributes"]["version"], platform_of.get(pv), b["attributes"]["processingState"])
     if not newest:
         print("::error::No finished builds yet. Apple may still be processing them; try again in a few minutes.")
         sys.exit(3)
