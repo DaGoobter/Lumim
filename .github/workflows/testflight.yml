@@ -177,7 +177,8 @@ jobs:
           cp "$RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8" ~/.appstoreconnect/private_keys/
           IPA=$(ls build/export/*.ipa | head -1)
           T=$( [ "${{ matrix.platform }}" = tvOS ] && echo appletvos || echo ios )
-          xcrun altool --upload-app -f "$IPA" -t "$T" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" --output-format normal
+          xcrun altool --upload-app -f "$IPA" -t "$T" --apiKey "$KEY_ID" --apiIssuer "$ISSUER" --output-format normal 2>&1 | tee "$RUNNER_TEMP/altool.log"
+          if grep -q "UPLOAD FAILED\|ERROR:" "$RUNNER_TEMP/altool.log"; then echo "::error::Apple refused the upload (see above)"; exit 1; fi
           echo "Uploaded. It appears in App Store Connect → TestFlight after Apple finishes processing (usually 5–30 minutes)."
 
       - name: Keep Xcode's upload logs if it failed
