@@ -57,6 +57,10 @@ def main():
     app = [a for a in app if a["attributes"]["bundleId"] == "com.huefin.app"][0]
     app_id = app["id"]
     print("App found:", app["attributes"]["name"])
+    vers = api("GET", f"/apps/{app_id}/appStoreVersions?limit=10")["data"]
+    print("Platforms on the app record:", sorted({v["attributes"]["platform"] for v in vers}))
+    pre = api("GET", f"/apps/{app_id}/preReleaseVersions?limit=20")["data"]
+    print("TestFlight versions:", [(v["attributes"]["platform"], v["attributes"]["version"]) for v in pre])
 
     # who to list as the contact: the account holder, unless details are already filled in
     holder = {}
