@@ -29,7 +29,13 @@ object DeviceProfile {
         val dolbyVisionDisplay: Boolean,
         val ac3: Boolean,
         val eac3: Boolean,
-    )
+    ) {
+        /**
+         * Real Dolby Vision end to end: a DV decoder AND a screen that takes DV. A Shield on a TV without Dolby Vision
+         * still has the decoder, but Profile 5 then comes out purple and green, so it goes to the Huefin Engine instead.
+         */
+        val trueDolbyVision: Boolean get() = dolbyVisionDecoder && dolbyVisionDisplay
+    }
 
     @Volatile private var cached: Capabilities? = null
 
@@ -83,8 +89,9 @@ object DeviceProfile {
             if (c.hlg) add("HLG")
             // DV with an HDR10/HLG/SDR-compatible base layer plays that base layer without a DV decoder.
             add("DOVIWithHDR10"); add("DOVIWithHLG"); add("DOVIWithSDR"); add("DOVIWithHDR10Plus")
-            // Profile 5 (no compatible base layer) needs a real DV decoder.
-            if (c.dolbyVisionDecoder) add("DOVI")
+            // Profile 5 (no compatible base layer) needs a real DV decoder and a DV screen; otherwise the server
+            // says no and the Huefin Engine (libplacebo) reshapes its colours itself.
+            if (c.trueDolbyVision) add("DOVI")
         }.joinToString("|")
 
         fun rangeCondition(value: String) = buildJsonObject {
@@ -138,7 +145,11 @@ object DeviceProfile {
         val c = capabilities(context)
         fun yes(b: Boolean) = if (b) "Yes" else "No"
         return listOf(
-"Dolby Vision decoder" to (if (c.dolbyVisionDecoder) "Yes (true Dolby Vision)" else "No (HDR10 layer; Profile 5 via Huefin Engine)"),
+            "Dolby Vision" to when {
+                c.trueDolbyVision -> "Yes (true Dolby Vision)"
+                c.dolbyVisionDecoder -> "Decoder only, screen doesn't take DV (HDR10 layer; Profile 5 via Huefin Engine)"
+                else -> "No (HDR10 layer; Profile 5 via Huefin Engine)"
+            },
             "HDR10 display" to yes(c.hdr10),
             "HDR10+ display" to yes(c.hdr10Plus),
             "HLG display" to yes(c.hlg),
