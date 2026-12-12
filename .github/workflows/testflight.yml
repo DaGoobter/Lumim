@@ -64,6 +64,7 @@ jobs:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
+          KEY_ID=$(printf '%s' "$KEY_ID" | tr -d '[:space:]')
           mkdir -p "$RUNNER_TEMP/keys"
           printf '%s\n' "$P8" > "$RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8"
 
@@ -81,6 +82,8 @@ jobs:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
+          # Pasted secrets can carry stray spaces or line breaks (easy to do on a phone); strip them.
+          TEAM=$(printf '%s' "$TEAM" | tr -d '[:space:]'); KEY_ID=$(printf '%s' "$KEY_ID" | tr -d '[:space:]'); ISSUER=$(printf '%s' "$ISSUER" | tr -d '[:space:]')
           BUILD=$(git rev-list --count HEAD)
           VERSION=$(scripts/version.sh)
           echo "Huefin $VERSION (build $BUILD) for ${{ matrix.platform }}"
@@ -108,6 +111,8 @@ jobs:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
+          # Pasted secrets can carry stray spaces or line breaks (easy to do on a phone); strip them.
+          TEAM=$(printf '%s' "$TEAM" | tr -d '[:space:]'); KEY_ID=$(printf '%s' "$KEY_ID" | tr -d '[:space:]'); ISSUER=$(printf '%s' "$ISSUER" | tr -d '[:space:]')
           cat > ExportOptions.plist <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
