@@ -70,8 +70,11 @@ jobs:
           # for the widget / Top Shelf when they re-sign. Nested code first, then extensions, then the app.
           APP=Payload/Lumen.app
           find "$APP/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - {} \; 2>/dev/null || true
-          [ -d "$APP/PlugIns/PrismActivity.appex" ] && codesign --force --sign - --entitlements PrismActivity/PrismActivity.entitlements "$APP/PlugIns/PrismActivity.appex"
-          codesign --force --sign - --entitlements Lumen/Lumen.entitlements "$APP"
+          # The real entitlements use the team prefix variable; the sideload build uses a placeholder that sideloading tools fill in.
+          sed 's/$(AppIdentifierPrefix)/HUEFINTEAM./' PrismActivity/PrismActivity.entitlements > /tmp/PrismActivity.entitlements
+          sed 's/$(AppIdentifierPrefix)/HUEFINTEAM./' Lumen/Lumen.entitlements > /tmp/Lumen.entitlements
+          [ -d "$APP/PlugIns/PrismActivity.appex" ] && codesign --force --sign - --entitlements /tmp/PrismActivity.entitlements "$APP/PlugIns/PrismActivity.appex"
+          codesign --force --sign - --entitlements /tmp/Lumen.entitlements "$APP"
           codesign -d --entitlements - "$APP" 2>/dev/null | grep -A3 -E "application-groups|keychain-access-groups" || true
           zip -qry Lumen.ipa Payload
           # Make sure the Huefin Engine (mpv) really made it into the app.

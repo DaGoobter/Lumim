@@ -73,8 +73,11 @@ jobs:
           # for the widget / Top Shelf when they re-sign. Nested code first, then extensions, then the app.
           APP=Payload/HuefinTV.app
           find "$APP/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - {} \; 2>/dev/null || true
-          [ -d "$APP/PlugIns/HuefinTopShelf.appex" ] && codesign --force --sign - --entitlements HuefinTopShelf/HuefinTopShelf.entitlements "$APP/PlugIns/HuefinTopShelf.appex"
-          codesign --force --sign - --entitlements HuefinTV/HuefinTV.entitlements "$APP"
+          # The real entitlements use the team prefix variable; the sideload build uses a placeholder that sideloading tools fill in.
+          sed 's/$(AppIdentifierPrefix)/HUEFINTEAM./' HuefinTopShelf/HuefinTopShelf.entitlements > /tmp/HuefinTopShelf.entitlements
+          sed 's/$(AppIdentifierPrefix)/HUEFINTEAM./' HuefinTV/HuefinTV.entitlements > /tmp/HuefinTV.entitlements
+          [ -d "$APP/PlugIns/HuefinTopShelf.appex" ] && codesign --force --sign - --entitlements /tmp/HuefinTopShelf.entitlements "$APP/PlugIns/HuefinTopShelf.appex"
+          codesign --force --sign - --entitlements /tmp/HuefinTV.entitlements "$APP"
           codesign -d --entitlements - "$APP" 2>/dev/null | grep -A3 application-groups || true
           zip -qry HuefinTV.ipa Payload
           # Backup build with no app group and no Top Shelf extension: installs with any sideloading tool / Apple ID.
