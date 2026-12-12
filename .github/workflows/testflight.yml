@@ -112,7 +112,7 @@ jobs:
         run: |
           TEAM=$(printf '%s' "$TEAM" | tr -d '[:space:]')
           # App Groups (Top Shelf / widget sharing) are left out until they're set up on the App ID in the portal.
-          ent() { sed "s/\$(AppIdentifierPrefix)/$TEAM./" "$1" > "$RUNNER_TEMP/$(basename "$1")"; plutil -remove com.apple.security.application-groups "$RUNNER_TEMP/$(basename "$1")" >/dev/null 2>&1 || true; echo "$RUNNER_TEMP/$(basename "$1")"; }
+          ent() { sed "s/\$(AppIdentifierPrefix)/$TEAM./" "$1" > "$RUNNER_TEMP/$(basename "$1")"; /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$RUNNER_TEMP/$(basename "$1")" >/dev/null 2>&1 || true; echo "$RUNNER_TEMP/$(basename "$1")"; }
           APP=$(ls -d build/Huefin.xcarchive/Products/Applications/*.app)
           echo "App: $APP"
           find "$APP" -path '*/Frameworks/*' \( -name '*.framework' -o -name '*.dylib' \) -maxdepth 3 -exec codesign --force --sign - {} \; 2>/dev/null || true
