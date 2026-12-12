@@ -79,12 +79,31 @@ private class SafeRenderersFactory(context: Context) : androidx.media3.exoplayer
 @OptIn(UnstableApi::class)
 class ExoBackend(context: Context) : Backend {
     override val name = "Android player"
+    private val appContext = context.applicationContext
+    /** The server's VideoRangeType for this file ("DOVI" = Dolby Vision Profile 5). */
+    @Volatile private var rangeType: String? = null
+    override fun setVideoHint(rangeType: String?, codec: String?, width: Int?, height: Int?) { this.rangeType = rangeType }
+
+    /**
+     * Dolby Vision Profile 5 has no normal HDR10 picture underneath, so a plain HEVC decoder shows it purple and green.
+     * Some files don't label themselves as Dolby Vision in a way Android's file reader sees, so it would pick the
+     * plain HEVC decoder. When the server says the file is Profile 5 and this device has real Dolby Vision, only
+     * Dolby Vision decoders are offered for its video.
+     */
+    private val codecSelector = androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mime, secure, tunneling ->
+        val defaults = androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+        if (mime == MimeTypes.VIDEO_H265 && rangeType == "DOVI" &&
+            com.huefin.app.core.DeviceProfile.capabilities(appContext).trueDolbyVision) {
+            androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_DOLBY_VISION, secure, tunneling)
+                .ifEmpty { defaults }
+        } else defaults
+    }
     override var onEnded: () -> Unit = {}
     override var onError: (String) -> Unit = {}
     override var onReady: () -> Unit = {}
     // FFmpeg (Media3's own decoder, built against an LGPL FFmpeg: ffmpeg-decoder/prepare.sh) adds TrueHD, DTS and other audio Android can't decode, so Dolby
     // Vision and HDR files with that audio still play in Android's own player, in true DV/HDR.
-    val exo: ExoPlayer = ExoPlayer.Builder(context, SafeRenderersFactory(context).setEnableDecoderFallback(true))
+    val exo: ExoPlayer = ExoPlayer.Builder(context, SafeRenderersFactory(context).setEnableDecoderFallback(true).setMediaCodecSelector(codecSelector))
         .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(JellyfinClient.http)))
         .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000)
         .build().apply {
