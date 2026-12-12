@@ -1,0 +1,25 @@
+name: TestFlight sharing
+on:
+  push:
+    branches: [testflight-share]
+  workflow_dispatch:
+jobs:
+  share:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Test Information, the Family & Friends link, and beta review
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          CONTACT_PHONE: ${{ secrets.TESTFLIGHT_CONTACT_PHONE }}
+          CONTACT_EMAIL: ${{ secrets.TESTFLIGHT_CONTACT_EMAIL }}
+        run: |
+          export ASC_KEY_ID=$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]')
+          export ASC_ISSUER_ID=$(printf '%s' "$ASC_ISSUER_ID" | tr -d '[:space:]')
+          mkdir -p "$RUNNER_TEMP/k"; printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/k/key.p8"
+          export ASC_KEY_PATH="$RUNNER_TEMP/k/key.p8"
+          pip install --quiet pyjwt cryptography
+          python3 scripts/asc_beta.py
+          rm -rf "$RUNNER_TEMP/k"
