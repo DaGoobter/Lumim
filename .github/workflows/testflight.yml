@@ -94,16 +94,35 @@ jobs:
             -destination 'generic/platform=${{ matrix.platform }}' \
             -archivePath build/Huefin.xcarchive \
             -derivedDataPath build \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8" \
-            -authenticationKeyID "$KEY_ID" \
-            -authenticationKeyIssuerID "$ISSUER" \
             DEVELOPMENT_TEAM="$TEAM" \
-            CODE_SIGN_STYLE=Automatic \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="$BUILD" \
             MARKETING_VERSION="$VERSION" \
             -quiet \
             archive
+
+      # The archive is built unsigned (a build machine has no developer certificate of its own). Stamp each part with
+      # its entitlements (app groups, keychain sharing) so the upload step can sign it for the App Store with
+      # Apple's cloud-managed distribution certificate.
+      - name: Add entitlements to the archive
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          TEAM=$(printf '%s' "$TEAM" | tr -d '[:space:]')
+          ent() { sed "s/\$(AppIdentifierPrefix)/$TEAM./" "$1" > "$RUNNER_TEMP/$(basename "$1")"; echo "$RUNNER_TEMP/$(basename "$1")"; }
+          APP=$(ls -d build/Huefin.xcarchive/Products/Applications/*.app)
+          echo "App: $APP"
+          find "$APP" -path '*/Frameworks/*' \( -name '*.framework' -o -name '*.dylib' \) -maxdepth 3 -exec codesign --force --sign - {} \; 2>/dev/null || true
+          for X in "$APP"/PlugIns/*.appex; do
+            [ -d "$X" ] || continue
+            name=$(basename "$X" .appex)
+            codesign --force --sign - --entitlements "$(ent "$name/$name.entitlements")" "$X"
+          done
+          if [ "${{ matrix.platform }}" = tvOS ]; then E=HuefinTV/HuefinTV.entitlements; else E=Lumen/Lumen.entitlements; fi
+          codesign --force --sign - --entitlements "$(ent "$E")" "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | head -30
 
       - name: Upload to App Store Connect (TestFlight)
         env:
