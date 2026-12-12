@@ -154,6 +154,14 @@ jobs:
             -authenticationKeyIssuerID "$ISSUER"
           echo "Uploaded. It appears in App Store Connect → TestFlight after Apple finishes processing (usually 5–30 minutes)."
 
+      - name: Keep Xcode's upload logs if it failed
+        if: failure()
+        run: |
+          mkdir -p distlogs
+          find "${TMPDIR:-/tmp}" /var/folders -maxdepth 6 -name '*.xcdistributionlogs' -exec cp -R {} distlogs/ \; 2>/dev/null || true
+          ls -R distlogs | head -50
+          for f in $(find distlogs -name 'IDEDistribution*.log' 2>/dev/null); do echo "== $f"; grep -iE "error|fail|denied|forbidden|unauthor|role|NOT_AUTHORIZED|statusCode" "$f" | head -40; done
+
       - name: Remove the key
         if: always()
         run: rm -rf "$RUNNER_TEMP/keys"
