@@ -64,7 +64,8 @@ final class MPVVideoView: UIView {
         shapeCheck = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
-    private func updateDrawable() {
+    /// Sizes the drawing surface to the view now (also used before the view is on screen).
+    func updateDrawable() {
         let scale = metalLayer.contentsScale
         let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
         if size.width > 1, size.height > 1, size != metalLayer.drawableSize { metalLayer.drawableSize = size }
@@ -80,7 +81,8 @@ final class MPVVideoView: UIView {
 ///   Profiles 7 and 8 get the Dolby Vision grade on top of their HDR10 picture.
 /// - Any audio (TrueHD, DTS-HD, FLAC…) is decoded to multichannel sound for the TV, receiver or headphones.
 final class MPVCore: EngineCore {
-    let view = MPVVideoView()
+    /// Replaced (never reused) when the picture is refitted after the screen turns.
+    private(set) var view = MPVVideoView()
     var videoView: UIView { view }
     var engineName: String { "mpv" }
     var overlaySubtitle: EngineSubtitle? { nil }
@@ -240,6 +242,40 @@ final class MPVCore: EngineCore {
     func pause() { setFlag("pause", true) }
     func seek(to seconds: Double) { command(["seek", String(format: "%.3f", max(0, seconds)), "absolute"]) }
     func stop() { command(["stop"]) }
+
+    /// The screen turned: move mpv's picture onto a brand-new drawing surface at the view's new shape. mpv rebuilds
+    /// only its video output when "wid" changes, so the stream, its cache, the sound and the position carry on and
+    /// the picture is back almost at once, instead of the whole player restarting (which re-opened the file and sat
+    /// on a spinner). A fresh surface is needed because Metal won't let mpv set a second output up on the old one.
+    /// The caller shows `view` (the new one) in place of the old. Done off the main thread, because mpv waits for
+    /// the new output to finish setting up.
+    func refitPicture() {
+        guard let h = handle() else { return }
+        let old = view
+        let fresh = MPVVideoView(frame: old.bounds)
+        fresh.onShapeChange = old.onShapeChange
+        fresh.updateDrawable()
+        old.onShapeChange = nil
+        view = fresh
+        let wid = Int64(Int(bitPattern: Unmanaged.passUnretained(fresh.layer).toOpaque()))
+        queue.async { [weak self] in
+            guard let self, self.handle() == h else { return }
+            var w = wid
+            mpv_set_property(h, "wid", MPV_FORMAT_INT64, &w)
+            // The old surface stays alive until mpv has let go of it, and is released on the main thread (it's a view).
+            DispatchQueue.main.async { withExtendedLifetime(old) {} }
+        }
+    }
+
+    /// Whether a video track is on (mpv turns it off by itself if it can't show the picture).
+    var hasVideo: Bool { (string("vid") ?? "no") != "no" }
+    /// Whether mpv has a working picture whose shape matches its view.
+    var pictureFitsView: Bool {
+        guard hasVideo, flag("vo-configured"), let w = int("osd-width"), let h = int("osd-height"), w > 1, h > 1 else { return false }
+        let b = view.bounds
+        guard b.width > 1, b.height > 1 else { return true }
+        return (w > h) == (b.width > b.height)
+    }
 
     var time: Double { double("time-pos") ?? 0 }
     var duration: Double { double("duration") ?? 0 }

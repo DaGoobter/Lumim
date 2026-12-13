@@ -85,7 +85,7 @@ final class EnginePlayerModel {
     /// Hooks the model up to whichever core is playing.
     private func wire() {
         #if canImport(Libmpv)
-        (player as? MPVCore)?.view.onShapeChange = { [weak self] in self?.rebuildMPV() }
+        (player as? MPVCore)?.view.onShapeChange = { [weak self] in self?.refitMPV() }
         #endif
         player.onPlaybackRestart = { [weak self] in
             guard let self else { return }
@@ -140,7 +140,27 @@ final class EnginePlayerModel {
         if speed != 1 { m.speed = Double(speed) }
         for (u, title, lang) in externalSubs { m.addSubtitle(u, title: title, lang: lang) }
     }
-    /// The phone or iPad turned while mpv was playing: start a fresh mpv at the new shape, from the same moment
+    /// The phone or iPad turned while mpv was playing: move the picture onto a fresh surface at the new shape (the
+    /// sound, the stream and the position carry on). While a video is still starting, and whenever a moment later
+    /// there's no picture or it's still the wrong shape, it falls back to restarting the whole player.
+    @ObservationIgnored private var refitCheck: Task<Void, Never>?
+    private func refitMPV() {
+        guard let m = player as? MPVCore, !stopped else { return }
+        guard !isLoading, startedReport else { rebuildMPV(); return }
+        guard m.hasVideo else { return }   // nothing to show (or the picture is off in the background)
+        diary.note(String(format: "screen turned: picture refitted at %.0f s", currentTime))
+        m.refitPicture()
+        coreGeneration += 1   // shows the new surface in place of the old
+        refitCheck?.cancel()
+        refitCheck = Task { [weak self, weak m] in
+            try? await Task.sleep(for: .milliseconds(2000))
+            guard !Task.isCancelled, let self, let m, self.player === m, !self.stopped else { return }
+            guard !m.pictureFitsView else { return }
+            self.diary.note("screen turned: picture didn't refit, restarting the backup player")
+            self.rebuildMPV()
+        }
+    }
+    /// Fallback: start a fresh mpv at the new shape, from the same moment
     /// (mpv keeps the picture size it set up with, which left a portrait picture in a corner of a landscape screen).
     private func rebuildMPV() {
         guard player.engineName == "mpv", !stopped, let url = currentURL else { return }
