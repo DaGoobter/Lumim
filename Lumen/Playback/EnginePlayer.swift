@@ -661,6 +661,8 @@ struct EngineVideoSurface: UIViewRepresentable {
     /// Pins the picture to its own edges with constraints, and sets the frame on every layout as well. Relying on
     /// autoresizing alone left the picture at its portrait size (tucked into a corner) after turning the phone.
     final class Host: UIView {
+        /// The picture being shown; anything else in here is an old one waiting to be uncovered and removed.
+        weak var current: UIView?
         override func layoutSubviews() {
             super.layoutSubviews()
             CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -677,17 +679,27 @@ struct EngineVideoSurface: UIViewRepresentable {
         let outer = Host()
         outer.backgroundColor = .black
         outer.isUserInteractionEnabled = false
+        outer.current = video
         attach(video, to: outer)
         return outer
     }
     func updateUIView(_ uiView: Host, context: Context) {
-        if video.superview !== uiView { uiView.subviews.forEach { $0.removeFromSuperview() }; attach(video, to: uiView) }
+        if video.superview !== uiView {
+            // The new picture goes underneath and the old one stays on top for a moment, so the new one has drawn
+            // before it's uncovered (no black flash when the picture moves to a new surface after the screen turns).
+            uiView.current = video
+            attach(video, to: uiView)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak uiView] in
+                guard let uiView else { return }
+                for v in uiView.subviews where v !== uiView.current { v.removeFromSuperview() }
+            }
+        }
         uiView.setNeedsLayout()
     }
     private func attach(_ v: UIView, to outer: UIView) {
         v.removeFromSuperview()
         v.translatesAutoresizingMaskIntoConstraints = false
-        outer.addSubview(v)
+        outer.insertSubview(v, at: 0)
         NSLayoutConstraint.activate([
             v.leadingAnchor.constraint(equalTo: outer.leadingAnchor), v.trailingAnchor.constraint(equalTo: outer.trailingAnchor),
             v.topAnchor.constraint(equalTo: outer.topAnchor), v.bottomAnchor.constraint(equalTo: outer.bottomAnchor),

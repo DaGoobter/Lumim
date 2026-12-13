@@ -27,20 +27,27 @@ final class MPVVideoView: UIView {
         metalLayer.isOpaque = true
         metalLayer.backgroundColor = UIColor.black.cgColor
         metalLayer.contentsScale = UIScreen.main.nativeScale
+        // While the phone turns, the picture already drawn is fitted into the turning view (like Apple's player),
+        // instead of being stretched or cropped, until the engine moves mpv onto a surface of the new shape.
+        metalLayer.contentsGravity = .resizeAspect
     }
+
+    /// Once mpv has set its picture up on this surface, the surface keeps that size: mpv can't follow a new size
+    /// anyway, and changing it mid-turn is what cropped and blanked the picture. A new shape gets a new surface.
+    var holdsSize = false
     required init?(coder: NSCoder) { fatalError() }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if let s = window?.screen { metalLayer.contentsScale = s.nativeScale }
-        updateDrawable()
+        if let s = window?.screen, !holdsSize { metalLayer.contentsScale = s.nativeScale }
+        if !holdsSize { updateDrawable() }
     }
 
     // A Metal layer keeps its drawing size when the view changes shape, so after turning the phone mpv kept drawing
     // a portrait-sized picture into the landscape screen (mostly off the edge). Follow the view's size.
     override func layoutSubviews() {
         super.layoutSubviews()
-        updateDrawable()
+        if !holdsSize { updateDrawable() }
         noticeShape()
     }
 
@@ -255,6 +262,7 @@ final class MPVCore: EngineCore {
         let fresh = MPVVideoView(frame: old.bounds)
         fresh.onShapeChange = old.onShapeChange
         fresh.updateDrawable()
+        fresh.holdsSize = true
         old.onShapeChange = nil
         view = fresh
         let wid = Int64(Int(bitPattern: Unmanaged.passUnretained(fresh.layer).toOpaque()))
@@ -362,7 +370,11 @@ final class MPVCore: EngineCore {
                 case MPV_EVENT_PLAYBACK_RESTART:
                     DispatchQueue.main.async { self.onPlaybackRestart?() }
                 case MPV_EVENT_VIDEO_RECONFIG:
-                    DispatchQueue.main.async { self.onVideoReconfig?() }
+                    DispatchQueue.main.async {
+                        // mpv has set its picture up on the current surface at its current size: keep that size.
+                        if self.flag("vo-configured") { self.view.holdsSize = true }
+                        self.onVideoReconfig?()
+                    }
                 case MPV_EVENT_END_FILE:
                     guard let data = ev.data else { break }
                     let end = data.assumingMemoryBound(to: mpv_event_end_file.self).pointee
