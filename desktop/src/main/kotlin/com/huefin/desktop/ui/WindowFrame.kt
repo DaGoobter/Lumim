@@ -177,10 +177,9 @@ fun Modifier.dragMovesWindow(topBand: androidx.compose.ui.unit.Dp? = null): Modi
             if (!ch.pressed) break
             if (!moving && ch.isConsumed) break   // something inside took this drag (a slider, or a smaller move area)
             if (!moving && (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                // Huefin moves the window itself, following the pointer (the same way the edges resize it). Handing the
+                // move to Windows (SC_DRAGMOVE) left the window stuck in place on some PCs.
                 moving = true; WindowFrame.beginMove()
-                // On Windows, Windows itself does the move from here, so it snaps to edges and corners like any window.
-                // (Not while a video plays: that window keeps the picture's shape.)
-                if (Nav.player == null && NativeFrame.startMove()) { ch.consume(); return@awaitEachGesture }
             }
             if (moving) { ch.consume(); WindowFrame.dragTo(emptySet()) }
         }
