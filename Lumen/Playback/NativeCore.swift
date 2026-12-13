@@ -2443,7 +2443,7 @@ enum FFmpegLogCapture {
         if depth == 0 { lines = [] }
         depth += 1
         av_log_set_callback { _, level, fmt, args in
-            guard level <= AV_LOG_WARNING, let fmt else { return }
+            guard level <= AV_LOG_WARNING, let fmt, let args else { return }
             var buf = [CChar](repeating: 0, count: 400)
             _ = vsnprintf(&buf, buf.count, fmt, args)
             let line = String(cString: buf).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2460,7 +2460,13 @@ enum FFmpegLogCapture {
     static func stop() -> String {
         lock.lock(); defer { lock.unlock() }
         depth = max(0, depth - 1)
-        if depth == 0 { av_log_set_callback(av_log_default_callback) }
+        // Back to FFmpeg's normal logging.
+        if depth == 0 {
+            av_log_set_callback { p, level, fmt, args in
+                guard let args else { return }
+                av_log_default_callback(p, level, fmt, args)
+            }
+        }
         var seen = Set<String>()
         return lines.filter { seen.insert($0).inserted }.suffix(5).joined(separator: " | ")
     }
