@@ -171,6 +171,11 @@ private fun MainScaffold() {
         com.huefin.desktop.core.TrackPrefsSync.pull()   // audio & subtitle languages chosen on any of your devices
         com.huefin.desktop.core.SessionSocket.connect(c)
     }
+    // New requests waiting for your approval: a notice when one comes in (only for people who can approve).
+    LaunchedEffect(AppState.session?.key) {
+        runCatching { com.huefin.desktop.core.Seerr.activate(AppState.session?.key, AppState.session?.serverURL) }
+        com.huefin.desktop.admin.RequestWatcher.watch()
+    }
     if (profiles) { ProfilePickerDialog(atLaunch = launchLocked) { profiles = false; launchLocked = false }; return }
     PinGate(inPicker = false)
     LaunchedEffect(AppState.client) { ShellData.load() }

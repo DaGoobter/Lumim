@@ -87,7 +87,9 @@ fun SettingsScreen(nav: NavHostController) {
         }
         if (pane == "general" && isAdmin) item {
             FormSection {
-                FormRow("Server Dashboard", "Now playing, stats, libraries, users, logs", Icons.Filled.Dns, Hue.violet, chevron = true, onClick = { nav.navigate("admin") })
+                val waiting = com.huefin.desktop.admin.RequestWatcher.pending
+                FormRow("Server Dashboard", "Now playing, requests, stats, libraries, users, logs", Icons.Filled.Dns, Hue.violet, chevron = true,
+                    value = if (waiting > 0) "$waiting waiting" else null, onClick = { nav.navigate("admin") })
             }
         }
         if (pane == "general" && canFamily) item {

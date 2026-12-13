@@ -39,7 +39,12 @@ object Seerr {
         val statusText get() = when (status) { 5 -> "Available"; 4 -> "Partly available"; 3 -> "Requested"; 2 -> "Waiting for approval"; else -> null }
     }
     data class Req(val id: Int, val status: Int, val mediaType: String, val tmdbId: Int, val requestedBy: String,
-                   val mediaStatus: Int?, val title: String? = null, val posterPath: String? = null)
+                   val mediaStatus: Int?, val title: String? = null, val posterPath: String? = null,
+                   val createdAt: java.time.Instant? = null, val seasons: List<Int> = emptyList()) {
+        val posterURL get() = posterPath?.let { "https://image.tmdb.org/t/p/w185$it" }
+        val stateText get() = when (status) { 1 -> "Waiting for approval"; 3 -> "Declined"
+            else -> when (mediaStatus) { 5 -> "Ready to watch"; 4 -> "Partly available"; else -> "Approved · downloading" } }
+    }
 
     var baseURL by mutableStateOf<String?>(null); private set
     var signedIn by mutableStateOf(false); private set
@@ -167,12 +172,19 @@ object Seerr {
             put("mediaType", r.mediaType); put("mediaId", r.id); if (r.mediaType == "tv") put("seasons", "all")
         })
     }
-    suspend fun requests(): List<Req> = runCatching { call("GET", "request?take=40&skip=0&sort=added&filter=all") }.getOrNull()
+    suspend fun requests(): List<Req> = requests("all", 40)
+    /** Requests by state: "pending" (waiting for approval), "approved", "processing", "available", "all". */
+    suspend fun requests(filter: String, take: Int): List<Req> = runCatching { call("GET", "request?take=$take&skip=0&sort=added&filter=$filter") }.getOrNull()
         .arr("results").mapNotNull { r ->
             val media = r.obj("media") ?: return@mapNotNull null
+            val by = r.obj("requestedBy")
             Req(r.int("id") ?: return@mapNotNull null, r.int("status") ?: 1, media.str("mediaType") ?: "movie",
-                media.int("tmdbId") ?: return@mapNotNull null, r.obj("requestedBy").str("displayName") ?: "", media.int("status"))
+                media.int("tmdbId") ?: return@mapNotNull null, by.str("displayName") ?: by.str("jellyfinUsername") ?: by.str("username") ?: "", media.int("status"),
+                createdAt = r.str("createdAt")?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() },
+                seasons = r.arr("seasons").mapNotNull { it.int("seasonNumber") }.sorted())
         }
+    /** How many requests are waiting for approval (needs permission to manage requests). */
+    suspend fun pendingCount(): Int? = if (!canManage) null else runCatching { call("GET", "request/count") }.getOrNull().int("pending")
     suspend fun details(r: Req): Pair<String?, String?> {
         val o = runCatching { call("GET", "${if (r.mediaType == "tv") "tv" else "movie"}/${r.tmdbId}") }.getOrNull()
         return (o.str("title") ?: o.str("name")) to o.str("posterPath")

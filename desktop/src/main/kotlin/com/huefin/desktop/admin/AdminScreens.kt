@@ -101,6 +101,7 @@ fun AdminDashboardScreen(nav: NavHostController) {
             }
         }
         status?.let { item { Text(it, color = Hue.secondaryText, modifier = Modifier.padding(8.dp)) } }
+        item { Box(Modifier.widthIn(max = 900.dp).fillMaxWidth()) { AdminRequestsSection() } }
         counts?.let { k -> item {
             val countsScroll = rememberScrollState()
             com.huefin.desktop.ui.HoverScrollBox(countsScroll, Modifier.widthIn(max = 900.dp).fillMaxWidth()) {
