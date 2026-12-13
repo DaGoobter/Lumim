@@ -986,6 +986,7 @@ final class NativeCore: NSObject, EngineCore {
                ("reconnect_delay_max", "4"), ("rw_timeout", "30000000"), ("user_agent", "Huefin"),
                ("multiple_requests", "1"), ("icy", "0")]
         for (k, v) in settings { av_dict_set(&opts, k, v, 0) }
+        Self.addTrustedRoots(&opts)
         let path = url.isFileURL ? url.path : url.absoluteString
         let t0 = CACurrentMediaTime()
         fmt = avformat_alloc_context()
@@ -1024,6 +1025,16 @@ final class NativeCore: NSObject, EngineCore {
         if !ok { noteOpenFailure("Apple's decoder couldn't show the first picture") }
         return WarmOpen(url: url, start: start, ctx: ctx, videoIndex: videoIndex, config: prepared.config, stash: stash,
                         decodesOK: ok, openSeconds: tOpen - t0, readySeconds: CACurrentMediaTime() - t0)
+    }
+
+    /// Secure (https://) connections to the server: FFmpeg checks the server's certificate itself, but on iPhone,
+    /// iPad and Apple TV it has no list of trusted certificate authorities to check it against, so every https
+    /// server failed ("Peer certificate failed verification") and playback away from home always fell back to mpv.
+    /// The app carries the standard list (Mozilla's, as used by curl and Python) and hands it to FFmpeg, so the
+    /// check still happens, now with something to check against.
+    static let trustedRootsPath = Bundle.main.path(forResource: "TrustedRoots", ofType: "pem")
+    static func addTrustedRoots(_ opts: inout OpaquePointer?) {
+        if let path = trustedRootsPath { av_dict_set(&opts, "ca_file", path, 0) }
     }
 
     /// Why the last open didn't work (for the problem report when playback moves to mpv).
@@ -1779,7 +1790,11 @@ final class NativeCore: NSObject, EngineCore {
         lock.lock(); let id = Int32(1000 + externalSubs.count); externalSubs.append((id, title)); lock.unlock()
         subQueue.async { [weak self] in
             var fmt: UnsafeMutablePointer<AVFormatContext>? = nil
-            guard avformat_open_input(&fmt, url.absoluteString, nil, nil) >= 0, let ctx = fmt else { return }
+            var opts: OpaquePointer? = nil
+            NativeCore.addTrustedRoots(&opts)
+            let opened = avformat_open_input(&fmt, url.absoluteString, nil, &opts)
+            av_dict_free(&opts)
+            guard opened >= 0, let ctx = fmt else { return }
             defer { var c: UnsafeMutablePointer<AVFormatContext>? = ctx; avformat_close_input(&c) }
             avformat_find_stream_info(ctx, nil)
             guard ctx.pointee.nb_streams > 0, let st = ctx.pointee.streams[0], let dec = Self.openDecoder(st) else { return }
