@@ -20,6 +20,21 @@ pub fn run() {
         .try_init();
 
     let paths = AppPaths::resolve();
+    let _ = std::fs::create_dir_all(&paths.root_dir);
+    let crash_log_path = paths.root_dir.join("crash.log");
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&crash_log_path)
+        {
+            use std::io::Write;
+            let _ = writeln!(f, "PANIC: {info}");
+        }
+        prev_hook(info);
+    }));
+
     let awake = platform::create_awake_guard();
     let speech = platform::create_speech_backend();
     let core =
@@ -46,9 +61,10 @@ pub fn run() {
             let app_handle = app.handle().clone();
             let core_events = Arc::clone(&core_setup);
 
-            // Attach active session on startup if persisted
+            // Start internal listeners inside Tauri's Tokio runtime and attach persisted session
             let core_boot = Arc::clone(&core_setup);
             tauri::async_runtime::spawn(async move {
+                core_boot.start_background_listeners();
                 core_boot.on_session_changed().await;
             });
 

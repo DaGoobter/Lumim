@@ -14,6 +14,7 @@ pub mod state;
 pub mod storage;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::sync::broadcast;
 
@@ -51,6 +52,7 @@ pub struct HuefinCore {
     pub audio: Arc<AudioPlayer>,
     pub video: Arc<VideoController>,
     pub events: broadcast::Sender<AppEvent>,
+    listeners_started: AtomicBool,
 }
 
 impl HuefinCore {
@@ -108,9 +110,12 @@ impl HuefinCore {
             audio,
             video,
             events,
+            listeners_started: AtomicBool::new(false),
         });
 
-        Self::spawn_internal_listeners(&core);
+        if tokio::runtime::Handle::try_current().is_ok() {
+            core.start_background_listeners();
+        }
         Ok(core)
     }
 
@@ -131,9 +136,12 @@ impl HuefinCore {
         let _ = self.events.send(AppEvent::SessionChanged(snap));
     }
 
-    fn spawn_internal_listeners(core: &Arc<Self>) {
-        let mut rx = core.events.subscribe();
-        let weak = Arc::downgrade(core);
+    pub fn start_background_listeners(self: &Arc<Self>) {
+        if self.listeners_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let mut rx = self.events.subscribe();
+        let weak = Arc::downgrade(self);
         tokio::spawn(async move {
             while let Ok(ev) = rx.recv().await {
                 let Some(this) = weak.upgrade() else {
@@ -151,5 +159,25 @@ impl HuefinCore {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::dj_voice::NoopSpeechBackend;
+    use crate::player::video_controller::NoopAwakeGuard;
+
+    #[test]
+    fn init_succeeds_without_tokio_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = HuefinCore::init(
+            AppPaths::from_root(dir.path().to_path_buf()),
+            1.0,
+            Arc::new(NoopSpeechBackend),
+            Arc::new(NoopAwakeGuard),
+        )
+        .expect("HuefinCore::init should succeed cleanly without an active Tokio runtime");
+        assert!(!core.listeners_started.load(Ordering::SeqCst));
     }
 }
