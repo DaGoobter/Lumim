@@ -3,6 +3,8 @@ package com.huefin.desktop
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -51,6 +53,15 @@ fun main() {
         Window(onCloseRequest = { Nav.player?.close(); exitApplication() }, state = state, title = "Huefin",
             undecorated = true,
             icon = painterResource("huefin.png"),
+            // A letter typed anywhere but the player (and not into a text box, which takes it first) opens
+            // Spotlight with that letter already searched for.
+            onKeyEvent = { e ->
+                val ch = e.utf16CodePoint.toChar()
+                if (e.type == KeyEventType.KeyDown && Nav.player == null && !com.huefin.desktop.ui.Look.searchOpen &&
+                    com.huefin.desktop.core.AppState.client != null && ch.isLetter() && !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed) {
+                    com.huefin.desktop.ui.Look.searchFrom(ch); true
+                } else false
+            },
             onPreviewKeyEvent = { e ->
                 if (e.type != KeyEventType.KeyDown) return@Window false
                 val p = Nav.player

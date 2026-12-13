@@ -81,6 +81,11 @@ object Look {
 
     /** The Spotlight search panel, opened from the sidebar or the top bar (or Ctrl+K). */
     var searchOpen by mutableStateOf(false)
+
+    /** The letter typed to open Spotlight (it starts the search). */
+    private var seed = ""
+    fun takeSeed(): String = seed.also { seed = "" }
+    fun searchFrom(c: Char) { seed = c.toString(); searchOpen = true }
 }
 
 /** A frosted glass panel: see-through dark with a faint light along its top edge and a hairline border. */

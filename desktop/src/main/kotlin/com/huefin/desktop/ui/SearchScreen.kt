@@ -69,7 +69,10 @@ fun SearchScreen(nav: NavHostController, spotlight: Boolean = false) {
     var scope0 by remember { mutableStateOf("All") }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    var query by rememberSaveable { mutableStateOf("") }
+    // A letter typed anywhere opens Spotlight with it already in the box, cursor after it.
+    var field by remember { val seed = Look.takeSeed(); mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(seed, androidx.compose.ui.text.TextRange(seed.length))) }
+    val query = field.text
+    fun setQuery(v: String) { field = androidx.compose.ui.text.input.TextFieldValue(v, androidx.compose.ui.text.TextRange(v.length)) }
     var results by remember { mutableStateOf<List<BaseItem>>(emptyList()) }
     var requestable by remember { mutableStateOf<List<Seerr.Result>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
@@ -102,12 +105,12 @@ fun SearchScreen(nav: NavHostController, spotlight: Boolean = false) {
                     .border(1.dp, Accent.color.copy(alpha = 0.45f), RoundedCornerShape(16.dp)).padding(start = 16.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Search, null, tint = Hue.secondaryText)
-                    androidx.compose.foundation.text.BasicTextField(query, { query = it }, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 16.dp).focusRequester(focus),
+                    androidx.compose.foundation.text.BasicTextField(field, { field = it }, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 16.dp).focusRequester(focus),
                         singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = Hue.text, fontSize = 18.sp, fontFamily = MaterialTheme.typography.bodyLarge.fontFamily),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent.color),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { saveRecent(query) }),
                         decorationBox = { inner -> Box { if (query.isEmpty()) Text("Search movies, shows, episodes, music…", color = Hue.tertiaryText, fontSize = 18.sp); inner() } })
-                    if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear", tint = Hue.secondaryText) }
+                    if (query.isNotEmpty()) IconButton({ setQuery("") }) { Icon(Icons.Filled.Close, "Clear", tint = Hue.secondaryText) }
                     if (spotlight) Text("ESC", Modifier.padding(end = 8.dp).border(1.dp, Hue.hairline, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                         fontSize = 11.sp, color = Hue.tertiaryText, fontWeight = FontWeight.Bold)
                 }
@@ -129,7 +132,7 @@ fun SearchScreen(nav: NavHostController, spotlight: Boolean = false) {
                         }
                         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             recent.forEach { r -> Row(Modifier.clip(RoundedCornerShape(50)).background(Hue.control).border(1.dp, Hue.hairline, RoundedCornerShape(50))
-                                .clickable { query = r }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                .clickable { setQuery(r) }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Filled.History, null, Modifier.size(15.dp), tint = Hue.secondaryText); Text("  $r", fontSize = 13.sp) } }
                         }
                     }
