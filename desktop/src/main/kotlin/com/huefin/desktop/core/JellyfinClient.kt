@@ -183,6 +183,16 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
             .items.firstOrNull { it.id != ep.id } }.getOrNull()
     }
 
+    /** The episode before [ep] in its show (across seasons), or null for the first one. */
+    suspend fun episodeBefore(ep: BaseItem): BaseItem? {
+        val sid = ep.seriesId ?: return null
+        return runCatching {
+            val all = get<ItemsResult>("Shows/$sid/Episodes", mapOf("userId" to userId, "Fields" to LIST_FIELDS, "EnableUserData" to "true")).items
+            val i = all.indexOfFirst { it.id == ep.id }
+            if (i > 0) all[i - 1] else null
+        }.getOrNull()
+    }
+
     // MARK: Music & books
 
     suspend fun albumTracks(albumId: String): List<BaseItem> = browse(mapOf(

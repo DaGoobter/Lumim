@@ -4,6 +4,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -14,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -107,9 +111,9 @@ fun HomeScreen() {
         .distinctBy { it.id }.take(8)
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Like the Apple TV app: the featured title fills most of the screen, and the first row peeks up below it.
-    val heroHeight = (maxHeight * 0.8f).coerceIn(480.dp, 1100.dp)
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(40.dp)) {
-        item { if (featured.isNotEmpty()) Hero(featured, heroHeight) else Spacer(Modifier.height(TopBarHeight + 20.dp)) }
+    val heroHeight = (maxHeight * (if (Look.navStyle == Look.NavStyle.TopBar) 0.72f else 0.62f)).coerceIn(420.dp, 1000.dp)
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(36.dp)) {
+        item { if (featured.isNotEmpty()) Hero(featured, heroHeight) else Spacer(Modifier.height(if (Look.navStyle == Look.NavStyle.TopBar) TopBarHeight + 20.dp else 20.dp)) }
         error?.let { item { ErrorBanner(it) { scope.launch { load() } } } }
         if (d == null && error == null) item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { CircularProgressIndicator() } }
         d?.let { h ->
@@ -141,33 +145,43 @@ fun HomeScreen() {
 @Composable
 private fun Hero(items: List<BaseItem>, height: androidx.compose.ui.unit.Dp) {
     var index by remember { mutableIntStateOf(0) }
-    LaunchedEffect(items) { while (true) { delay(9000); index = (index + 1) % items.size } }
+    LaunchedEffect(items, index) { delay(9000); index = (index + 1) % items.size }
     val c = AppState.client
+    val m = LocalPageMargin.current
+    val scope = rememberCoroutineScope()
+    val favs = remember { mutableStateMapOf<String, Boolean>() }
     Box(Modifier.fillMaxWidth().height(height)) {
         Crossfade(items[index.coerceIn(0, items.lastIndex)], animationSpec = androidx.compose.animation.core.tween(900)) { item ->
             Box(Modifier.fillMaxSize()) {
-                // The art runs edge to edge, under the sections bar.
                 RemoteImage(c?.backdropURL(item, 2560), Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Hue.night.copy(alpha = 0.92f), 0.38f to Hue.night.copy(alpha = 0.55f), 0.62f to Color.Transparent)))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Hue.night.copy(alpha = 0.5f), 0.14f to Color.Transparent, 0.62f to Color.Transparent, 1f to Hue.night)))
-                Column(Modifier.align(Alignment.BottomStart).padding(start = PageMargin + 32.dp, bottom = 72.dp).widthIn(max = 680.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if ((item.progress ?: 0.0) > 0) Eyebrow("Continue watching") else Eyebrow("New in your library")
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Hue.panel.copy(alpha = 0.9f), 0.42f to Hue.panel.copy(alpha = 0.5f), 0.7f to Color.Transparent)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Hue.panel.copy(alpha = 0.35f), 0.16f to Color.Transparent, 0.55f to Color.Transparent, 1f to Hue.panel)))
+                Column(Modifier.align(Alignment.BottomStart).padding(start = m, end = m, bottom = 48.dp).widthIn(max = 640.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Eyebrow(if ((item.progress ?: 0.0) > 0) "Continue watching" else if (item.type == "Episode") "Up next" else "New in your library", Accent.color)
                     val logo = c?.logoURL(item)
-                    if (logo != null) RemoteImage(logo, Modifier.height(140.dp).widthIn(max = 520.dp).background(Color.Transparent), ContentScale.Fit)
-                    else Text(item.displayTitle, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.5).sp)
-                    Text(listOfNotNull(item.episodeLabel, item.productionYear?.toString(), item.officialRating, item.runtimeText).joinToString("  ·  "),
-                        color = Color(0xFFD6D2EC), style = MaterialTheme.typography.titleSmall)
-                    item.overview?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color(0xFFD6D2EC), style = MaterialTheme.typography.bodyLarge, lineHeight = 26.sp) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        PlayButton({ playOrResume(item) }) { Icon(Icons.Filled.PlayArrow, null); Text(if ((item.progress ?: 0.0) > 0) " Resume" else " Play") }
-                        SoftButton({ Nav.open(item) }) { Icon(Icons.Filled.Info, null); Text(" Details") }
+                    if (logo != null && item.type != "Episode") RemoteImage(logo, Modifier.height(110.dp).widthIn(max = 460.dp).background(Color.Transparent), ContentScale.Fit)
+                    else Text(item.seriesName?.takeIf { item.type == "Episode" } ?: item.displayTitle, style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.5).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    item.episodeLabel?.let { Text(it, fontWeight = FontWeight.SemiBold, color = Hue.text) }
+                    MetaLine(item)
+                    item.overview?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color(0xFFC9CED8), style = MaterialTheme.typography.bodyLarge, lineHeight = 24.sp) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        PlayButton({ playOrResume(item) }) { Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp)); Text(if ((item.progress ?: 0.0) > 0) "  Resume" else "  Play") }
+                        SoftButton({ Nav.open(item) }) { Icon(Icons.Outlined.Info, null, Modifier.size(18.dp)); Text("  Details") }
+                        val fav = favs[item.id] ?: (item.userData?.isFavorite == true)
+                        SoftButton({ favs[item.id] = !fav; scope.launch { c?.setFavorite(item.id, !fav) } }) {
+                            Icon(if (fav) Icons.Filled.Check else Icons.Filled.Add, null, Modifier.size(18.dp)); Text(if (fav) "  In My List" else "  My List")
+                        }
                     }
                 }
             }
         }
-        Row(Modifier.align(Alignment.BottomEnd).padding(end = PageMargin, bottom = 80.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            items.indices.forEach { i -> Box(Modifier.size(if (i == index) 26.dp else 7.dp, 7.dp).clip(CircleShape).background(if (i == index) Hue.text else Hue.text.copy(alpha = 0.35f)).clickable { index = i }) }
+        if (items.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = m, bottom = 52.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            RoundIconButton(Icons.Filled.ChevronLeft, "Previous", size = 34.dp) { index = (index - 1 + items.size) % items.size }
+            items.indices.forEach { i -> Box(Modifier.size(if (i == index) 20.dp else 6.dp, 5.dp).clip(CircleShape).background(if (i == index) Hue.text else Hue.text.copy(alpha = 0.35f)).clickable { index = i }) }
+            RoundIconButton(Icons.Filled.ChevronRight, "Next", size = 34.dp) { index = (index + 1) % items.size }
         }
     }
 }
@@ -242,13 +256,18 @@ fun LibraryGrid(parent: BaseItem) {
     }
     fun reload() { gen++; items.clear(); total = Int.MAX_VALUE; loading = false; loadMore() }
     LaunchedEffect(parent.id) { genres = AppState.client?.genres(parent.id) ?: emptyList(); loadMore() }
+    val m = LocalPageMargin.current
     Column {
         PageHeader(parent.name ?: "Library") {
-            Menu(sort.label, Icons.AutoMirrored.Filled.Sort, SortOpt.entries.map { it.label to { sort = it; reload() } })
-            Menu(filter.label, Icons.Filled.FilterList, FilterOpt.entries.map { it.label to { filter = it; reload() } })
-            if (genres.isNotEmpty()) Menu(genre ?: "Genre", Icons.Filled.Category, listOf("All genres" to { genre = null; reload() }) + genres.map { g -> g to { genre = g; reload() } })
+            if (total != Int.MAX_VALUE) Text("${total} titles", color = Hue.secondaryText, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
         }
-        LazyVerticalGrid(GridCells.Adaptive(168.dp), contentPadding = PaddingValues(24.dp, 8.dp, 24.dp, 40.dp),
+        Row(Modifier.fillMaxWidth().padding(horizontal = m, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Segmented(FilterOpt.entries.filter { it != FilterOpt.Watched }.map { it to it.label }, filter) { filter = it; reload() }
+            Spacer(Modifier.weight(1f))
+            if (genres.isNotEmpty()) Menu(genre ?: "Genre", Icons.Filled.Category, listOf("All genres" to { genre = null; reload() }) + genres.map { g -> g to { genre = g; reload() } })
+            Menu(sort.label, Icons.AutoMirrored.Filled.Sort, SortOpt.entries.map { it.label to { sort = it; reload() } })
+        }
+        LazyVerticalGrid(GridCells.Adaptive(160.dp), contentPadding = PaddingValues(m, 14.dp, m, 40.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             itemsIndexed(items, key = { _, it -> it.id }) { i, it ->
                 if (i >= items.size - 20) LaunchedEffect(i) { loadMore() }
@@ -332,90 +351,133 @@ private fun DetailScreen(start: BaseItem) {
         MetadataEditor(item.id, item.displayTitle, onClose = { editing = false }, onChanged = { refresh() })
         return
     }
+    val m = LocalPageMargin.current
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Box(Modifier.fillMaxWidth().height(520.dp)) {
+            Box(Modifier.fillMaxWidth().height(500.dp)) {
                 RemoteImage(c?.backdropURL(item, 1920), Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Hue.night)))
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Hue.night.copy(alpha = 0.9f), 0.65f to Color.Transparent)))
-                Box(Modifier.padding(12.dp)) { IconButton({ Nav.back() }) { Icon(Icons.Filled.ArrowBackIosNew, "Back") } }
-                Column(Modifier.align(Alignment.BottomStart).padding(40.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.25f to Color.Transparent, 1f to Hue.panel)))
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Hue.panel.copy(alpha = 0.88f), 0.6f to Color.Transparent)))
+                RoundIconButton(Icons.Filled.ChevronLeft, "Back", Modifier.padding(start = m, top = 24.dp), size = 38.dp) { Nav.back() }
+                Column(Modifier.align(Alignment.BottomStart).padding(start = m, end = m, bottom = 18.dp).widthIn(max = 820.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val logo = c?.logoURL(item)
-                    if (logo != null && item.type != "Episode") RemoteImage(logo, Modifier.height(120.dp).widthIn(max = 460.dp).background(Color.Transparent), ContentScale.Fit)
-                    else Text(item.displayTitle, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+                    if (logo != null && item.type != "Episode") RemoteImage(logo, Modifier.height(110.dp).widthIn(max = 440.dp).background(Color.Transparent), ContentScale.Fit)
+                    else Text(item.displayTitle, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp)
                     item.episodeLabel?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        listOfNotNull(item.productionYear?.toString(), item.officialRating, item.runtimeText, item.communityRating?.let { "★ %.1f".format(it) }).forEach { Chip(it) }
-                        (item.mediaSources?.firstOrNull { it.id == Nav.chosenVersions[item.id] } ?: item.mediaSources?.firstOrNull())?.let { src -> src.mediaStreams?.firstOrNull { it.type == "Video" }?.let { v ->
-                            listOfNotNull(v.height?.let { h -> if (h >= 2000) "4K" else if (h >= 1000) "HD" else null }, v.videoRangeType?.takeIf { it != "SDR" }).forEach { Chip(it, LocalHue.current.copy(alpha = 0.25f)) } } }
-                    }
-                    item.genres?.takeIf { it.isNotEmpty() }?.let { Text(it.take(4).joinToString(" · "), color = Hue.secondaryText) }
-                    item.overview?.let { Text(it, maxLines = 5, overflow = TextOverflow.Ellipsis, color = Hue.text.copy(alpha = 0.88f)) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MetaLine(item, listOfNotNull(seasons.size.takeIf { it > 0 && item.isSeries }?.let { if (it == 1) "1 Season" else "$it Seasons" }))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                         if (item.isPlayable || item.isSeries || item.isAudio) PlayButton({ playOrResume(item) }) {
-                            Icon(Icons.Filled.PlayArrow, null); Text(if ((item.progress ?: 0.0) > 0) " Resume ${item.runTimeTicks?.let { formatLeft(it - item.resumeTicks) } ?: ""}" else " Play")
+                            Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp)); Text(if ((item.progress ?: 0.0) > 0) "  Resume ${item.runTimeTicks?.let { formatLeft(it - item.resumeTicks) } ?: ""}" else "  Play")
                         }
-                        if ((item.progress ?: 0.0) > 0) SoftButton({ Nav.play(item, 0) }) { Icon(Icons.Filled.Replay, null); Text(" From start") }
-                        item.mediaSources?.takeIf { it.size > 1 && item.isPlayable }?.let { VersionPicker(item.id, it) }
+                        if ((item.progress ?: 0.0) > 0) SoftButton({ Nav.play(item, 0) }) { Icon(Icons.Filled.Replay, null, Modifier.size(18.dp)); Text("  From Start") }
                         val played = item.userData?.played == true
-                        SoftButton({ scope.launch { c?.markPlayed(item.id, !played); refresh() } }, padding = PaddingValues(12.dp)) {
-                            Icon(if (played) Icons.Filled.CheckCircle else Icons.Filled.CheckCircleOutline, if (played) "Mark unwatched" else "Mark watched", tint = if (played) LocalHue.current else Hue.text)
-                        }
-                        if (item.isPlayable && !item.isLiveChannel) DesktopDownloadButton(item)
+                        RoundIconButton(if (played) Icons.Filled.CheckCircle else Icons.Filled.Check, if (played) "Mark unwatched" else "Mark watched",
+                            tint = if (played) Accent.color else Hue.text) { scope.launch { c?.markPlayed(item.id, !played); refresh() } }
                         val fav = item.userData?.isFavorite == true
-                        SoftButton({ scope.launch { c?.setFavorite(item.id, !fav); refresh() } }, padding = PaddingValues(12.dp)) {
-                            Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (fav) "Remove from My List" else "Add to My List", tint = if (fav) Hue.coral else Hue.text)
-                        }
-                        if (isAdmin) SoftButton({ editing = true }) { Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Text(" Edit metadata") }
+                        RoundIconButton(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (fav) "Remove from My List" else "Add to My List",
+                            tint = if (fav) Hue.coral else Hue.text) { scope.launch { c?.setFavorite(item.id, !fav); refresh() } }
+                        if (item.isPlayable && !item.isLiveChannel) DesktopDownloadButton(item)
+                        item.mediaSources?.takeIf { it.size > 1 && item.isPlayable }?.let { VersionPicker(item.id, it) }
+                        if (isAdmin) RoundIconButton(Icons.Filled.Edit, "Edit metadata") { editing = true }
                     }
-                    item.progress?.let { ProgressBar(it, Modifier.width(320.dp)) }
+                    item.progress?.let { ProgressBar(it, Modifier.width(300.dp), 3.dp) }
+                }
+            }
+        }
+        // The story on the left, the facts on the right.
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = m, vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                Text(item.overview ?: "", Modifier.weight(1.4f), color = Color(0xFFD5D9E1), style = MaterialTheme.typography.bodyLarge, lineHeight = 24.sp)
+                val people = item.people.orEmpty()
+                val video = item.mediaSources?.firstOrNull()?.mediaStreams?.firstOrNull { it.type == "Video" }
+                val audio = item.mediaSources?.firstOrNull()?.mediaStreams?.firstOrNull { it.type == "Audio" }
+                val facts = listOfNotNull(
+                    people.filter { it.type == "Actor" }.take(3).mapNotNull { it.name }.takeIf { it.isNotEmpty() }?.let { "Starring" to it.joinToString(", ") },
+                    people.filter { it.type == "Director" }.take(2).mapNotNull { it.name }.takeIf { it.isNotEmpty() }?.let { "Director" to it.joinToString(", ") },
+                    item.genres?.takeIf { it.isNotEmpty() }?.let { "Genres" to it.take(4).joinToString(", ") },
+                    audio?.let { "Audio" to (if (it.isAtmos) "Dolby Atmos" else it.displayTitle ?: it.codec?.uppercase() ?: "") },
+                    video?.let { "Quality" to listOfNotNull(video.height?.let { h -> if (h >= 2000) "4K UHD" else if (h >= 1000) "1080p" else "${h}p" },
+                        video.videoRangeType?.takeIf { it != "SDR" }?.let { r -> if (r.startsWith("DOVI")) "Dolby Vision" else r }).joinToString(" · ") },
+                )
+                if (facts.isNotEmpty()) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    facts.forEach { (k, v) -> Row { Text(k, Modifier.width(88.dp), color = Hue.tertiaryText, fontSize = 13.sp); Text(v, fontSize = 13.sp, color = Hue.text) } }
                 }
             }
         }
         if (seasons.isNotEmpty()) {
             item {
-                Row(Modifier.padding(horizontal = 40.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = m, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        ScrollRow(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                            item { Segmented(seasons.map { it to (it.name ?: "Season") }, season ?: seasons.first()) { season = it } }
+                        }
+                    }
                     val pending = episodes.filter { DownloadManager.records[it.id] == null }
                     SoftButton({ pending.forEach { DownloadManager.start(it) } }, enabled = pending.isNotEmpty()) {
-                        Icon(Icons.Filled.Download, null, Modifier.size(18.dp)); Text(if (pending.isEmpty()) " Season downloaded" else " Download season")
+                        Icon(Icons.Filled.Download, null, Modifier.size(16.dp)); Text(if (pending.isEmpty()) "  Season Downloaded" else "  Download Season")
                     }
                     showId?.let { sid ->
                         val rule = DownloadManager.smartRules[sid]
-                        Menu(if (rule == null) "Smart downloads: off" else "Keep next ${rule.count} downloaded", Icons.Filled.AutoMode,
+                        Menu(if (rule == null) "Smart Downloads: Off" else "Smart Downloads: Next ${rule.count}", Icons.Filled.AutoMode,
                             listOf("Off" to { DownloadManager.setSmart(sid, item.seriesName ?: item.name ?: "Show", 0) }) +
                             listOf(1, 3, 5, 10).map { n -> "Next $n unwatched" to { DownloadManager.setSmart(sid, item.seriesName ?: item.name ?: "Show", n) } })
                     }
                 }
             }
-            item {
-                ScrollRow(contentPadding = PaddingValues(horizontal = 40.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(seasons, key = { it.id }) { s ->
-                        val sel = s.id == season?.id
-                        Text(s.name ?: "Season", Modifier.clip(RoundedCornerShape(12.dp)).background(if (sel) LocalHue.current else Hue.card).clickable { season = s }.padding(horizontal = 16.dp, vertical = 9.dp),
-                            color = if (sel) Hue.ink else Hue.text, fontWeight = FontWeight.SemiBold)
-                    }
+            items(episodes.chunked(2), key = { row -> row.first().id }) { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = m, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    row.forEach { ep -> EpisodeCard(ep, Modifier.weight(1f)) }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-            items(episodes, key = { it.id }) { ep ->
-                Row(Modifier.padding(horizontal = 32.dp, vertical = 4.dp).widthIn(max = 1100.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { Nav.play(ep, ep.resumeTicks) }.padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(240.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))) {
-                        RemoteImage(c?.landscapeURL(ep, 500), Modifier.fillMaxSize())
-                        ep.progress?.let { ProgressBar(it, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)) }
-                        WatchedBadge(ep, Modifier.align(Alignment.TopEnd))
+        }
+        val cast = item.people.orEmpty().filter { it.type == "Actor" || it.type == "Director" || it.type == "Writer" }.take(20)
+        if (cast.isNotEmpty()) item {
+            Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShelfTitle("Cast & Crew", Modifier.padding(horizontal = m))
+                ScrollRow(contentPadding = PaddingValues(horizontal = m), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(cast, key = { (it.id ?: "") + it.name + it.type }) { p ->
+                        Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.size(84.dp).clip(CircleShape).background(Hue.control), Alignment.Center) {
+                                Text((p.name ?: "?").take(1), fontWeight = FontWeight.Bold, color = Hue.secondaryText)
+                                if (p.id != null && p.primaryImageTag != null) RemoteImage(c?.imageURL(p.id, maxWidth = 200, tag = p.primaryImageTag), Modifier.fillMaxSize())
+                            }
+                            Text(p.name ?: "", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(p.role?.takeIf { it.isNotBlank() } ?: p.type ?: "", fontSize = 12.sp, color = Hue.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    Column(Modifier.weight(1f).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${ep.indexNumber ?: ""}. ${ep.name ?: ""}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        Text(ep.runtimeText ?: "", color = Hue.secondaryText, style = MaterialTheme.typography.bodySmall)
-                        ep.overview?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Hue.secondaryText) }
-                    }
-                    if (DownloadManager.records[ep.id]?.state == DownloadState.Completed) Icon(Icons.Filled.DownloadDone, "Downloaded", tint = Hue.mint)
-                    IconButton({ Nav.open(ep) }) { Icon(Icons.Filled.Info, "Episode details", tint = Hue.secondaryText) }
                 }
             }
         }
         if (similar.isNotEmpty()) item { Column(Modifier.padding(top = 30.dp)) { Shelf("More Like This") { items(similar, key = { it.id }) { PosterCard(it, { Nav.open(it) }) } } } }
         item { Spacer(Modifier.height(60.dp)) }
+    }
+}
+
+/** An episode on a show's page: picture, number, length, watched / downloaded, name and the start of its story. */
+@Composable
+private fun EpisodeCard(ep: BaseItem, modifier: Modifier) {
+    val c = AppState.client
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Row(modifier.clip(RoundedCornerShape(16.dp)).background(if (hovered) Hue.control else Hue.card.copy(alpha = 0.85f))
+        .border(1.dp, if (hovered) Color.White.copy(alpha = 0.14f) else Hue.hairline, RoundedCornerShape(16.dp))
+        .hoverable(hover).clickable { Nav.play(ep, ep.resumeTicks) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(176.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
+            RemoteImage(c?.landscapeURL(ep, 500), Modifier.fillMaxSize())
+            ep.progress?.let { ProgressBar(it, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp), 3.dp) }
+        }
+        Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("EPISODE ${ep.indexNumber ?: ""}", Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Hue.secondaryText)
+                val downloaded = DownloadManager.records[ep.id]?.state == DownloadState.Completed
+                Text(listOfNotNull(ep.runtimeText, "Watched".takeIf { ep.userData?.played == true }, "Downloaded".takeIf { downloaded }).joinToString(" · "),
+                    fontSize = 12.sp, color = Hue.secondaryText, maxLines = 1)
+            }
+            Text(ep.name ?: "", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ep.overview?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Hue.secondaryText, fontSize = 13.sp, lineHeight = 18.sp) }
+        }
+        if (hovered) RoundIconButton(Icons.Filled.Info, "Episode details", Modifier.padding(start = 8.dp), size = 32.dp) { Nav.open(ep) }
     }
 }
 
@@ -425,51 +487,175 @@ private fun formatLeft(ticks: Long): String { val m = (ticks / 600_000_000L).toI
 
 private val timeFmt = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
 
+private enum class GuideCategory(val label: String, val test: (ProgramInfo) -> Boolean) {
+    All("All", { true }), Movies("Movies", { it.isMovie == true }), Shows("Shows", { it.isSeries == true && it.isMovie != true }),
+    Sports("Sports", { it.isSports == true }), News("News", { it.isNews == true }), Kids("Kids", { it.isKids == true }),
+}
+
+/** Minutes of guide per dp: half an hour is 150 dp wide. */
+private const val GuideDpPerMinute = 5f
+
+/** TV Guide: every channel against time, what's on now picked out, and the program you pick shown big above it. */
 @Composable
 fun LiveTVScreen() {
     var channels by remember { mutableStateOf<List<BaseItem>>(emptyList()) }
     var guide by remember { mutableStateOf<Map<String, List<ProgramInfo>>>(emptyMap()) }
     var loading by remember { mutableStateOf(true) }
     var search by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(GuideCategory.All) }
     var now by remember { mutableStateOf(Instant.now()) }
+    var picked by remember { mutableStateOf<Pair<BaseItem, ProgramInfo?>?>(null) }
     LaunchedEffect(AppState.client) {
         val c = AppState.client ?: return@LaunchedEffect
         channels = runCatching { c.liveChannels() }.getOrDefault(emptyList())
-        guide = runCatching { c.liveGuide(6.0) }.getOrDefault(emptyMap()); loading = false
+        guide = runCatching { c.liveGuide(8.0) }.getOrDefault(emptyMap()); loading = false
     }
-    LaunchedEffect(Unit) { while (true) { delay(60_000); now = Instant.now() } }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = Instant.now() } }
     fun nowOn(ch: BaseItem) = guide[ch.id]?.firstOrNull { (it.start ?: Instant.MAX) <= now && (it.end ?: Instant.MIN) > now } ?: ch.currentProgram
-    fun nextOn(ch: BaseItem) = guide[ch.id]?.firstOrNull { (it.start ?: Instant.MIN) > now }
     val q = search.trim()
-    val list = if (q.isEmpty()) channels else channels.filter { (it.name ?: "").contains(q, true) || (it.channelNumber ?: "").startsWith(q) || (nowOn(it)?.name ?: "").contains(q, true) }
-    Column {
-        PageHeader("Live TV") {
-            OutlinedTextField(search, { search = it }, Modifier.width(320.dp), singleLine = true, placeholder = { Text("Channels or shows") },
-                leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(14.dp))
+    val list = channels.filter { ch ->
+        val n = nowOn(ch)
+        (q.isEmpty() || (ch.name ?: "").contains(q, true) || (ch.channelNumber ?: "").startsWith(q) || guide[ch.id].orEmpty().any { (it.name ?: "").contains(q, true) }) &&
+            (category == GuideCategory.All || (n != null && category.test(n)) || guide[ch.id].orEmpty().any(category.test))
+    }
+    val m = LocalPageMargin.current
+    // The guide starts at the last half hour; ‹ › move it by half an hour.
+    var shift by remember { mutableIntStateOf(0) }
+    val zone = ZoneId.systemDefault()
+    val windowStart = remember(now.epochSecond / 1800, shift) {
+        now.atZone(zone).withSecond(0).withNano(0).let { it.withMinute(if (it.minute >= 30) 30 else 0) }.toInstant().plusSeconds(shift * 1800L)
+    }
+    val hScroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().padding(horizontal = m), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Spacer(Modifier.height(10.dp))
+        PageTitle("TV Guide", if (channels.isEmpty()) null else "${channels.size} Channels · ${timeFmt.format(now)}")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Segmented(GuideCategory.entries.map { it to it.label }, category) { category = it }
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.width(240.dp).clip(RoundedCornerShape(50)).background(Hue.card).border(1.dp, Hue.hairline, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Search, null, Modifier.size(16.dp), tint = Hue.secondaryText)
+                androidx.compose.foundation.text.BasicTextField(search, { search = it }, Modifier.weight(1f).padding(start = 8.dp), singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Hue.text, fontSize = 13.sp, fontFamily = MaterialTheme.typography.bodyMedium.fontFamily),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent.color),
+                    decorationBox = { inner -> Box { if (search.isEmpty()) Text("Filter channels or shows", color = Hue.tertiaryText, fontSize = 13.sp); inner() } })
+            }
+            Row(Modifier.clip(RoundedCornerShape(50)).background(Hue.card).border(1.dp, Hue.hairline, RoundedCornerShape(50)).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).clip(CircleShape).clickable { shift-- }, Alignment.Center) { Icon(Icons.Filled.ChevronLeft, "Earlier", Modifier.size(18.dp)) }
+                Text(if (shift == 0) "Now" else timeFmt.format(windowStart), Modifier.clip(RoundedCornerShape(50)).clickable { shift = 0 }.padding(horizontal = 14.dp, vertical = 6.dp),
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Box(Modifier.size(32.dp).clip(CircleShape).clickable { shift++ }, Alignment.Center) { Icon(Icons.Filled.ChevronRight, "Later", Modifier.size(18.dp)) }
+            }
         }
         when {
             loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            channels.isEmpty() -> Text("No Live TV on this server.", Modifier.padding(24.dp), color = Hue.secondaryText)
-            else -> LazyVerticalGrid(GridCells.Adaptive(460.dp), contentPadding = PaddingValues(24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                gridItems(list, key = { it.id }) { ch ->
-                    val n = nowOn(ch); val next = nextOn(ch)
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Hue.card).border(if (Hue.light) 1.25.dp else 0.dp, Hue.ink.copy(alpha = 0.9f), RoundedCornerShape(18.dp)).clickable { Nav.play(ch) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(104.dp, 64.dp).clip(RoundedCornerShape(12.dp)).background(Hue.wash), Alignment.Center) {
-                            Text((ch.name ?: "TV").take(3).uppercase(), fontWeight = FontWeight.Black, color = Hue.secondaryText)
-                            if (ch.imageTag("Primary") != null) RemoteImage(AppState.client?.imageURL(ch.id, maxWidth = 240, tag = ch.imageTag("Primary")), Modifier.fillMaxSize().padding(8.dp).background(Color.Transparent), ContentScale.Fit)
+            channels.isEmpty() -> Text("No Live TV on this server.", color = Hue.secondaryText)
+            else -> {
+                val sel = picked ?: list.firstOrNull()?.let { it to nowOn(it) }
+                sel?.let { (ch, prog) -> GuideBanner(ch, prog, now) }
+                Column(Modifier.fillMaxWidth().weight(1f).padding(bottom = 16.dp).panelCard(16.dp)) {
+                    // Time ruler.
+                    Row(Modifier.fillMaxWidth().height(40.dp).background(Hue.card), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.width(188.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SectionLabel("Channel", Modifier.weight(1f)); Text(timeFmt.format(now), color = Accent.color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
-                        Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ch.channelNumber?.let { Text(it, fontWeight = FontWeight.Bold, color = LocalHue.current, style = MaterialTheme.typography.labelMedium) }
-                                Text(ch.name ?: "", color = Hue.secondaryText, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hScroll)) {
+                            Box(Modifier.width((GuideDpPerMinute * 60 * 8).dp).fillMaxHeight()) {
+                                (0 until 16).forEach { i ->
+                                    val t = windowStart.plusSeconds(i * 1800L)
+                                    Text(timeFmt.format(t), Modifier.offset(x = (i * 30 * GuideDpPerMinute).dp).padding(start = 10.dp).align(Alignment.CenterStart),
+                                        fontSize = 12.sp, color = Hue.secondaryText, fontWeight = FontWeight.SemiBold)
+                                }
+                                val nowX = ((now.epochSecond - windowStart.epochSecond) / 60f * GuideDpPerMinute)
+                                if (nowX >= 0) Text(timeFmt.format(now), Modifier.offset(x = (nowX - 28).coerceAtLeast(0f).dp).align(Alignment.CenterStart)
+                                    .clip(RoundedCornerShape(50)).background(Accent.color).padding(horizontal = 7.dp, vertical = 2.dp),
+                                    fontSize = 11.sp, color = Hue.ink, fontWeight = FontWeight.Bold)
                             }
-                            Text(n?.name ?: ch.name ?: "Live", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            n?.progress(now)?.let { ProgressBar(it, Modifier.width(220.dp)) }
-                            next?.start?.let { Text("Next ${timeFmt.format(it)} · ${next.name ?: ""}", style = MaterialTheme.typography.bodySmall, color = Hue.secondaryText, maxLines = 1) }
                         }
-                        Icon(Icons.Filled.PlayCircle, "Watch", Modifier.size(30.dp))
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Hue.hairline))
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(list, key = { it.id }) { ch ->
+                            GuideRow(ch, guide[ch.id].orEmpty().ifEmpty { listOfNotNull(ch.currentProgram) }, windowStart, now, hScroll,
+                                selected = sel?.second?.id, onPick = { p -> picked = ch to p }, onPlay = { Nav.play(ch) })
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideBanner(ch: BaseItem, prog: ProgramInfo?, now: Instant) {
+    Row(Modifier.fillMaxWidth().panelCard(18.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Accent.color.copy(alpha = 0.06f))))
+        .padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ch.channelNumber?.let { Text(it, color = Accent.color, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                Text(ch.name ?: "", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                val s = prog?.start; val e = prog?.end
+                if (s != null && e != null) {
+                    val live = s <= now && e > now
+                    val left = java.time.Duration.between(now, e).toMinutes()
+                    Text("·  ${timeFmt.format(s)} – ${timeFmt.format(e)}" + (if (live) " · On Now · " + (if (left >= 60) "${left / 60}h ${left % 60}m left" else "${left}m left") else ""),
+                        color = Hue.secondaryText, fontSize = 13.sp)
+                }
+                prog?.officialRating?.let { MetaBadge(it) }
+                if (prog?.isMovie == true) MetaBadge("MOVIE")
+            }
+            Text(prog?.name ?: ch.name ?: "Live", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            (prog?.overview ?: prog?.episodeTitle)?.let { Text(it, color = Hue.secondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 640.dp)) }
+        }
+        PlayButton({ Nav.play(ch) }) { Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Text("  Watch Live") }
+    }
+}
+
+@Composable
+private fun GuideRow(ch: BaseItem, programs: List<ProgramInfo>, windowStart: Instant, now: Instant, hScroll: androidx.compose.foundation.ScrollState,
+                     selected: String?, onPick: (ProgramInfo) -> Unit, onPlay: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(70.dp)) {
+        Row(Modifier.width(188.dp).fillMaxHeight().clickable(onClickLabel = "Watch ${ch.name}") { onPlay() }.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).background(Hue.control).border(1.dp, Hue.hairline, RoundedCornerShape(9.dp)), Alignment.Center) {
+                Text((ch.name ?: "TV").filter { it.isLetterOrDigit() }.take(4).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Hue.secondaryText)
+                if (ch.imageTag("Primary") != null) RemoteImage(AppState.client?.imageURL(ch.id, maxWidth = 120, tag = ch.imageTag("Primary")),
+                    Modifier.fillMaxSize().background(Hue.control).padding(4.dp), ContentScale.Fit)
+            }
+            Column {
+                ch.channelNumber?.let { Text(it, color = Accent.color, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                Text(ch.name ?: "", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hScroll)) {
+            Box(Modifier.width((GuideDpPerMinute * 60 * 8).dp).fillMaxHeight()) {
+                val windowEnd = windowStart.plusSeconds(8 * 3600L)
+                programs.forEach { p ->
+                    val s = p.start ?: return@forEach; val e = p.end ?: return@forEach
+                    if (e <= windowStart || s >= windowEnd) return@forEach
+                    val from = maxOf(s.epochSecond, windowStart.epochSecond); val to = minOf(e.epochSecond, windowEnd.epochSecond)
+                    val x = (from - windowStart.epochSecond) / 60f * GuideDpPerMinute
+                    val w = (to - from) / 60f * GuideDpPerMinute
+                    val live = s <= now && e > now
+                    val isSel = p.id == selected
+                    val shape = RoundedCornerShape(10.dp)
+                    Column(Modifier.offset(x = x.dp).padding(3.dp).width((w - 6).coerceAtLeast(8f).dp).fillMaxHeight().clip(shape)
+                        .background(if (live) Hue.control else Hue.card)
+                        .border(if (isSel) 1.5.dp else 1.dp, if (isSel) Accent.color else Hue.hairline, shape)
+                        .clickable { if (isSel && live) onPlay() else onPick(p) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.SpaceBetween) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(p.name ?: "", Modifier.weight(1f, fill = false), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.weight(1f))
+                            if (live && w > 120) MetaBadge("LIVE", filled = true) else if (p.isPremiere == true && w > 120) MetaBadge("NEW")
+                        }
+                        Text(listOfNotNull("${timeFmt.format(s)} – ${timeFmt.format(e)}", p.episodeTitle, p.productionYear?.toString()).joinToString(" · "),
+                            fontSize = 12.sp, color = Hue.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (live) p.progress(now)?.let { ProgressBar(it, Modifier.fillMaxWidth(), 2.dp) }
+                    }
+                }
+                val nowX = (now.epochSecond - windowStart.epochSecond) / 60f * GuideDpPerMinute
+                if (nowX >= 0) Box(Modifier.offset(x = nowX.dp).width(2.dp).fillMaxHeight().background(Accent.color.copy(alpha = 0.85f)))
             }
         }
     }
@@ -519,7 +705,7 @@ fun PathScreen(path: String) {
 fun DesktopDownloadButton(item: BaseItem) {
     val rec = DownloadManager.records[item.id]
     SoftButton({ when (rec?.state) { null -> DownloadManager.start(item); DownloadState.Failed -> DownloadManager.retry(item.id); DownloadState.Paused -> DownloadManager.resume(item.id); else -> {} } },
-        padding = PaddingValues(12.dp)) {
+        padding = PaddingValues(10.dp)) {
         when (rec?.state) {
             null -> Icon(Icons.Filled.Download, "Download to this PC")
             DownloadState.Completed -> Icon(Icons.Filled.DownloadDone, "Downloaded", tint = Hue.mint)

@@ -1,6 +1,7 @@
 package com.huefin.desktop.ui
 
 import com.huefin.desktop.core.AppState
+import kotlinx.coroutines.launch
 
 /**
  * For Store screenshots only: HUEFIN_DEMO="server|user|password" signs in on its own, and HUEFIN_DEMO_ROUTE opens a
@@ -17,11 +18,22 @@ object Demo {
 
     /** Called once the signed-in pages are showing. */
     fun open() {
+        // HUEFIN_DEMO_NAV picks the navigation style for this run only (floating, attached, topbar, compact).
+        when (System.getenv("HUEFIN_DEMO_NAV")) {
+            "attached" -> Look.navStyle = Look.NavStyle.Attached
+            "topbar" -> Look.navStyle = Look.NavStyle.TopBar
+            "compact" -> { Look.navStyle = Look.NavStyle.Floating; Look.compact = true }
+            "floating" -> { Look.navStyle = Look.NavStyle.Floating; Look.compact = false }
+        }
         val r = System.getenv("HUEFIN_DEMO_ROUTE") ?: return
         when {
             r == "library" -> Nav.select(Tab.Library)
+            r == "movies" -> AppState.scope.launch {
+                ShellData.load()
+                ShellData.views.firstOrNull { it.collectionType == "movies" }?.let { openLibrary(it) } ?: Nav.select(Tab.Library)
+            }
             r == "live" -> Nav.select(Tab.Live)
-            r == "search" -> Nav.select(Tab.Search)
+            r == "search" -> Look.searchOpen = true
             r == "settings" -> Nav.push(Route.Settings)
             r.startsWith("item:") -> Nav.push(Route.Item(r.removePrefix("item:")))
             r.startsWith("path:") -> Nav.push(Route.Path(r.removePrefix("path:")))

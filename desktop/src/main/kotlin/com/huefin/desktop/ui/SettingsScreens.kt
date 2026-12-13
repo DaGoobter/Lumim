@@ -69,8 +69,10 @@ fun SettingsScreen(nav: NavHostController) {
     LaunchedEffect(tick) { if (tick > 0) { savedNote = true; kotlinx.coroutines.delay(1600); savedNote = false } }
     Box(Modifier.fillMaxSize()) {
     key(tick) {
-    FormScreen("Settings", nav, state = listState) {
-        item {
+    SettingsLayout(listState) {
+        val pane = SettingsPane.selected
+        if (pane == "appearance") appearanceItems()
+        if (pane == "general") item {
             FormSection {
                 FormRow("Huefin Rewind", "Your year of watching, at a glance", Icons.Filled.AutoAwesome, Hue.sun, chevron = true, onClick = { nav.navigate("rewind") })
                 FormDivider()
@@ -83,17 +85,17 @@ fun SettingsScreen(nav: NavHostController) {
                     Icons.Filled.Feedback, Hue.mint, chevron = true, onClick = { showFeedback = true })
             }
         }
-        if (isAdmin) item {
+        if (pane == "general" && isAdmin) item {
             FormSection {
                 FormRow("Server Dashboard", "Now playing, stats, libraries, users, logs", Icons.Filled.Dns, Hue.violet, chevron = true, onClick = { nav.navigate("admin") })
             }
         }
-        if (canFamily) item {
+        if (pane == "general" && canFamily) item {
             FormSection {
                 FormRow("Family", "See what everyone's watching, pause it, send a message", Icons.Filled.FamilyRestroom, Hue.coral, chevron = true, onClick = { nav.navigate("family") })
             }
         }
-        item {
+        if (pane == "accounts") item {
             FormSection("Accounts", "Tap to switch. A PIN (in a profile's ⋮ menu) keeps others, like kids, from opening it on this device; what each profile may watch is set per user on your Jellyfin server (Dashboard → Users → Parental control). Quick Connect approves a code shown on a TV or another device so it signs in as you, no password typing.") {
                 AppState.accounts.forEach { a ->
                     val current = a.key == AppState.session?.key
@@ -118,7 +120,7 @@ fun SettingsScreen(nav: NavHostController) {
                 FormToggle("Ask who's watching on launch", Prefs.bool(Prefs.Keys.askWho, true)) { set(Prefs.Keys.askWho, it) }
             }
         }
-        item {
+        if (pane == "connection") item {
             FormSection("Connection", "At home Huefin talks to your server directly over Wi‑Fi (faster, full quality, no internet needed); everywhere else it uses your remote address. It switches automatically. Leave the home address empty to auto-detect it.") {
                 FormRow("Using", value = if (AppState.route == AppState.Route.Local) "Home network" else "Remote address")
                 FormDivider(); FormRow("Home address check", value = AppState.localStatus)
@@ -129,24 +131,13 @@ fun SettingsScreen(nav: NavHostController) {
                 FormDivider(); FormRow("Check connection now", icon = Icons.Filled.NetworkCheck, iconTint = Hue.sky, onClick = { scope.launch { AppState.refreshRoute() } })
             }
         }
-        item {
+        if (pane == "connection") item {
             var reports by remember { mutableStateOf(com.huefin.desktop.core.PlaybackDiary.enabled) }
             FormSection("Problem reports", "When something won't play, stalls or fails, Huefin sends a short note of what happened to your own Jellyfin server (Dashboard → Logs). Nothing goes anywhere else.") {
                 FormToggle("Send problem reports to my server", reports) { reports = it; com.huefin.desktop.core.PlaybackDiary.setEnabled(it) }
             }
         }
-        item {
-            FormSection("Accent colour", "Used for progress bars, the playhead, sliders and switches. With section colours off, tabs and headings use it too.") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Accent.choices.forEach { c ->
-                        val on = Accent.id == c.id
-                        Box(Modifier.size(40.dp).then(if (on) Modifier.border(3.dp, Color.White, CircleShape).padding(5.dp) else Modifier.padding(5.dp))
-                            .glow(c.color, if (on) 0.6f else 0f, 10.dp).clip(CircleShape).background(c.color)
-                            .clickable(onClickLabel = c.name) { Accent.id = c.id })
-                    }
-                }
-                FormToggle("Section colours on tabs", Accent.sectionColors) { Accent.sectionColors = it }
-            }
+        if (pane == "audio") item {
             FormSection("Subtitles", "How text subtitles look in the Huefin Engine. Styled anime subtitles keep their own look. Takes effect the next time a video starts.") {
                 val st = com.huefin.desktop.core.SubtitleStyle
                 FormPicker("Size", st.size, st.sizes) { st.size = it; tick++ }
@@ -155,7 +146,7 @@ fun SettingsScreen(nav: NavHostController) {
                 FormDivider(); FormPicker("Position", st.position, st.positions) { st.position = it; tick++ }
             }
         }
-        item {
+        if (pane == "playback") item {
             FormSection("Playback", if (AppState.autoQuality) "Huefin tests the connection to your server when it opens and whenever your network changes. When it's fast enough, files play untouched (full quality, HDR); when it isn't, the server sends a lighter stream so playback doesn't stutter. Downloads always use full quality."
                                     else "Keep this at Maximum for untouched Direct Play. Lower it only if remote playback stutters; the server will then re-encode, which loses Dolby Vision. Downloads always use full quality.") {
                 FormToggle("Automatic quality", AppState.autoQuality) { AppState.autoQuality = it; AppState.persistSettings(); tick++ }
@@ -164,7 +155,7 @@ fun SettingsScreen(nav: NavHostController) {
                     AppState.maxBitrate = it; AppState.persistSettings(); tick++ }
             }
         }
-        item {
+        if (pane == "audio") item {
             FormSection("Audio & Subtitles", "Applied automatically when something starts playing; change tracks anytime from the player. Picture-based subtitles are only used when you pick them yourself.") {
                 FormPicker("Audio language", TrackPrefs.audioLanguage, listOf("" to "File default") + TrackPrefs.languages) { TrackPrefs.audioLanguage = it; tick++; com.huefin.desktop.core.TrackPrefsSync.push() }
                 FormDivider()
@@ -173,12 +164,12 @@ fun SettingsScreen(nav: NavHostController) {
                 FormPicker("Subtitle language", TrackPrefs.subtitleLanguage, TrackPrefs.languages) { TrackPrefs.subtitleLanguage = it; tick++; com.huefin.desktop.core.TrackPrefsSync.push() }
             }
         }
-        item {
+        if (pane == "playback") item {
             FormSection("Huefin Engine", "HDR10, HDR10+, HLG and Dolby Vision show as real HDR when Windows HDR is on (Settings → System → Display → Use HDR), and are tone-mapped properly when it's off. Dolby Vision is reshaped from its own metadata, so Profile 5 shows its true colours.") {
                 FormToggle("Send Dolby and DTS untouched to my receiver", Prefs.bool(Prefs.Keys.passthrough)) { set(Prefs.Keys.passthrough, it) }
             }
         }
-        item {
+        if (pane == "playback") item {
             FormSection("Skipping", "Auto-skip shows a \"Watch it\" button during the wait so you can keep an intro you like. Needs intro/credits markers on the server (Intro Skipper plugin).") {
                 FormToggle("Skip intros automatically", Prefs.autoSkipIntro) { set(Prefs.Keys.autoIntro, it) }; FormDivider()
                 FormToggle("Skip recaps automatically", Prefs.autoSkipRecap) { set(Prefs.Keys.autoRecap, it) }; FormDivider()
@@ -188,14 +179,19 @@ fun SettingsScreen(nav: NavHostController) {
                 FormPicker("Jump forward", Prefs.skipForward, listOf(5, 10, 15, 30).map { it to "$it seconds" }) { set(Prefs.Keys.forward, it) }
             }
         }
-        item { DJVoiceSection() }
-        item {
+        if (pane == "audio") item { DJVoiceSection() }
+        if (pane == "downloads") item {
+            FormSection("Downloads", "Downloads play offline in the Huefin Engine at full quality. Smart Downloads (on a show's page) keep the next unwatched episodes saved and remove the ones you've finished.") {
+                FormRow("Open Downloads", icon = Icons.Filled.Download, iconTint = Hue.mint, chevron = true, onClick = { Nav.openRoot(Tab.Downloads, null) })
+            }
+        }
+        if (pane == "about") item {
             FormSection("About") {
                 FormRow("Open-source licences", "Huefin © 2026 DaGoobter. The open-source parts Huefin uses and their licences", Icons.Filled.Info, Hue.sky,
                     chevron = true, onClick = { nav.navigate("licences") })
             }
         }
-        item {
+        if (pane == "about") item {
             FormSection(footer = "Huefin ${JellyfinClient.VERSION} for ${com.huefin.desktop.core.Platform.name} · Downloads stay on this computer after signing out.") {
                 FormRow("Sign Out", icon = Icons.AutoMirrored.Filled.Logout, iconTint = Hue.coral, titleColor = Hue.coral, onClick = { scope.launch { AppState.logout() } })
             }

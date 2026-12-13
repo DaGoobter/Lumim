@@ -184,7 +184,7 @@ private fun PlayerControls(p: PlayerController) {
 
         // Skip intro / up next.
         val skip = p.activeSkip
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = if (show) 130.dp else 40.dp), horizontalAlignment = Alignment.End) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = if (show) 170.dp else 40.dp), horizontalAlignment = Alignment.End) {
             if (skip != null) SectionHue(Hue.coral) { HueButton({ p.skipSegment() }) { Text(p.skipLabel); Icon(Icons.Filled.SkipNext, null) } }
             val next = p.nextEpisode
             if (p.upNextIn != null && next != null) {
@@ -207,32 +207,64 @@ private fun PlayerControls(p: PlayerController) {
 
         AnimatedVisibility(show, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
-                // Top bar.
+                // A soft shade at the top and bottom so the floating controls read over bright pictures.
+                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent))))
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))))
+                // Top: close and the title on the left; how it's playing, the menus and full screen on the right.
                 // Drag any empty part of it to move the window, like a title bar (the picture follows).
-                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent))).dragMovesWindow().padding(20.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ p.close() }) { Icon(Icons.Filled.Close, "Close (Esc)") }
-                    Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                        Text(p.item.displayTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        (p.item.episodeLabel ?: p.item.artistLine)?.let { Text(it, color = HueNight.secondaryText) }
+                Row(Modifier.fillMaxWidth().dragMovesWindow().padding(horizontal = 24.dp, vertical = 22.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RoundIconButton(Icons.Filled.Close, "Close (Esc)", size = 40.dp) { p.close() }
+                    Row(Modifier.glass(RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(p.item.displayTitle, fontWeight = FontWeight.Bold, maxLines = 1)
+                        val sub = p.item.episodeLabel ?: p.item.artistLine ?: listOfNotNull(p.item.productionYear?.toString(), p.item.officialRating).joinToString(" · ").ifEmpty { null }
+                        sub?.let { Text(it, color = HueNight.secondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
                     }
-                    Column(Modifier.padding(end = 12.dp), horizontalAlignment = Alignment.End) {
-                        Text(p.method, style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText)
-                        if (p.pictureInfo.isNotEmpty()) Text(p.pictureInfo, style = MaterialTheme.typography.labelSmall, color = HueNight.secondaryText)
+                    Spacer(Modifier.weight(1f))
+                    if (p.method.isNotEmpty()) Row(Modifier.glass(RoundedCornerShape(50)).clickable { streamInfo = true }.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(Accent.color))
+                        Text(listOf(p.method, p.pictureInfo).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
-                    if (!p.isLive) SpeedMenu(p) { menuOpen = it }
-                    if (p.chapters.size > 1) ChapterMenu(p) { menuOpen = it }
-                    if (!p.isLive) QualityMenu(p) { menuOpen = it }
-                    TrackMenu(p) { menuOpen = it }
-                    SleepMenu(p, now) { menuOpen = it }
-                    MoreMenu(p, onWatchTogether = { watchTogether = true }, onStreamInfo = { streamInfo = true }) { menuOpen = it }
-                    if (!Nav.appFullscreen) IconButton({ Nav.toggleFullscreen() }) { Icon(Icons.Filled.Fullscreen, "Full screen (F)") }
+                    Row(Modifier.glass(RoundedCornerShape(50)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (p.chapters.size > 1) ChapterMenu(p) { menuOpen = it }
+                        if (!p.isLive) QualityMenu(p) { menuOpen = it }
+                        SleepMenu(p, now) { menuOpen = it }
+                        MoreMenu(p, onWatchTogether = { watchTogether = true }, onStreamInfo = { streamInfo = true }) { menuOpen = it }
+                    }
+                    if (!Nav.appFullscreen) RoundIconButton(if (WindowFrame.forPlayer) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Full screen (F)", size = 40.dp) { Nav.toggleFullscreen() }
                 }
-                // Bottom controls.
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
-                    .padding(horizontal = 28.dp, vertical = 18.dp)) {
+                // The dock: volume, transport and the audio/speed/night controls, with the timeline under them.
+                Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp, start = 24.dp, end = 24.dp).widthIn(max = 860.dp).fillMaxWidth()
+                    .glass(RoundedCornerShape(22.dp), Color(0xFF0E1015)).padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton({ p.toggleMute() }) { Icon(if (p.muted || p.volume == 0) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, "Mute (M)", Modifier.size(20.dp)) }
+                            Slider(p.volume.toFloat(), { p.changeVolume(it.toInt()) }, Modifier.width(110.dp), valueRange = 0f..200f,
+                                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White.copy(alpha = 0.85f), inactiveTrackColor = Color.White.copy(alpha = 0.2f)))
+                            Text("${p.volume}%", style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText, modifier = Modifier.padding(start = 8.dp))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (p.item.type == "Episode") IconButton({ p.playPrevious() }) { Icon(Icons.Filled.SkipPrevious, if (p.previousEpisode != null) "Previous episode" else "Back to the start", Modifier.size(22.dp)) }
+                            if (!p.isLive) IconButton({ p.seekBy(-10) }) { Icon(Icons.Filled.Replay10, "Back 10 seconds", Modifier.size(22.dp)) }
+                            Box(Modifier.padding(horizontal = 6.dp).size(46.dp).clip(CircleShape).background(Hue.paper).clickable { p.togglePlay() }, Alignment.Center) {
+                                Icon(if (p.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (p.playing) "Pause" else "Play", Modifier.size(26.dp), tint = Hue.ink)
+                            }
+                            if (!p.isLive) IconButton({ p.seekBy(30) }) { Icon(Icons.Filled.Forward30, "Forward 30 seconds", Modifier.size(22.dp)) }
+                            if (p.item.type == "Episode") IconButton({ p.playNext() }, enabled = p.nextEpisode != null) {
+                                Icon(Icons.Filled.SkipNext, "Next episode", Modifier.size(22.dp), tint = if (p.nextEpisode != null) Color.White else Color.White.copy(alpha = 0.3f))
+                            }
+                        }
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                            TrackMenu(p) { menuOpen = it }
+                            if (!p.isLive) SpeedMenu(p) { menuOpen = it }
+                            IconButton({ p.toggleNightMode() }) { Icon(Icons.Filled.DarkMode, "Night mode (dialogue boost)", Modifier.size(20.dp), tint = if (p.nightMode) Accent.color else Color.White) }
+                        }
+                    }
                     if (!p.isLive) {
                         var drag by remember { mutableStateOf<Float?>(null) }
+                        var remaining by remember { mutableStateOf(true) }
                         val len = p.lengthMs.coerceAtLeast(1)
                         // Scrubbing previews from the server's trickplay images.
                         var thumbs by remember(p.item.id) { mutableStateOf<TrickplayThumbs?>(null) }
@@ -240,31 +272,23 @@ private fun PlayerControls(p: PlayerController) {
                         var thumb by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
                         val dragMs = drag?.let { (it * len).toLong() }
                         LaunchedEffect(dragMs?.div(2000), thumbs) { thumb = if (dragMs != null) thumbs?.thumbnail(dragMs) else null }
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            if (drag != null && dragMs != null) {
-                                val bubbleW = 240.dp
-                                val x = (maxWidth * drag!! - bubbleW / 2).coerceIn(0.dp, (maxWidth - bubbleW).coerceAtLeast(0.dp))
-                                TrickplayBubble(thumb, clock(dragMs), Modifier.width(bubbleW).offset(x = x, y = if (thumb != null) (-170).dp else (-36).dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(clock(dragMs ?: p.positionMs), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.widthIn(min = 56.dp))
+                            BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                                if (drag != null && dragMs != null) {
+                                    val bubbleW = 240.dp
+                                    val x = (maxWidth * drag!! - bubbleW / 2).coerceIn(0.dp, (maxWidth - bubbleW).coerceAtLeast(0.dp))
+                                    TrickplayBubble(thumb, clock(dragMs), Modifier.width(bubbleW).offset(x = x, y = if (thumb != null) (-170).dp else (-36).dp))
+                                }
+                                Slider(drag ?: (p.positionMs.toFloat() / len), { drag = it; scrubbing = true }, onValueChangeFinished = { drag?.let { p.seekTo((it * len).toLong()) }; drag = null; scrubbing = false },
+                                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Accent.color, inactiveTrackColor = Color.White.copy(alpha = 0.22f)))
                             }
-                            Slider(drag ?: (p.positionMs.toFloat() / len), { drag = it; scrubbing = true }, onValueChangeFinished = { drag?.let { p.seekTo((it * len).toLong()) }; drag = null; scrubbing = false },
-                                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Hue.coral, inactiveTrackColor = Color.White.copy(alpha = 0.25f)))
+                            Text(if (remaining) "−" + clock((p.lengthMs - (dragMs ?: p.positionMs)).coerceAtLeast(0)) else clock(p.lengthMs),
+                                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                modifier = Modifier.widthIn(min = 64.dp).clickable { remaining = !remaining })
                         }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!p.isLive) IconButton({ p.seekBy(-10) }) { Icon(Icons.Filled.Replay10, "Back 10 seconds") }
-                        Box(Modifier.size(56.dp).clip(CircleShape).background(Hue.paper).clickable { p.togglePlay() }, Alignment.Center) {
-                            Icon(if (p.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (p.playing) "Pause" else "Play", Modifier.size(32.dp), tint = Hue.ink)
-                        }
-                        if (!p.isLive) IconButton({ p.seekBy(30) }) { Icon(Icons.Filled.Forward30, "Forward 30 seconds") }
-                        if (p.nextEpisode != null) IconButton({ p.playNext() }) { Icon(Icons.Filled.SkipNext, "Next episode") }
-                        Spacer(Modifier.width(12.dp))
-                        if (p.isLive) Text("LIVE", Modifier.clip(RoundedCornerShape(6.dp)).background(Hue.coral).padding(horizontal = 8.dp, vertical = 3.dp), color = Hue.ink, fontWeight = FontWeight.Black)
-                        else Text("${clock(p.positionMs)} / ${clock(p.lengthMs)}", style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.weight(1f))
-                        IconButton({ p.toggleMute() }) { Icon(if (p.muted || p.volume == 0) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, "Mute (M)") }
-                        Slider(p.volume.toFloat(), { p.changeVolume(it.toInt()) }, Modifier.width(140.dp), valueRange = 0f..200f,
-                            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.25f)))
-                        Text("${p.volume}%", style = MaterialTheme.typography.labelSmall, color = HueNight.secondaryText, modifier = Modifier.width(44.dp))
+                    } else Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("LIVE", Modifier.clip(RoundedCornerShape(6.dp)).background(Accent.color).padding(horizontal = 8.dp, vertical = 3.dp), color = Hue.ink, fontWeight = FontWeight.Black)
                     }
                 }
             }
@@ -288,7 +312,9 @@ private fun SpeedMenu(p: PlayerController, onOpen: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     fun label(s: Double) = if (s == 1.0) "Normal" else "${"%.2f".format(java.util.Locale.US, s).trimEnd('0').trimEnd('.')}×"
     Box {
-        IconButton({ open = true; onOpen(true) }) { Icon(Icons.Filled.Speed, "Speed · ${label(p.speed)}", tint = if (p.speed != 1.0) Hue.sun else Color.White) }
+        TextButton({ open = true; onOpen(true) }, colors = ButtonDefaults.textButtonColors(contentColor = if (p.speed != 1.0) Accent.color else Color.White)) {
+            Icon(Icons.Filled.Speed, null, Modifier.size(18.dp)); Text(" ${"%.2f".format(java.util.Locale.US, p.speed).trimEnd('0').trimEnd('.')}×", fontWeight = FontWeight.SemiBold)
+        }
         DropdownMenu(open, { open = false; onOpen(false) }) {
             MenuHeader("Speed")
             listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0).forEach { s ->
@@ -417,7 +443,9 @@ private fun SleepMenu(p: PlayerController, now: Long, onOpen: (Boolean) -> Unit)
 private fun TrackMenu(p: PlayerController, onOpen: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true; onOpen(true) }) { Icon(Icons.Filled.ClosedCaption, "Audio and subtitles") }
+        TextButton({ open = true; onOpen(true) }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
+            Icon(Icons.Filled.ClosedCaption, null, Modifier.size(18.dp)); Text(" Audio & CC", fontWeight = FontWeight.SemiBold)
+        }
         DropdownMenu(open, { open = false; onOpen(false) }, Modifier.heightIn(max = 520.dp)) {
             Text("Audio", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium, color = HueNight.secondaryText)
             p.audioTracks.forEach { t -> DropdownMenuItem({ Text((if (t.id == p.audioTrack) "✓  " else "     ") + t.label) }, { p.userPickedAudio(t); open = false; onOpen(false) }) }

@@ -1,6 +1,8 @@
 package com.huefin.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,7 +29,7 @@ fun FormScreen(title: String, nav: NavHostController?, actions: @Composable RowS
                state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
                content: LazyListScope.() -> Unit) {
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar(title, nav, actions) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(LocalHue.current.copy(alpha = 0.16f), Hue.night, Hue.night))), state = state,
+        LazyColumn(Modifier.fillMaxSize(), state = state,
             contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
@@ -35,9 +37,9 @@ fun FormScreen(title: String, nav: NavHostController?, actions: @Composable RowS
 
 @Composable
 fun FormSection(title: String? = null, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 14.dp)) {
-        title?.let { Eyebrow(it, Hue.secondaryText); Spacer(Modifier.height(8.dp)) }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Hue.card), content = content)
+    Column(Modifier.widthIn(max = 860.dp).fillMaxWidth().padding(top = 14.dp)) {
+        title?.let { Text(it.uppercase(), color = Hue.secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, modifier = Modifier.padding(start = 4.dp)); Spacer(Modifier.height(10.dp)) }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Hue.card).border(1.dp, Hue.hairline, RoundedCornerShape(16.dp)), content = content)
         footer?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hue.secondaryText, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) }
     }
 }
@@ -61,7 +63,7 @@ fun FormRow(title: String, subtitle: String? = null, icon: ImageVector? = null, 
 @Composable
 fun FormToggle(title: String, checked: Boolean, subtitle: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     FormRow(title, subtitle, onClick = if (enabled) ({ onChange(!checked) }) else null) {
-        Switch(checked, onChange, enabled = enabled, colors = SwitchDefaults.colors(checkedTrackColor = LocalHue.current, checkedThumbColor = Hue.ink))
+        Switch(checked, onChange, enabled = enabled, colors = SwitchDefaults.colors(checkedTrackColor = Accent.color, checkedThumbColor = Hue.ink, uncheckedTrackColor = Hue.control))
     }
 }
 

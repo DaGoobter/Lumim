@@ -59,18 +59,22 @@ object Hue {
     @Suppress("UNUSED_PARAMETER") fun setLook(night: Boolean) {}
 
     /** Dark text on a coloured or white fill. */
-    val ink = Color(0xFF07060F)
+    val ink = Color(0xFF090A0D)
     /** "Cloud": the white of the main buttons. */
-    val paper = Color(0xFFF6F4FF)
-    /** Abyss: the page background. */
-    val night = Color(0xFF07060F)
-    /** Deep: cards, menus, sheets. */
-    val card = Color(0xFF141230)
+    val paper = Color(0xFFF4F5F7)
+    /** Cinema Neutral Dark: the window background. */
+    val night = Color(0xFF090A0D)
+    /** The content panel beside the sidebar. */
+    val panel = Color(0xFF0D0F14)
+    /** Cards, menus, sheets. */
+    val card = Color(0xFF12141A)
+    /** Buttons and fields on a card. */
+    val control = Color(0xFF1A1D25)
     val hairline = Color.White.copy(alpha = 0.08f)
-    /** Haze. */
-    val secondaryText = Color(0xFFB9B4D6)
-    val text = Color(0xFFF6F4FF)
-    val wash = Color.White.copy(alpha = 0.07f)
+    val secondaryText = Color(0xFF9CA3B2)
+    val tertiaryText = Color(0xFF7C8496)
+    val text = Color(0xFFF4F5F7)
+    val wash = Color.White.copy(alpha = 0.06f)
 
     val home = coral; val library = sky; val live = sun; val downloads = mint; val search = amber; val music = violet
 
@@ -94,17 +98,18 @@ object HueNight {
  */
 object Accent {
     data class Choice(val id: String, val name: String, val color: Color)
-    val choices = listOf(Choice("sky", "Sky", Hue.sky), Choice("mint", "Mint", Hue.mint), Choice("coral", "Coral", Hue.coral),
-        Choice("violet", "Violet", Hue.violet), Choice("amber", "Amber", Hue.amber), Choice("sun", "Sun", Hue.sun))
+    // "sky" keeps its old id so a colour picked before the redesign carries over (it is Ice now).
+    val choices = listOf(Choice("sky", "Ice", Color(0xFF7CC4FA)), Choice("amber", "Amber", Color(0xFFE8A84C)), Choice("coral", "Coral", Color(0xFFE85D75)),
+        Choice("mint", "Mint", Color(0xFF4CC99B)), Choice("violet", "Violet", Color(0xFF9B82F6)), Choice("mono", "Mono", Color(0xFFE4E7EC)))
     private var idState by androidx.compose.runtime.mutableStateOf(runCatching { Prefs.string("huefin.accent") }.getOrNull() ?: "sky")
-    private var sectionsState by androidx.compose.runtime.mutableStateOf(runCatching { Prefs.bool("huefin.sectionColors", true) }.getOrDefault(true))
+    private var sectionsState by androidx.compose.runtime.mutableStateOf(runCatching { Prefs.bool("huefin.sectionColors2", false) }.getOrDefault(false))
     var id: String
         get() = idState
         set(v) { idState = v; Prefs.set("huefin.accent", v) }
     var sectionColors: Boolean
         get() = sectionsState
-        set(v) { sectionsState = v; Prefs.set("huefin.sectionColors", v) }
-    val color: Color get() = choices.firstOrNull { it.id == idState }?.color ?: Hue.sky
+        set(v) { sectionsState = v; Prefs.set("huefin.sectionColors2", v) }
+    val color: Color get() = (choices.firstOrNull { it.id == idState } ?: choices.first()).color
 }
 
 /** The hue of the section you're in. */
@@ -128,9 +133,9 @@ fun SectionHue(color: Color, content: @Composable () -> Unit) {
 @Composable
 fun HuefinTheme(dark: Boolean = false, seeThrough: Boolean = false, content: @Composable () -> Unit) {
     val scheme = darkColorScheme(
-        primary = Hue.coral, onPrimary = Hue.ink, secondary = Hue.coral,
+        primary = Accent.color, onPrimary = Hue.ink, secondary = Accent.color,
         background = Hue.night, surface = Hue.night, surfaceVariant = Hue.card, surfaceContainer = Hue.card,
-        surfaceContainerHigh = Color(0xFF1C1840), surfaceContainerHighest = Color(0xFF221E4A), onSurface = Hue.text,
+        surfaceContainerHigh = Hue.control, surfaceContainerHighest = Color(0xFF20232C), onSurface = Hue.text,
         onSurfaceVariant = Hue.secondaryText, onBackground = Hue.text, outline = Color.White.copy(alpha = 0.2f),
     )
     MaterialTheme(colorScheme = scheme, typography = windowsTypography()) {
@@ -158,17 +163,17 @@ fun HueButton(
     val light = glow ?: hue
     Row(
         modifier
-            .defaultMinSize(minHeight = 50.dp)
-            .graphicsLayer { val k = if (pressed) 0.97f else if (hovered) 1.03f else 1f; scaleX = k; scaleY = k }
-            .glow(light, if (!enabled) 0f else if (hovered) 0.85f else 0.6f)
+            .defaultMinSize(minHeight = 42.dp)
+            .graphicsLayer { val k = if (pressed) 0.97f else if (hovered) 1.02f else 1f; scaleX = k; scaleY = k }
+            .glow(light, if (!enabled || glow == null) 0f else if (hovered) 0.35f else 0.2f)
             .background(if (enabled) bg else bg.copy(alpha = 0.4f), ButtonShape)
             .hoverable(interaction)
             .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 26.dp, vertical = 13.dp),
+            .padding(horizontal = 22.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Hue.ink) {
-            androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)) { content() }
+            androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)) { content() }
         }
     }
 }
@@ -176,20 +181,20 @@ fun HueButton(
 /** The main button (Play, Resume): Cloud white, glowing in the section's hue. */
 @Composable
 fun PlayButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
-    HueButton(onClick, modifier, fill = Hue.paper, glow = LocalHue.current, content = content)
+    HueButton(onClick, modifier, fill = Hue.paper, glow = Color.White, content = content)
 
 /** The quiet button: frosted glass with a faint edge. */
 @Composable
 fun SoftButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-               padding: PaddingValues = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+               padding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                content: @Composable RowScope.() -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Row(
         modifier
-            .defaultMinSize(minHeight = 50.dp)
-            .background(Color.White.copy(alpha = if (hovered) 0.16f else 0.08f), ButtonShape)
-            .border(1.dp, Color.White.copy(alpha = if (hovered) 0.32f else 0.2f), ButtonShape)
+            .defaultMinSize(minHeight = 42.dp, minWidth = 42.dp)
+            .background(Color(0xFF14161C).copy(alpha = if (hovered) 0.92f else 0.72f), ButtonShape)
+            .border(1.dp, Color.White.copy(alpha = if (hovered) 0.22f else 0.12f), ButtonShape)
             .hoverable(interaction)
             .clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(padding),
@@ -215,7 +220,7 @@ fun Modifier.glow(color: Color, strength: Float = 0.6f, radius: androidx.compose
 
 @Composable
 fun Eyebrow(text: String, color: Color = LocalHue.current) =
-    Text(text.uppercase(), color = color, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
+    Text(text.uppercase(), color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
 
 /** Sora, the same font as the Apple TV and iPhone apps (bundled; OFL licence in resources/fonts). */
 private val Sora = androidx.compose.ui.text.font.FontFamily(

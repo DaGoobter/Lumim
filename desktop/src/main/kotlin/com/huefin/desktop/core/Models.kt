@@ -28,6 +28,7 @@ val JellyfinJson = Json {
 @Serializable data class QuickConnectState(val secret: String, val code: String? = null, val authenticated: Boolean? = null)
 @Serializable data class ItemsResult(val items: List<BaseItem> = emptyList(), val totalRecordCount: Int? = null)
 @Serializable data class NameId(val name: String? = null, val id: String)
+@Serializable data class PersonInfo(val name: String? = null, val id: String? = null, val role: String? = null, val type: String? = null, val primaryImageTag: String? = null)
 @Serializable data class ProgramsResult(val items: List<ProgramInfo> = emptyList())
 
 @Serializable
@@ -134,6 +135,15 @@ data class ProgramInfo(
     val channelId: String? = null,
     val startDate: String? = null,
     val endDate: String? = null,
+    val officialRating: String? = null,
+    val productionYear: Int? = null,
+    val isMovie: Boolean? = null,
+    val isSeries: Boolean? = null,
+    val isSports: Boolean? = null,
+    val isNews: Boolean? = null,
+    val isKids: Boolean? = null,
+    val isPremiere: Boolean? = null,
+    val genres: List<String>? = null,
 ) {
     val start: Instant? get() = startDate?.let(::parseJellyfinDate)
     val end: Instant? get() = endDate?.let(::parseJellyfinDate)
@@ -191,6 +201,7 @@ data class BaseItem(
     val channelNumber: String? = null,
     val currentProgram: ProgramInfo? = null,
     val path: String? = null,
+    val people: List<PersonInfo>? = null,
 ) {
     val isPlayable get() = type in setOf("Movie", "Episode", "Video", "MusicVideo", "TvChannel")
     val isLiveChannel get() = type == "TvChannel"

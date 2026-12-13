@@ -90,12 +90,12 @@ private fun sizedURL(url: String, w: Int, h: Int, crop: Boolean): String {
 
 @Composable
 fun ProgressBar(value: Double, modifier: Modifier = Modifier, height: Dp = 4.dp) {
-    Box(modifier.height(height).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))) {
+    Box(modifier.height(height).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(value.toFloat().coerceIn(0f, 1f)).clip(CircleShape).background(Accent.color))
     }
 }
 
-private val CardShape = RoundedCornerShape(16.dp)
+private val CardShape = RoundedCornerShape(14.dp)
 
 @Composable
 fun WatchedBadge(item: BaseItem, modifier: Modifier = Modifier) {
@@ -129,7 +129,12 @@ fun LandscapeCard(item: BaseItem, onClick: () -> Unit, width: Dp = 240.dp, subti
     Column(Modifier.width(w).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).outlined(16.dp)) {
             RemoteImage(c?.landscapeURL(item), Modifier.fillMaxSize())
-            item.progress?.let { ProgressBar(it, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp)) }
+            item.progress?.let { ProgressBar(it, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), 3.dp) }
+        }
+        if ((item.progress ?: 0.0) > 0) item.runTimeTicks?.let { t ->
+            val m = ((t - item.resumeTicks) / 600_000_000L).toInt().coerceAtLeast(1)
+            Text("CONTINUE · " + (if (m >= 60) "${m / 60}H ${m % 60}M LEFT" else "${m}M LEFT"), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp, color = Hue.secondaryText, modifier = Modifier.padding(top = 4.dp))
         }
         Text(item.displayTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         (subtitle ?: item.episodeLabel ?: item.productionYear?.toString())?.let {
@@ -156,17 +161,18 @@ fun SquareCard(item: BaseItem, onClick: () -> Unit, width: Dp = 130.dp, circle: 
 
 @Composable
 fun ShelfTitle(title: String, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(8.dp).glow(LocalHue.current, 0.8f, 8.dp).background(LocalHue.current, CircleShape))
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Hue.secondaryText)
     }
 }
 
 @Composable
 fun Shelf(title: String, content: LazyListScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ShelfTitle(title, Modifier.padding(horizontal = PageMargin))
-        ScrollRow(contentPadding = PaddingValues(horizontal = PageMargin, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), content = content)
+    val margin = LocalPageMargin.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ShelfTitle(title, Modifier.padding(horizontal = margin))
+        ScrollRow(contentPadding = PaddingValues(horizontal = margin, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), content = content)
     }
 }
 
@@ -196,30 +202,35 @@ fun Avatar(name: String, size: Dp = 36.dp, color: Color = LocalHue.current) {
 
 /** The left and right margin of pages on a big screen (same as the Apple TV app's safe area). */
 val PageMargin = 64.dp
+/** Page side margin: smaller beside the sidebar (the panel already sits in from the window's edge). */
+val LocalPageMargin = compositionLocalOf { PageMargin }
 
 @Composable
 fun VSpace(h: Dp) = Spacer(Modifier.height(h))
 
-/** The Huefin logo: a white "h" with all six colours glowing behind it (the app icon). */
+/**
+ * The Huefin logo: a white "h" on a dark tile whose edges glow with the same slowly turning rainbow as the selected
+ * section (the eclipse). [animated] false keeps it still (tiny copies, screenshots).
+ */
 @Composable
-fun HuefinMark(size: Dp, tile: Boolean = true) {
+fun HuefinMark(size: Dp, tile: Boolean = true, animated: Boolean = true) {
+    val turn = if (animated) eclipseTurn() else null
     androidx.compose.foundation.Canvas(Modifier.size(size).clip(RoundedCornerShape(size * 0.23f))) {
         val k = this.size.width / 100f
-        if (tile) drawRect(Hue.night)
-        // Soft colour blobs (the blur of the icon, drawn as fading circles).
-        listOf(Triple(Hue.coral, 34f to 30f, 30f), Triple(Hue.amber, 64f to 28f, 26f), Triple(Hue.sun, 72f to 52f, 22f),
-            Triple(Hue.mint, 58f to 74f, 27f), Triple(Hue.sky, 34f to 70f, 29f), Triple(Hue.violet, 48f to 50f, 28f)).forEach { (c, at, r) ->
-            val centre = androidx.compose.ui.geometry.Offset(at.first * k, at.second * k)
-            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.85f), c.copy(alpha = 0f)), center = centre, radius = r * k * 1.4f), r * k * 1.4f, centre)
+        if (tile) {
+            drawRect(eclipseBrush(turn?.value ?: 0.08f, center))
+            // A dark middle, so the colours ring the edge like an eclipse and the h stays crisp.
+            drawRect(Brush.radialGradient(0f to Color(0xFF0B0D12).copy(alpha = 0.92f), 0.55f to Color(0xFF0B0D12).copy(alpha = 0.6f),
+                1f to Color(0xFF0B0D12).copy(alpha = 0.1f), center = center, radius = this.size.width * 0.78f))
         }
         val h = androidx.compose.ui.graphics.Path().apply {
-            moveTo(36 * k, 16 * k); lineTo(36 * k, 84 * k)
+            moveTo(36 * k, 18 * k); lineTo(36 * k, 82 * k)
             moveTo(36 * k, 58 * k); cubicTo(36 * k, 44 * k, 46 * k, 38 * k, 54 * k, 38 * k)
-            cubicTo(63 * k, 38 * k, 66 * k, 45 * k, 66 * k, 54 * k); lineTo(66 * k, 84 * k)
+            cubicTo(63 * k, 38 * k, 66 * k, 45 * k, 66 * k, 54 * k); lineTo(66 * k, 82 * k)
         }
         val round = androidx.compose.ui.graphics.StrokeCap.Round; val join = androidx.compose.ui.graphics.StrokeJoin.Round
-        drawPath(h, Color.White.copy(alpha = 0.3f), style = androidx.compose.ui.graphics.drawscope.Stroke(17 * k, cap = round, join = join))
-        drawPath(h, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(12 * k, cap = round, join = join))
+        drawPath(h, Color.Black.copy(alpha = 0.35f), style = androidx.compose.ui.graphics.drawscope.Stroke(15 * k, cap = round, join = join))
+        drawPath(h, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(11.5f * k, cap = round, join = join))
     }
 }
 

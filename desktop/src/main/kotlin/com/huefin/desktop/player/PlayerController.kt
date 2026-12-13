@@ -124,6 +124,8 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
     var subtitleTrack by mutableStateOf(-1); private set
     var segments by mutableStateOf<List<MediaSegment>>(emptyList()); private set
     var nextEpisode by mutableStateOf<BaseItem?>(null); private set
+    /** The episode before this one (the player's ⏮ button). */
+    var previousEpisode by mutableStateOf<BaseItem?>(null); private set
     var upNextIn by mutableStateOf<Int?>(null); private set
     var method by mutableStateOf(""); private set
     /** The file being played and how (Stream info). */
@@ -256,7 +258,8 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
             pendingSubs = emptyList()
             open(f.absolutePath, ticks)
             lengthMs = (target.runTimeTicks ?: 0) / 10_000
-            client?.let { c -> runCatching { segments = c.mediaSegments(target.id); nextEpisode = if (target.type == "Episode") c.episodeAfter(target) else null } }
+            client?.let { c -> runCatching { segments = c.mediaSegments(target.id); nextEpisode = if (target.type == "Episode") c.episodeAfter(target) else null
+                previousEpisode = if (target.type == "Episode") c.episodeBefore(target) else null } }
             return
         }
         val c = client ?: run { error = "Not connected to your server."; return }
@@ -304,6 +307,7 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
         segments = if (target.isLiveChannel) emptyList() else c.mediaSegments(target.id)
         chapters = if (target.isLiveChannel) emptyList() else runCatching { c.playbackExtras(target.id).chapters.orEmpty() }.getOrDefault(emptyList())
         nextEpisode = if (target.type == "Episode") c.episodeAfter(target) else null
+        previousEpisode = if (target.type == "Episode") runCatching { c.episodeBefore(target) }.getOrNull() else null
     }
 
     private fun tracks(m: Mpv, type: String): List<Pair<TrackChoice, Boolean>> {
@@ -406,6 +410,16 @@ class PlayerController(start: BaseItem, private val startTicks: Long, startVersi
         upNextIn = null; upNextDismissed = true
         report("Sessions/Playing/Stopped", true)
         scope.launch { try { load(next, next.resumeTicks.takeIf { (next.progress ?: 0.0) < 0.9 } ?: 0) } finally { switching = false } }
+    }
+    /** ⏮: back to the start of this episode if it's been playing a while, otherwise the episode before. */
+    fun playPrevious() {
+        if (positionMs > 15_000 || previousEpisode == null) { seekTo(0); return }
+        val prev = previousEpisode ?: return
+        if (switching) return
+        switching = true
+        upNextIn = null
+        report("Sessions/Playing/Stopped", true)
+        scope.launch { try { load(prev, 0) } finally { switching = false } }
     }
     private var switching = false
     private fun onFinished() {

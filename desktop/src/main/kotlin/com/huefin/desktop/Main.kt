@@ -1,6 +1,8 @@
 package com.huefin.desktop
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -55,6 +57,8 @@ fun main() {
                 when {
                     p != null -> Nav.playerKey(e.key)
                     e.key == Key.F11 -> { Nav.changeAppFullscreen(!Nav.appFullscreen); true }
+                    e.key == Key.K && (e.isCtrlPressed || e.isMetaPressed) -> { com.huefin.desktop.ui.Look.searchOpen = !com.huefin.desktop.ui.Look.searchOpen; true }
+                    e.key == Key.Escape && com.huefin.desktop.ui.Look.searchOpen -> { com.huefin.desktop.ui.Look.searchOpen = false; true }
                     e.key == Key.Escape && Nav.canGoBack -> { Nav.back(); true }
                     else -> false
                 }

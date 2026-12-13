@@ -19,6 +19,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -63,6 +64,13 @@ object Nav {
     fun open(item: BaseItem) = push(Route.Item(item.id, item))
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun select(t: Tab) { if (t == tab) { val s = stacks.getValue(t); while (s.size > 1) s.removeAt(s.lastIndex) } else tab = t }
+    /** A section from its very start, optionally with one page opened on it (a library from the sidebar). */
+    fun openRoot(t: Tab, r: Route?) {
+        tab = t
+        val s = stacks.getValue(t)
+        while (s.size > 1) s.removeAt(s.lastIndex)
+        r?.let { s.add(it) }
+    }
     fun reset() { Tab.entries.forEach { t -> stacks.getValue(t).apply { clear(); add(Route.Root) } }; tab = Tab.Home }
 
     /** The version (4K, 1080p, ...) picked on a title's page, by item id; Play uses it. */
@@ -165,27 +173,53 @@ private fun MainScaffold() {
     }
     if (profiles) { ProfilePickerDialog(atLaunch = launchLocked) { profiles = false; launchLocked = false }; return }
     PinGate(inPicker = false)
-    // Laid out like the Apple TV app: the page fills the whole window and the sections float along the top.
-    // Home's backdrop runs underneath them, edge to edge; other pages start just below.
-    Box(Modifier.fillMaxSize()) {
-        val r = Nav.stack.last()
-        val underBar = r == Route.Root && Nav.tab == Tab.Home
-        SectionHue(Nav.tab.hue) {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth().padding(top = if (underBar) 0.dp else TopBarHeight)) {
-                    when (r) {
-                        Route.Root -> when (Nav.tab) {
-                            Tab.Home -> HomeScreen(); Tab.Library -> LibrariesScreen(); Tab.Live -> LiveTVScreen(); Tab.Downloads -> DownloadsScreen(nav); Tab.Search -> SearchScreen(nav)
-                        }
-                        is Route.Item -> key(r.id) { ItemScreen(r.id, r.preview) }
-                        Route.Settings -> SettingsScreen(nav)
-                        is Route.Path -> key(r.path) { PathScreen(r.path) }
+    LaunchedEffect(AppState.client) { ShellData.load() }
+    // Laid out like the redesign: a floating glass sidebar beside a rounded content panel (or the sidebar docked to the
+    // window's edge, or the sections in a floating capsule along the top). Search opens over everything (Spotlight).
+    SectionHue(Nav.tab.hue) {
+        Box(Modifier.fillMaxSize().then(if (Look.searchOpen) Modifier.blur(14.dp) else Modifier)) {
+            when (Look.navStyle) {
+                Look.NavStyle.Floating -> Row(Modifier.fillMaxSize().padding(12.dp)) {
+                    Sidebar(attached = false)
+                    if (Look.compact) Spacer(Modifier.width(12.dp)) else SidebarResizeHandle(Modifier.width(12.dp).fillMaxHeight())
+                    val shape = RoundedCornerShape(18.dp)
+                    Box(Modifier.weight(1f).fillMaxHeight().clip(shape).background(Hue.panel).border(1.dp, Color.White.copy(alpha = 0.06f), shape)) {
+                        CompositionLocalProvider(LocalPageMargin provides 28.dp) { PageContent(0.dp) }
                     }
                 }
-                MiniPlayer()
+                Look.NavStyle.Attached -> Row(Modifier.fillMaxSize()) {
+                    Sidebar(attached = true)
+                    Box(Modifier.weight(1f).fillMaxHeight().background(Hue.night)) {
+                        CompositionLocalProvider(LocalPageMargin provides 36.dp) { PageContent(0.dp) }
+                    }
+                }
+                Look.NavStyle.TopBar -> Box(Modifier.fillMaxSize()) {
+                    val underBar = Nav.stack.last() == Route.Root && Nav.tab == Tab.Home
+                    CompositionLocalProvider(LocalPageMargin provides 48.dp) { PageContent(if (underBar) 0.dp else TopBarHeight) }
+                    TopNav(overArt = underBar)
+                }
             }
         }
-        TopBar(overArt = underBar)
+        if (Look.searchOpen) Spotlight()
+    }
+}
+
+/** The page you're on, with the mini player under it. */
+@Composable
+private fun PageContent(top: androidx.compose.ui.unit.Dp) {
+    val r = Nav.stack.last()
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth().padding(top = top)) {
+            when (r) {
+                Route.Root -> when (Nav.tab) {
+                    Tab.Home -> HomeScreen(); Tab.Library -> LibrariesScreen(); Tab.Live -> LiveTVScreen(); Tab.Downloads -> DownloadsScreen(nav); Tab.Search -> SearchScreen(nav)
+                }
+                is Route.Item -> key(r.id) { ItemScreen(r.id, r.preview) }
+                Route.Settings -> SettingsScreen(nav)
+                is Route.Path -> key(r.path) { PathScreen(r.path) }
+            }
+        }
+        MiniPlayer()
     }
 }
 
@@ -262,60 +296,14 @@ private fun WindowBarButton(icon: ImageVector, label: String, danger: Boolean = 
     }
 }
 
-/** The logo, the sections in a floating glass pill, and you (settings). */
-@Composable
-private fun TopBar(overArt: Boolean) {
-    Row(
-        Modifier.fillMaxWidth().height(TopBarHeight)
-            .background(if (overArt) Brush.verticalGradient(listOf(Hue.night.copy(alpha = 0.75f), Color.Transparent)) else Brush.verticalGradient(listOf(Hue.night, Hue.night)))
-            // Works like a title bar: drag any empty part of it to move (and snap) the window, double-click to switch
-            // between full screen and a window. The double-click sits outside the drag so the drag still sees the press.
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { Nav.changeAppFullscreen(!WindowFrame.full) }) }
-            .dragMovesWindow()
-            .padding(horizontal = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.clip(RoundedCornerShape(10.dp)).clickable { Nav.select(Tab.Home) }) { HuefinMark(38.dp) }
-            Wordmark(24.sp)
-        }
-        Row(
-            Modifier.clip(RoundedCornerShape(50)).background(Hue.card.copy(alpha = 0.72f)).border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(50)).padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Tab.entries.forEach { t ->
-                val sel = t == Nav.tab && Nav.stack.lastOrNull() != Route.Settings
-                val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                val hovered by hover.collectIsHoveredAsState()
-                Row(
-                    Modifier.then(if (sel) Modifier.glow(t.hue, 0.45f) else Modifier)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (sel) t.hue.copy(alpha = 0.2f) else if (hovered) Color.White.copy(alpha = 0.08f) else Color.Transparent)
-                        .hoverable(hover).clickable { Nav.select(t) }
-                        .padding(horizontal = 18.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(t.hue))
-                    Text(t.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                        color = if (sel || hovered) Hue.text else Color(0xFFD6D2EC))
-                }
-            }
-        }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            val name = AppState.session?.userName ?: "?"
-            Box(Modifier.clip(CircleShape).clickable { if (Nav.stack.lastOrNull() != Route.Settings) Nav.push(Route.Settings) }.glow(Nav.tab.hue, 0.35f)) {
-                Avatar(name, 42.dp, Nav.tab.hue)
-            }
-        }
-    }
-}
-
 /** A page title with a back arrow when there's somewhere to go back to. */
 @Composable
 fun PageHeader(title: String, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 20.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (Nav.stack.size > 1) IconButton({ Nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } else Spacer(Modifier.width(8.dp))
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f).padding(start = 4.dp))
+    val m = LocalPageMargin.current
+    Row(Modifier.fillMaxWidth().padding(start = m - 8.dp, end = m - 8.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (Nav.stack.size > 1) RoundIconButton(Icons.Filled.ChevronLeft, "Back", size = 38.dp) { Nav.back() }
+        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
         actions()
     }
 }

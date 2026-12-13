@@ -1,6 +1,9 @@
 package com.huefin.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,7 +64,11 @@ private val groups = listOf("Movies" to listOf("Movie"), "Shows" to listOf("Seri
     "Albums" to listOf("MusicAlbum"), "Songs" to listOf("Audio"), "Books" to listOf("Book", "AudioBook"), "Playlists" to listOf("Playlist"))
 
 @Composable
-fun SearchScreen(nav: NavHostController) {
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+fun SearchScreen(nav: NavHostController, spotlight: Boolean = false) {
+    var scope0 by remember { mutableStateOf("All") }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<BaseItem>>(emptyList()) }
     var requestable by remember { mutableStateOf<List<Seerr.Result>>(emptyList()) }
@@ -87,6 +94,38 @@ fun SearchScreen(nav: NavHostController) {
         if (Seerr.isConfigured) requestable = Seerr.search(t).filter { it.status != 5 }
     }
 
+    val m = LocalPageMargin.current
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        item {
+            Column(Modifier.padding(start = m, end = m, top = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Hue.control.copy(alpha = 0.8f))
+                    .border(1.dp, Accent.color.copy(alpha = 0.45f), RoundedCornerShape(16.dp)).padding(start = 16.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Search, null, tint = Hue.secondaryText)
+                    androidx.compose.foundation.text.BasicTextField(query, { query = it }, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 16.dp).focusRequester(focus),
+                        singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(color = Hue.text, fontSize = 18.sp, fontFamily = MaterialTheme.typography.bodyLarge.fontFamily),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent.color),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { saveRecent(query) }),
+                        decorationBox = { inner -> Box { if (query.isEmpty()) Text("Search movies, shows, episodes, music…", color = Hue.tertiaryText, fontSize = 18.sp); inner() } })
+                    if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear", tint = Hue.secondaryText) }
+                    if (spotlight) Text("ESC", Modifier.padding(end = 8.dp).border(1.dp, Hue.hairline, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                        fontSize = 11.sp, color = Hue.tertiaryText, fontWeight = FontWeight.Bold)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Segmented(listOf("All", "Movies", "Shows", "Episodes", "Music").map { it to it }, scope0) { scope0 = it }
+                    Spacer(Modifier.weight(1f))
+                    SoftButton({ nav.navigate("requests") }) { Icon(Icons.Filled.AddToQueue, null, Modifier.size(16.dp)); Text("  Requests") }
+                }
+            }
+        }
+        val t = query.trim()
+        if (t.length < 2) { results = emptyList(); requestable = emptyList(); return@LaunchedEffect }
+        searching = true
+        results = runCatching { AppState.client?.search(t) ?: emptyList() }.getOrDefault(emptyList())
+        searching = false
+        if (Seerr.isConfigured) requestable = Seerr.search(t).filter { it.status != 5 }
+    }
+
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
             Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -103,15 +142,25 @@ fun SearchScreen(nav: NavHostController) {
         val t = query.trim()
         if (t.isEmpty()) {
             if (recent.isNotEmpty()) {
-                item { Row(Modifier.padding(horizontal = 20.dp)) { ShelfTitle("Recent", Modifier.weight(1f))
-                    Text("Clear", color = LocalHue.current, modifier = Modifier.clickable { recent = emptyList(); Prefs.set(Prefs.Keys.recentSearches, null) }) } }
-                items(recent) { r -> Row(Modifier.fillMaxWidth().clickable { query = r }.padding(horizontal = 20.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) { Icon(Icons.Filled.History, null, tint = Hue.secondaryText); Text(r) } }
-            } else item { Text("Search movies, shows, episodes, music, books and channels.", color = Hue.secondaryText, modifier = Modifier.padding(40.dp)) }
+                item {
+                    Column(Modifier.padding(horizontal = m), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            SectionLabel("Recent searches", Modifier.weight(1f))
+                            Text("Clear", color = Accent.color, fontSize = 13.sp, modifier = Modifier.clickable { recent = emptyList(); Prefs.set(Prefs.Keys.recentSearches, null) })
+                        }
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            recent.forEach { r -> Row(Modifier.clip(RoundedCornerShape(50)).background(Hue.control).border(1.dp, Hue.hairline, RoundedCornerShape(50))
+                                .clickable { query = r }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.History, null, Modifier.size(15.dp), tint = Hue.secondaryText); Text("  $r", fontSize = 13.sp) } }
+                        }
+                    }
+                }
+            } else item { Text("Search movies, shows, episodes, music, books and channels.", color = Hue.secondaryText, modifier = Modifier.padding(horizontal = m)) }
         } else {
             if (searching && results.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { CircularProgressIndicator() } }
-            if (!searching && results.isEmpty() && requestable.isEmpty()) item { Text("No results for \"$t\".", color = Hue.secondaryText, modifier = Modifier.padding(horizontal = 20.dp)) }
-            groups.forEach { (title, types) ->
+            if (!searching && results.isEmpty() && requestable.isEmpty()) item { Text("No results for \"$t\".", color = Hue.secondaryText, modifier = Modifier.padding(horizontal = m)) }
+            val scopes = mapOf("Movies" to listOf("Movies", "Collections"), "Shows" to listOf("Shows"), "Episodes" to listOf("Episodes"), "Music" to listOf("Artists", "Albums", "Songs", "Playlists"))
+            groups.filter { scope0 == "All" || it.first in scopes.getValue(scope0) }.forEach { (title, types) ->
                 val matched = results.filter { it.type in types }
                 if (matched.isNotEmpty()) item(key = title) {
                     Shelf(title) {
