@@ -137,7 +137,14 @@ struct HomeView: View {
         }
         .background(Theme.background)
         .overlay(alignment: .topTrailing) {
-            HStack(spacing: 10) { DownloadsButton(); AccountButton() }.padding(.trailing, 18).padding(.top, 6)
+            // iPad: bigger, and up in the corner level with the floating tab bar (iPhone keeps them small under the clock).
+            if sizeClass == .regular {
+                HStack(spacing: 12) { DownloadsButton(size: 48); AccountButton(size: 48) }
+                    .padding(.trailing, 24).padding(.top, 20)
+                    .ignoresSafeArea(edges: .top)
+            } else {
+                HStack(spacing: 10) { DownloadsButton(); AccountButton() }.padding(.trailing, 18).padding(.top, 6)
+            }
         }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await load() }

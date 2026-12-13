@@ -207,13 +207,14 @@ struct MainTabView: View {
 
 /// Downloads, from the top of Home and Library (it no longer has its own tab, so Search can).
 struct DownloadsButton: View {
+    var size: CGFloat = 34
     var body: some View {
         NavigationLink { DownloadsView().sectionHue(Theme.downloads) } label: {
             Image(systemName: "arrow.down.circle")
-                .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                .frame(width: 34, height: 34)
+                .font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: size, height: size)
                 .background(Circle().fill(Theme.card))
-                .outlined(17, line: 1.25)
+                .outlined(size / 2, line: 1.25)
         }
         .accessibilityLabel("Downloads")
     }
@@ -222,14 +223,15 @@ struct DownloadsButton: View {
 /// Your account bubble: tap for Settings, long-press to switch user or server.
 struct AccountButton: View {
     @Environment(AppState.self) private var app
+    var size: CGFloat = 34
 
     var body: some View {
         NavigationLink { SettingsView() } label: {
             Text(String(app.session?.userName.prefix(1) ?? "?").uppercased())
-                .font(.sora(.headline).weight(.heavy)).foregroundStyle(.white)
-                .frame(width: 34, height: 34)
+                .font(.custom("Sora", size: size * 0.47).weight(.heavy)).foregroundStyle(.white)
+                .frame(width: size, height: size)
                 .background(Circle().fill(Theme.gradient))
-                .outlined(17, line: 1.25)
+                .outlined(size / 2, line: 1.25)
         }
         .contextMenu {
             Button { AppRouter.shared.showProfiles = true } label: { Label("Who's watching?", systemImage: "person.2.crop.square.stack") }
