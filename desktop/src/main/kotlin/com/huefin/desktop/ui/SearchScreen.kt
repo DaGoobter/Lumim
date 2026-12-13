@@ -119,27 +119,6 @@ fun SearchScreen(nav: NavHostController, spotlight: Boolean = false) {
             }
         }
         val t = query.trim()
-        if (t.length < 2) { results = emptyList(); requestable = emptyList(); return@LaunchedEffect }
-        searching = true
-        results = runCatching { AppState.client?.search(t) ?: emptyList() }.getOrDefault(emptyList())
-        searching = false
-        if (Seerr.isConfigured) requestable = Seerr.search(t).filter { it.status != 5 }
-    }
-
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        item {
-            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
-                    placeholder = { Text("Movies, shows, music…") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear") } },
-                    shape = RoundedCornerShape(16.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { saveRecent(query) }),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = LocalHue.current, unfocusedBorderColor = Hue.hairline,
-                        focusedContainerColor = Hue.card, unfocusedContainerColor = Hue.card))
-                IconButton({ nav.navigate("requests") }) { Icon(Icons.Filled.AddToQueue, "Requests") }
-            }
-        }
-        val t = query.trim()
         if (t.isEmpty()) {
             if (recent.isNotEmpty()) {
                 item {
