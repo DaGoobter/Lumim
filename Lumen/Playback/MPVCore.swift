@@ -27,9 +27,6 @@ final class MPVVideoView: UIView {
         metalLayer.isOpaque = true
         metalLayer.backgroundColor = UIColor.black.cgColor
         metalLayer.contentsScale = UIScreen.main.nativeScale
-        // While the phone turns, the last picture is still the old shape: fit it inside the view instead of
-        // stretching it across, until mpv redraws at the new size.
-        metalLayer.contentsGravity = .resizeAspect
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -49,7 +46,7 @@ final class MPVVideoView: UIView {
 
     /// Called (once things settle) when the picture turns between portrait and landscape. mpv only sizes its output
     /// when it sets up, so changing the drawable alone still left a portrait picture tucked into a corner after the
-    /// phone turned; the engine has mpv rebuild its video output at the new shape instead.
+    /// phone turned; the engine rebuilds mpv at the new shape instead.
     var onShapeChange: (() -> Void)?
     private var setUpLandscape: Bool?
     private var shapeCheck: DispatchWorkItem?
@@ -243,29 +240,6 @@ final class MPVCore: EngineCore {
     func pause() { setFlag("pause", true) }
     func seek(to seconds: Double) { command(["seek", String(format: "%.3f", max(0, seconds)), "absolute"]) }
     func stop() { command(["stop"]) }
-
-    /// The screen turned: rebuild only mpv's video output so it sets up at the view's new shape. The stream, its
-    /// cache, the decoder, the sound and the position all carry on, so the picture is back almost at once instead
-    /// of the whole player restarting (which re-opened the file from the server and sat on a spinner for seconds).
-    /// mpv rebuilds its output whenever the "vo" list changes, so this flips between two lists that both mean
-    /// gpu-next (the second keeps the plain gpu output as a fallback). Done off the main thread, because mpv waits
-    /// for the new output to finish setting up.
-    private var outputFlip = false
-    func refitPicture() {
-        guard let h = handle() else { return }
-        outputFlip.toggle()
-        let list = outputFlip ? "gpu-next,gpu" : "gpu-next"
-        queue.async { [weak self] in
-            guard let self, self.handle() == h else { return }
-            mpv_set_property_string(h, "vo", list)
-        }
-    }
-
-    /// Whether mpv's output is set up wide (true) or tall (false); nil while there's no output to ask.
-    var outputIsLandscape: Bool? {
-        guard let w = int("osd-width"), let h = int("osd-height"), w > 1, h > 1 else { return nil }
-        return w > h
-    }
 
     var time: Double { double("time-pos") ?? 0 }
     var duration: Double { double("duration") ?? 0 }

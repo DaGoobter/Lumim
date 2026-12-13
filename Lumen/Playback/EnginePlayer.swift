@@ -85,7 +85,7 @@ final class EnginePlayerModel {
     /// Hooks the model up to whichever core is playing.
     private func wire() {
         #if canImport(Libmpv)
-        (player as? MPVCore)?.view.onShapeChange = { [weak self] in self?.refitMPV() }
+        (player as? MPVCore)?.view.onShapeChange = { [weak self] in self?.rebuildMPV() }
         #endif
         player.onPlaybackRestart = { [weak self] in
             guard let self else { return }
@@ -140,25 +140,7 @@ final class EnginePlayerModel {
         if speed != 1 { m.speed = Double(speed) }
         for (u, title, lang) in externalSubs { m.addSubtitle(u, title: title, lang: lang) }
     }
-    /// The phone or iPad turned while mpv was playing: have mpv rebuild just its video output at the new shape (the
-    /// sound, the stream and the position carry on). If a moment later mpv still isn't drawing at the screen's shape,
-    /// fall back to restarting the whole player.
-    @ObservationIgnored private var refitCheck: Task<Void, Never>?
-    private func refitMPV() {
-        guard let m = player as? MPVCore, !stopped else { return }
-        diary.note(String(format: "screen turned: picture refitted at %.0f s", currentTime))
-        m.refitPicture()
-        refitCheck?.cancel()
-        refitCheck = Task { [weak self, weak m] in
-            try? await Task.sleep(for: .milliseconds(2500))
-            guard !Task.isCancelled, let self, let m, self.player === m, !self.stopped else { return }
-            let b = m.view.bounds
-            guard b.width > 1, b.height > 1, let wide = m.outputIsLandscape, wide != (b.width > b.height) else { return }
-            self.diary.note("screen turned: picture didn't refit, restarting the backup player")
-            self.rebuildMPV()
-        }
-    }
-    /// Fallback when the quick refit didn't take: start a fresh mpv at the new shape, from the same moment
+    /// The phone or iPad turned while mpv was playing: start a fresh mpv at the new shape, from the same moment
     /// (mpv keeps the picture size it set up with, which left a portrait picture in a corner of a landscape screen).
     private func rebuildMPV() {
         guard player.engineName == "mpv", !stopped, let url = currentURL else { return }
