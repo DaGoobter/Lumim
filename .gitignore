@@ -5,3 +5,11 @@ Payload/
 .DS_Store
 xcuserdata/
 Lumen/Info.plist
+
+# Rust / Tauri v2 / Vite desktop build artifacts
+target/
+apps/desktop/node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/resources/mpv/
+apps/desktop/src-tauri/tauri.*.override.json
+

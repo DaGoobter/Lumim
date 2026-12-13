@@ -1,0 +1,1306 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use tokio::sync::{RwLock, broadcast};
+use tokio::task::JoinHandle;
+
+use crate::downloads::manager::DownloadManager;
+use crate::error::{HuefinError, HuefinResult};
+use crate::events::{AppEvent, PlayerSnapshot, TrackOption};
+use crate::jellyfin::client::JellyfinClient;
+use crate::jellyfin::models::{BaseItem, ChapterMarker, MediaSegment, MediaSource, MediaStream};
+use crate::media::diary::{PlaybackDiary, problem_reports_enabled};
+use crate::media::subtitle_style::SubtitleStyleSettings;
+use crate::media::track_prefs::{self, TrackInfo};
+use crate::player::mpv_ffi::{
+    MPV_EVENT_END_FILE, MPV_EVENT_FILE_LOADED, MPV_EVENT_NONE, MpvInstance, MpvLibrary,
+};
+use crate::state::prefs::{PrefsStore, keys};
+
+pub const STILL_WATCHING_EPISODES: i32 = 3;
+pub const STILL_WATCHING_LIVE_SECS: u64 = 3 * 3600;
+pub const STILL_WATCHING_PROMPT_SECS: u64 = 60;
+const PREFETCH_DEDUP_SECS: u64 = 60;
+const PREFETCH_TTL_SECS: u64 = 120;
+
+pub trait AwakeGuard: Send + Sync {
+    fn set_keep_awake(&self, keep_awake: bool);
+}
+
+pub struct NoopAwakeGuard;
+
+impl AwakeGuard for NoopAwakeGuard {
+    fn set_keep_awake(&self, _keep_awake: bool) {}
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct VideoSurfaceConfig {
+    pub wid: Option<i64>,
+    pub use_child_hwnd_fallback: bool,
+}
+
+#[derive(Default)]
+struct InnerVideoState {
+    active: bool,
+    item: Option<BaseItem>,
+    media_source_id: Option<String>,
+    play_session_id: Option<String>,
+    live_stream_id: Option<String>,
+    is_live: bool,
+    is_playing: bool,
+    is_paused: bool,
+    is_buffering: bool,
+    position_secs: f64,
+    duration_secs: f64,
+    buffered_secs: f64,
+    rate: f64,
+    volume: i32,
+    muted: bool,
+    aspect_mode: String,
+    video_zoom: f64,
+    deinterlace: bool,
+    night_mode: bool,
+    passthrough: bool,
+    audio_delay_ms: i32,
+    sub_delay_ms: i32,
+    audio_tracks: Vec<TrackOption>,
+    sub_tracks: Vec<TrackOption>,
+    selected_audio_id: Option<i32>,
+    selected_sub_id: Option<i32>,
+    external_sub_urls: Vec<(String, String)>,
+    chapters: Vec<ChapterMarker>,
+    segments: Vec<MediaSegment>,
+    skipped_segments: HashSet<String>,
+    segment_entered_at: Option<(String, Instant)>,
+    up_next_item: Option<BaseItem>,
+    sleep_deadline: Option<Instant>,
+    episodes_since_confirm: i32,
+    session_started_at: Option<Instant>,
+    still_watching_since: Option<Instant>,
+    is_direct_play: bool,
+    playback_method: String,
+    hwdec: Option<String>,
+    video_codec: Option<String>,
+    video_range: Option<String>,
+    diary: Option<PlaybackDiary>,
+    is_offline: bool,
+    error: Option<String>,
+}
+
+pub struct VideoController {
+    prefs: Arc<PrefsStore>,
+    events: broadcast::Sender<AppEvent>,
+    downloads: Arc<DownloadManager>,
+    awake: Arc<dyn AwakeGuard>,
+    client: RwLock<Option<JellyfinClient>>,
+    surface: RwLock<VideoSurfaceConfig>,
+    mpv: Arc<std::sync::Mutex<Option<MpvInstance>>>,
+    state: RwLock<InnerVideoState>,
+    ticker: std::sync::Mutex<Option<JoinHandle<()>>>,
+    stop_flag: AtomicBool,
+    last_bitrate: AtomicI32,
+    prefetch_cache: RwLock<HashMap<String, (Instant, Option<BaseItem>)>>,
+}
+
+impl VideoController {
+    pub fn new(
+        prefs: Arc<PrefsStore>,
+        events: broadcast::Sender<AppEvent>,
+        downloads: Arc<DownloadManager>,
+        awake: Arc<dyn AwakeGuard>,
+    ) -> Arc<Self> {
+        let night = prefs.bool(keys::NIGHT_MODE, false);
+        let pass = prefs.bool(keys::PASSTHROUGH, false);
+        let fallback = prefs.appearance().use_child_hwnd_fallback;
+
+        Arc::new(Self {
+            prefs,
+            events,
+            downloads,
+            awake,
+            client: RwLock::new(None),
+            surface: RwLock::new(VideoSurfaceConfig {
+                wid: None,
+                use_child_hwnd_fallback: fallback,
+            }),
+            mpv: Arc::new(std::sync::Mutex::new(None)),
+            state: RwLock::new(InnerVideoState {
+                rate: 1.0,
+                volume: 100,
+                aspect_mode: "fit".into(),
+                night_mode: night,
+                passthrough: pass,
+                ..Default::default()
+            }),
+            ticker: std::sync::Mutex::new(None),
+            stop_flag: AtomicBool::new(false),
+            last_bitrate: AtomicI32::new(120_000_000),
+            prefetch_cache: RwLock::new(HashMap::new()),
+        })
+    }
+
+    pub async fn set_surface(&self, cfg: VideoSurfaceConfig) {
+        *self.surface.write().await = cfg.clone();
+        if let Some(w) = cfg.wid
+            && let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_property_string("wid", &w.to_string());
+        }
+    }
+
+    pub async fn snapshot(&self) -> PlayerSnapshot {
+        let st = self.state.read().await;
+        let surf = self.surface.read().await;
+        let pos = st.position_secs;
+
+        let active_segment = st
+            .segments
+            .iter()
+            .find(|s| {
+                let start = s.start_secs();
+                let end = s.end_secs();
+                pos >= start && pos < end && end > start
+            })
+            .cloned();
+
+        let up_next_countdown_secs = if st.up_next_item.is_some() && st.duration_secs > 30.0 {
+            let rem = (st.duration_secs - pos).ceil() as i32;
+            if (0..=20).contains(&rem) {
+                Some(rem)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let sleep_remaining_secs = st.sleep_deadline.map(|dl| {
+            dl.saturating_duration_since(Instant::now())
+                .as_secs()
+                .min(i32::MAX as u64) as i32
+        });
+
+        let subtitle = st.item.as_ref().and_then(|it| {
+            it.episode_label()
+                .or_else(|| it.production_year.map(|y| y.to_string()))
+        });
+
+        PlayerSnapshot {
+            active: st.active,
+            item_id: st.item.as_ref().map(|i| i.id.clone()),
+            title: st
+                .item
+                .as_ref()
+                .map(|i| i.display_title().to_string())
+                .unwrap_or_default(),
+            subtitle,
+            is_live: st.is_live,
+            is_playing: st.is_playing,
+            is_paused: st.is_paused,
+            is_buffering: st.is_buffering,
+            position_secs: st.position_secs,
+            duration_secs: st.duration_secs,
+            buffered_secs: st.buffered_secs,
+            rate: st.rate,
+            volume: st.volume,
+            muted: st.muted,
+            aspect_mode: st.aspect_mode.clone(),
+            video_zoom: st.video_zoom,
+            deinterlace: st.deinterlace,
+            night_mode: st.night_mode,
+            passthrough: st.passthrough,
+            audio_delay_ms: st.audio_delay_ms,
+            sub_delay_ms: st.sub_delay_ms,
+            audio_tracks: st.audio_tracks.clone(),
+            sub_tracks: st.sub_tracks.clone(),
+            selected_audio_id: st.selected_audio_id,
+            selected_sub_id: st.selected_sub_id,
+            chapters: st.chapters.clone(),
+            segments: st.segments.clone(),
+            active_segment,
+            up_next_item: st.up_next_item.clone(),
+            up_next_countdown_secs,
+            sleep_remaining_secs,
+            still_watching_prompt: st.still_watching_since.is_some(),
+            is_direct_play: st.is_direct_play,
+            playback_method: st.playback_method.clone(),
+            hwdec: st.hwdec.clone(),
+            video_codec: st.video_codec.clone(),
+            video_range: st.video_range.clone(),
+            colorspace_hint: true,
+            use_child_hwnd_fallback: surf.use_child_hwnd_fallback,
+            error: st.error.clone(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn play_item(
+        self: &Arc<Self>,
+        client: Option<JellyfinClient>,
+        item: BaseItem,
+        start_ticks: Option<i64>,
+        max_bitrate: i32,
+        media_source_id: Option<String>,
+    ) -> HuefinResult<()> {
+        if let Some(c) = client.as_ref() {
+            *self.client.write().await = Some(c.clone());
+        }
+        self.last_bitrate.store(max_bitrate, Ordering::Relaxed);
+
+        let is_live = item.is_live_channel();
+        let start_t = start_ticks.unwrap_or_else(|| if is_live { 0 } else { item.resume_ticks() });
+        let start_secs = (start_t as f64 / 10_000_000.0).max(0.0);
+
+        let offline_path = self.downloads.completed_path(&item.id).await;
+        let (stream_url, source, play_session_id, is_direct, method, ext_subs) =
+            if let Some(local_file) = offline_path.as_ref() {
+                (
+                    local_file.clone(),
+                    item.media_sources.as_ref().and_then(|v| v.first().cloned()),
+                    None,
+                    true,
+                    "Offline Direct Play".to_string(),
+                    Vec::new(),
+                )
+            } else {
+                let c = client.as_ref().ok_or(HuefinError::Unauthorized)?;
+                let pb = c
+                    .playback_info(
+                        &item.id,
+                        max_bitrate,
+                        start_t,
+                        None,
+                        None,
+                        media_source_id.as_deref(),
+                        true,
+                    )
+                    .await?;
+                let src = pb.media_sources.first().cloned().ok_or_else(|| {
+                    HuefinError::Message("No playable media source returned.".into())
+                })?;
+                let psid = pb.play_session_id.clone();
+
+                let mut ext_subs = Vec::new();
+                for st in src.subtitle_streams() {
+                    if st.is_external == Some(true)
+                        && let Some(idx) = st.index
+                    {
+                        let codec = st.codec.as_deref().unwrap_or("srt");
+                        if let Ok(sub_url) = c.url(
+                            &format!(
+                                "Videos/{}/{}/Subtitles/{idx}/Stream.{codec}",
+                                item.id, src.id
+                            ),
+                            &[("ApiKey", c.access_token.as_deref())],
+                        ) {
+                            let label = st
+                                .display_title
+                                .clone()
+                                .or_else(|| st.title.clone())
+                                .unwrap_or_else(|| format!("External Subtitle {idx}"));
+                            ext_subs.push((sub_url, label));
+                        }
+                    }
+                }
+
+                if is_live {
+                    let url = if let Some(tu) = src.transcoding_url.as_deref() {
+                        c.absolute_url(tu, true)
+                    } else {
+                        c.live_hls_url(
+                            &item.id,
+                            &src.id,
+                            src.live_stream_id.as_deref(),
+                            psid.as_deref(),
+                            max_bitrate,
+                            true,
+                        )?
+                    };
+                    (
+                        url,
+                        Some(src),
+                        psid,
+                        false,
+                        "Live HLS".to_string(),
+                        ext_subs,
+                    )
+                } else if src.supports_direct_play == Some(true) {
+                    let url = c.direct_play_url(&item.id, &src.id, src.container.as_deref())?;
+                    (
+                        url,
+                        Some(src),
+                        psid,
+                        true,
+                        "Direct Play".to_string(),
+                        ext_subs,
+                    )
+                } else if let Some(tu) = src.transcoding_url.as_deref() {
+                    (
+                        c.absolute_url(tu, false),
+                        Some(src),
+                        psid,
+                        false,
+                        "Transcode".to_string(),
+                        ext_subs,
+                    )
+                } else {
+                    let url = c.direct_play_url(&item.id, &src.id, src.container.as_deref())?;
+                    (
+                        url,
+                        Some(src),
+                        psid,
+                        true,
+                        "Direct Stream".to_string(),
+                        ext_subs,
+                    )
+                }
+            };
+
+        let (audio_tracks, sub_tracks) = build_track_options(source.as_ref());
+        let (sel_audio_jf, sel_sub_jf) = pick_initial_tracks(
+            &self.prefs,
+            &audio_tracks,
+            &sub_tracks,
+            item.series_id.as_deref(),
+        );
+
+        let vstream = source.as_ref().and_then(|s| s.video_stream());
+        let video_codec = vstream.and_then(|v| v.codec.clone());
+        let video_range =
+            vstream.and_then(|v| v.video_range_type.clone().or_else(|| v.video_range.clone()));
+        let source_id = source.as_ref().map(|s| s.id.clone());
+        let live_id = source.as_ref().and_then(|s| s.live_stream_id.clone());
+        let dur_secs = item
+            .run_time_ticks
+            .or_else(|| source.as_ref().and_then(|s| s.run_time_ticks))
+            .map(|t| t as f64 / 10_000_000.0)
+            .unwrap_or(0.0);
+
+        let (chapters, segments) = if let Some(c) = client.as_ref()
+            && !is_live
+            && offline_path.is_none()
+        {
+            let (ext, segs) = tokio::join!(c.playback_extras(&item.id), c.media_segments(&item.id));
+            (ext.chapters.unwrap_or_default(), segs)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+
+        let diary = PlaybackDiary::new("mpv-gpu-next", item.display_title());
+        diary.note(&format!("Start playback: {method}"));
+
+        {
+            let mut st = self.state.write().await;
+            let ep_inc = if st.active && item.item_type.as_deref() == Some("Episode") {
+                st.episodes_since_confirm + 1
+            } else {
+                0
+            };
+            let started = st.session_started_at.unwrap_or_else(Instant::now);
+
+            st.active = true;
+            st.item = Some(item.clone());
+            st.media_source_id = source_id;
+            st.play_session_id = play_session_id.clone();
+            st.live_stream_id = live_id;
+            st.is_live = is_live;
+            st.is_playing = false;
+            st.is_paused = false;
+            st.is_buffering = true;
+            st.position_secs = start_secs;
+            st.duration_secs = dur_secs;
+            st.buffered_secs = 0.0;
+            st.audio_tracks = audio_tracks;
+            st.sub_tracks = sub_tracks;
+            st.selected_audio_id = sel_audio_jf;
+            st.selected_sub_id = sel_sub_jf;
+            st.external_sub_urls = ext_subs;
+            st.chapters = chapters;
+            st.segments = segments;
+            st.skipped_segments.clear();
+            st.segment_entered_at = None;
+            st.up_next_item = None;
+            st.episodes_since_confirm = ep_inc;
+            st.session_started_at = Some(started);
+            st.still_watching_since = None;
+            st.is_direct_play = is_direct;
+            st.playback_method = method;
+            st.hwdec = Some(
+                if cfg!(windows) {
+                    "d3d11va"
+                } else {
+                    "auto-safe"
+                }
+                .into(),
+            );
+            st.video_codec = video_codec;
+            st.video_range = video_range;
+            st.diary = Some(diary);
+            st.is_offline = offline_path.is_some();
+            st.error = None;
+        }
+
+        self.awake.set_keep_awake(true);
+        let init_res = self
+            .init_and_load_mpv(&stream_url, start_secs, sel_audio_jf, sel_sub_jf)
+            .await;
+        if let Err(err) = init_res {
+            let mut st = self.state.write().await;
+            st.is_buffering = false;
+            st.error = Some(err.to_string());
+            if let Some(d) = st.diary.as_ref() {
+                d.failed(&err.to_string());
+            }
+            drop(st);
+            self.emit_snapshot().await;
+            return Err(err);
+        }
+
+        if let Some(c) = client.as_ref()
+            && offline_path.is_none()
+        {
+            c.report_playback(
+                "Sessions/Playing",
+                json!({
+                    "ItemId": item.id,
+                    "MediaSourceId": self.state.read().await.media_source_id,
+                    "PlaySessionId": play_session_id,
+                    "PositionTicks": start_t,
+                    "IsPaused": false,
+                    "PlayMethod": if is_direct { "DirectPlay" } else { "Transcode" },
+                    "CanSeek": !is_live,
+                }),
+            )
+            .await;
+
+            // Prefetch next episode if series episode
+            if item.item_type.as_deref() == Some("Episode") {
+                let this = Arc::clone(self);
+                let cli = c.clone();
+                let it = item.clone();
+                tokio::spawn(async move {
+                    let next = this.prefetch_next_episode(&cli, &it).await;
+                    this.state.write().await.up_next_item = next;
+                    this.emit_snapshot().await;
+                });
+            }
+        }
+
+        self.ensure_ticker();
+        self.emit_snapshot().await;
+        Ok(())
+    }
+
+    async fn prefetch_next_episode(
+        &self,
+        client: &JellyfinClient,
+        ep: &BaseItem,
+    ) -> Option<BaseItem> {
+        {
+            let guard = self.prefetch_cache.read().await;
+            if let Some((at, cached)) = guard.get(&ep.id) {
+                let age = at.elapsed().as_secs();
+                if age < PREFETCH_TTL_SECS {
+                    return cached.clone();
+                }
+                if age < PREFETCH_DEDUP_SECS {
+                    return cached.clone();
+                }
+            }
+        }
+        let next = client.episode_after(ep).await;
+        self.prefetch_cache
+            .write()
+            .await
+            .insert(ep.id.clone(), (Instant::now(), next.clone()));
+        next
+    }
+
+    async fn init_and_load_mpv(
+        &self,
+        url: &str,
+        start_secs: f64,
+        audio_id: Option<i32>,
+        sub_id: Option<i32>,
+    ) -> HuefinResult<()> {
+        let surface = self.surface.read().await.clone();
+        let (night, pass, vol, rate, deint) = {
+            let st = self.state.read().await;
+            (
+                st.night_mode,
+                st.passthrough,
+                st.volume,
+                st.rate,
+                st.deinterlace,
+            )
+        };
+        let sub_style = SubtitleStyleSettings::load(&self.prefs);
+        let opts = build_video_mpv_options(&surface, night, pass, &sub_style);
+
+        let mut guard = self.mpv.lock().unwrap();
+        if guard.is_none() {
+            let lib = MpvLibrary::try_load()?;
+            let inst = MpvInstance::create(lib)?;
+            for (k, v) in &opts {
+                let _ = inst.set_option_string(k, v);
+            }
+            if start_secs > 0.5 {
+                let _ = inst.set_option_string("start", &format!("{start_secs:.3}"));
+            }
+            inst.initialize()?;
+            inst.set_double("volume", vol as f64);
+            inst.set_double("speed", rate);
+            inst.set_flag("deinterlace", deint);
+            *guard = Some(inst);
+        }
+        let mpv = guard.as_ref().unwrap();
+        if start_secs > 0.5 {
+            mpv.set_property_string("start", &format!("{start_secs:.3}"));
+        } else {
+            mpv.set_property_string("start", "none");
+        }
+        if let Some(a) = audio_id {
+            mpv.set_int64("aid", a as i64);
+        }
+        match sub_id {
+            Some(s) => mpv.set_int64("sid", s as i64),
+            None => mpv.set_property_string("sid", "no"),
+        }
+        mpv.set_flag("pause", false);
+        mpv.command(&["loadfile", url, "replace"])
+    }
+
+    pub async fn set_paused(&self, paused: bool) {
+        {
+            let mut st = self.state.write().await;
+            st.is_paused = paused;
+            if !paused {
+                st.still_watching_since = None;
+            }
+        }
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_flag("pause", paused);
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn toggle_pause(&self) {
+        let paused = self.state.read().await.is_paused;
+        self.set_paused(!paused).await;
+    }
+
+    pub async fn seek(&self, secs: f64) {
+        let clamped = secs.max(0.0);
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            let _ = mpv.command(&["seek", &format!("{clamped:.3}"), "absolute"]);
+        }
+        self.state.write().await.position_secs = clamped;
+        self.emit_snapshot().await;
+    }
+
+    pub async fn skip_relative(&self, delta_secs: f64) {
+        let pos = self.state.read().await.position_secs;
+        self.seek(pos + delta_secs).await;
+    }
+
+    pub async fn set_rate(&self, rate: f64) {
+        let r = rate.clamp(0.25, 3.0);
+        self.state.write().await.rate = r;
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_double("speed", r);
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn set_volume(&self, vol: i32) {
+        let v = vol.clamp(0, 100);
+        self.state.write().await.volume = v;
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_double("volume", v as f64);
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn toggle_mute(&self) {
+        let next = {
+            let mut st = self.state.write().await;
+            st.muted = !st.muted;
+            st.muted
+        };
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_flag("mute", next);
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn set_audio_track(&self, id: i32) {
+        let (series_id, label) = {
+            let mut st = self.state.write().await;
+            st.selected_audio_id = Some(id);
+            let lbl = st
+                .audio_tracks
+                .iter()
+                .find(|t| t.id == id)
+                .map(|t| t.title.clone());
+            let sid = st.item.as_ref().and_then(|i| i.series_id.clone());
+            (sid, lbl)
+        };
+        if let Some(l) = label {
+            track_prefs::remember_audio(&self.prefs, series_id.as_deref(), &l);
+        }
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_int64("aid", id as i64);
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn set_subtitle_track(&self, id: Option<i32>) {
+        let (series_id, label) = {
+            let mut st = self.state.write().await;
+            st.selected_sub_id = id;
+            let lbl = id.and_then(|i| {
+                st.sub_tracks
+                    .iter()
+                    .find(|t| t.id == i)
+                    .map(|t| t.title.clone())
+            });
+            let sid = st.item.as_ref().and_then(|i| i.series_id.clone());
+            (sid, lbl)
+        };
+        track_prefs::remember_subtitle(&self.prefs, series_id.as_deref(), label.as_deref());
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            match id {
+                Some(i) => mpv.set_int64("sid", i as i64),
+                None => mpv.set_property_string("sid", "no"),
+            }
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn set_audio_delay_ms(&self, ms: i32) {
+        let c = ms.clamp(-5000, 5000);
+        self.state.write().await.audio_delay_ms = c;
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_double("audio-delay", c as f64 / 1000.0);
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn set_sub_delay_ms(&self, ms: i32) {
+        let c = ms.clamp(-10_000, 10_000);
+        self.state.write().await.sub_delay_ms = c;
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_double("sub-delay", c as f64 / 1000.0);
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn set_aspect_mode(&self, mode: &str) {
+        self.state.write().await.aspect_mode = mode.to_string();
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            let (panscan, override_ar) = aspect_mpv_props(mode);
+            mpv.set_double("panscan", panscan);
+            mpv.set_property_string("video-aspect-override", override_ar);
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn set_video_zoom(&self, zoom: f64) {
+        let z = zoom.clamp(-0.3, 0.5);
+        self.state.write().await.video_zoom = z;
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_double("video-zoom", z);
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn toggle_deinterlace(&self) {
+        let on = {
+            let mut st = self.state.write().await;
+            st.deinterlace = !st.deinterlace;
+            st.deinterlace
+        };
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_flag("deinterlace", on);
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn toggle_night_mode(&self) {
+        let on = {
+            let mut st = self.state.write().await;
+            st.night_mode = !st.night_mode;
+            st.night_mode
+        };
+        let _ = self.prefs.set_bool(keys::NIGHT_MODE, on);
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            if on {
+                mpv.set_property_string("audio-channels", "stereo");
+                mpv.set_property_string(
+                    "af",
+                    "lavfi=[acompressor=threshold=-26dB:ratio=3:attack=10:release=250:makeup=8],lavfi=[alimiter=limit=0.89]",
+                );
+            } else {
+                mpv.set_property_string("audio-channels", "auto");
+                mpv.set_property_string("af", "");
+            }
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn toggle_passthrough(&self) {
+        let on = {
+            let mut st = self.state.write().await;
+            st.passthrough = !st.passthrough;
+            st.passthrough
+        };
+        let _ = self.prefs.set_bool(keys::PASSTHROUGH, on);
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            if on {
+                mpv.set_property_string("audio-spdif", "ac3,eac3,dts,dts-hd,truehd");
+                mpv.set_flag("audio-exclusive", true);
+            } else {
+                mpv.set_property_string("audio-spdif", "");
+                mpv.set_flag("audio-exclusive", false);
+            }
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn apply_subtitle_style(&self) {
+        let style = SubtitleStyleSettings::load(&self.prefs);
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            for (k, v) in style.mpv_options() {
+                mpv.set_property_string(k, v);
+            }
+        }
+    }
+
+    pub async fn set_sleep_timer_mins(&self, mins: Option<u32>) {
+        self.state.write().await.sleep_deadline = mins
+            .filter(|&m| m > 0)
+            .map(|m| Instant::now() + Duration::from_secs(m as u64 * 60));
+        self.emit_snapshot().await;
+    }
+
+    pub async fn dismiss_still_watching(&self) {
+        {
+            let mut st = self.state.write().await;
+            st.episodes_since_confirm = 0;
+            st.session_started_at = Some(Instant::now());
+            st.still_watching_since = None;
+        }
+        self.set_paused(false).await;
+    }
+
+    pub async fn skip_active_segment(&self) {
+        let target = {
+            let mut st = self.state.write().await;
+            let pos = st.position_secs;
+            let hit = st
+                .segments
+                .iter()
+                .find(|s| pos >= s.start_secs() && pos < s.end_secs())
+                .cloned();
+            if let Some(s) = hit {
+                let key = segment_key(&s);
+                st.skipped_segments.insert(key);
+                Some(s.end_secs())
+            } else {
+                None
+            }
+        };
+        if let Some(end) = target {
+            self.seek(end).await;
+        }
+    }
+
+    pub async fn play_next_episode(self: &Arc<Self>) -> HuefinResult<()> {
+        let (next_ep, client) = {
+            let st = self.state.read().await;
+            (st.up_next_item.clone(), self.client.read().await.clone())
+        };
+        if let Some(next) = next_ep {
+            let br = self.last_bitrate.load(Ordering::Relaxed);
+            self.play_item(client, next, Some(0), br, None).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn handle_remote_playstate(self: &Arc<Self>, command: &str, seek_ticks: Option<i64>) {
+        match command {
+            "PlayPause" => self.toggle_pause().await,
+            "Pause" => self.set_paused(true).await,
+            "Unpause" => self.set_paused(false).await,
+            "Stop" => self.stop().await,
+            "Seek" => {
+                if let Some(t) = seek_ticks {
+                    self.seek(t as f64 / 10_000_000.0).await;
+                }
+            }
+            "NextTrack" => {
+                let _ = self.play_next_episode().await;
+            }
+            _ => {}
+        }
+    }
+
+    pub async fn stop(&self) {
+        self.stop_flag.store(true, Ordering::Relaxed);
+        if let Some(h) = self.ticker.lock().unwrap().take() {
+            h.abort();
+        }
+        if let Ok(mut guard) = self.mpv.lock() {
+            *guard = None;
+        }
+        self.awake.set_keep_awake(false);
+
+        let (item, psid, lsid, pos_secs, dur_secs, is_live, is_offline, diary, client) = {
+            let mut st = self.state.write().await;
+            let captured = (
+                st.item.take(),
+                st.play_session_id.take(),
+                st.live_stream_id.take(),
+                st.position_secs,
+                st.duration_secs,
+                st.is_live,
+                st.is_offline,
+                st.diary.take(),
+                self.client.read().await.clone(),
+            );
+            st.active = false;
+            st.is_playing = false;
+            st.is_paused = false;
+            st.is_buffering = false;
+            st.segments.clear();
+            st.chapters.clear();
+            st.up_next_item = None;
+            st.sleep_deadline = None;
+            st.still_watching_since = None;
+            captured
+        };
+
+        let ticks = (pos_secs * 10_000_000.0) as i64;
+        if let Some(it) = item.as_ref() {
+            let played = dur_secs > 30.0 && pos_secs / dur_secs >= 0.9;
+            if is_offline {
+                self.downloads
+                    .record_offline_progress(&it.id, ticks, played)
+                    .await;
+            } else if let Some(c) = client.as_ref() {
+                if !is_live {
+                    c.report_playback(
+                        "Sessions/Playing/Stopped",
+                        json!({
+                            "ItemId": it.id,
+                            "PlaySessionId": psid,
+                            "PositionTicks": ticks,
+                        }),
+                    )
+                    .await;
+                }
+                if let Some(sid) = psid.as_deref() {
+                    c.stop_encoding(sid).await;
+                }
+                if let Some(lid) = lsid.as_deref() {
+                    c.close_live_stream(lid).await;
+                }
+            }
+        }
+        if let Some(d) = diary {
+            d.end(client, problem_reports_enabled(&self.prefs), "stopped");
+        }
+        self.emit_snapshot().await;
+    }
+
+    fn ensure_ticker(self: &Arc<Self>) {
+        self.stop_flag.store(false, Ordering::Relaxed);
+        let mut guard = self.ticker.lock().unwrap();
+        if guard.is_some() {
+            return;
+        }
+        let this = Arc::clone(self);
+        *guard = Some(tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_millis(250));
+            let mut ticks = 0u32;
+            loop {
+                interval.tick().await;
+                if this.stop_flag.load(Ordering::Relaxed) {
+                    break;
+                }
+
+                let ext_subs = this.state.read().await.external_sub_urls.clone();
+                let (ended, file_loaded, pos, dur, buf, paused) = {
+                    let mpv_guard = this.mpv.lock().unwrap();
+                    let Some(mpv) = mpv_guard.as_ref() else {
+                        continue;
+                    };
+                    let mut ended = false;
+                    let mut file_loaded = false;
+                    loop {
+                        let ev = mpv.wait_event(0.0);
+                        if ev.event_id == MPV_EVENT_NONE {
+                            break;
+                        }
+                        if ev.event_id == MPV_EVENT_END_FILE {
+                            ended = true;
+                        }
+                        if ev.event_id == MPV_EVENT_FILE_LOADED {
+                            file_loaded = true;
+                            for (u, title) in &ext_subs {
+                                let _ = mpv.command(&["sub-add", u, "auto", title]);
+                            }
+                        }
+                    }
+                    let pos = mpv.get_double("time-pos").unwrap_or(0.0);
+                    let dur = mpv.get_double("duration").unwrap_or(0.0);
+                    let buf = mpv.get_double("demuxer-cache-duration").unwrap_or(0.0);
+                    let paused = mpv.get_flag("pause").unwrap_or(false);
+                    (ended, file_loaded, pos, dur, buf, paused)
+                };
+
+                let mut sleep_expired = false;
+                let mut auto_skip_target: Option<f64> = None;
+
+                {
+                    let mut st = this.state.write().await;
+                    st.position_secs = pos;
+                    if dur > 0.0 {
+                        st.duration_secs = dur;
+                    }
+                    st.buffered_secs = buf;
+                    st.is_paused = paused;
+                    if file_loaded || pos > 0.1 {
+                        st.is_playing = true;
+                        st.is_buffering = false;
+                        if file_loaded && let Some(d) = st.diary.as_ref() {
+                            d.playing();
+                        }
+                    }
+
+                    if let Some(dl) = st.sleep_deadline
+                        && Instant::now() >= dl
+                    {
+                        st.sleep_deadline = None;
+                        sleep_expired = true;
+                    }
+
+                    // Still Watching threshold
+                    let triggered = st.episodes_since_confirm >= STILL_WATCHING_EPISODES
+                        || (st.is_live
+                            && st.session_started_at.is_some_and(|s| {
+                                s.elapsed().as_secs() >= STILL_WATCHING_LIVE_SECS
+                            }));
+                    if triggered && st.still_watching_since.is_none() {
+                        st.still_watching_since = Some(Instant::now());
+                    }
+                    if let Some(since) = st.still_watching_since
+                        && since.elapsed().as_secs() >= STILL_WATCHING_PROMPT_SECS
+                        && !st.is_paused
+                    {
+                        drop(st);
+                        this.set_paused(true).await;
+                        st = this.state.write().await;
+                    }
+
+                    // Auto-skip segments (Intro / Recap / Outro)
+                    let active_seg = st
+                        .segments
+                        .iter()
+                        .find(|s| pos >= s.start_secs() && pos < s.end_secs())
+                        .cloned();
+                    if let Some(seg) = active_seg {
+                        let key = segment_key(&seg);
+                        if !st.skipped_segments.contains(&key) {
+                            let kind = seg.segment_type.as_deref().unwrap_or("");
+                            let should_auto = match kind {
+                                "Intro" => this.prefs.auto_skip_intro(),
+                                "Recap" => this.prefs.auto_skip_recap(),
+                                "Outro" => this.prefs.auto_skip_credits(),
+                                _ => false,
+                            };
+                            if should_auto {
+                                let delay = this.prefs.auto_skip_delay().max(0) as f64;
+                                match &st.segment_entered_at {
+                                    Some((k, at)) if k == &key => {
+                                        if at.elapsed().as_secs_f64() >= delay {
+                                            st.skipped_segments.insert(key);
+                                            auto_skip_target = Some(seg.end_secs());
+                                        }
+                                    }
+                                    _ => {
+                                        st.segment_entered_at = Some((key, Instant::now()));
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        st.segment_entered_at = None;
+                    }
+                }
+
+                if let Some(target) = auto_skip_target {
+                    this.seek(target).await;
+                }
+                if sleep_expired {
+                    this.set_paused(true).await;
+                }
+
+                this.emit_snapshot().await;
+
+                ticks += 1;
+                if ticks.is_multiple_of(20) {
+                    let (item_id, psid, is_live, is_offline, pos_s) = {
+                        let st = this.state.read().await;
+                        (
+                            st.item.as_ref().map(|i| i.id.clone()),
+                            st.play_session_id.clone(),
+                            st.is_live,
+                            st.is_offline,
+                            st.position_secs,
+                        )
+                    };
+                    if let Some(id) = item_id {
+                        let pos_ticks = (pos_s * 10_000_000.0) as i64;
+                        if is_offline {
+                            this.downloads
+                                .record_offline_progress(&id, pos_ticks, false)
+                                .await;
+                        } else if !is_live && let Some(c) = this.client.read().await.clone() {
+                            c.report_playback(
+                                "Sessions/Playing/Progress",
+                                json!({
+                                    "ItemId": id,
+                                    "PlaySessionId": psid,
+                                    "PositionTicks": pos_ticks,
+                                    "IsPaused": paused,
+                                }),
+                            )
+                            .await;
+                        }
+                    }
+                }
+
+                if ended {
+                    let has_next = this.state.read().await.up_next_item.is_some();
+                    if has_next {
+                        let _ = this.play_next_episode().await;
+                    } else {
+                        this.stop().await;
+                        break;
+                    }
+                }
+            }
+        }));
+    }
+
+    async fn emit_snapshot(&self) {
+        let snap = self.snapshot().await;
+        let _ = self.events.send(AppEvent::PlayerTick(Box::new(snap)));
+    }
+}
+
+pub fn build_video_mpv_options(
+    surface: &VideoSurfaceConfig,
+    night_mode: bool,
+    passthrough: bool,
+    sub_style: &SubtitleStyleSettings,
+) -> Vec<(String, String)> {
+    let mut opts = vec![
+        ("keep-open".into(), "yes".into()),
+        ("idle".into(), "yes".into()),
+        ("input-default-bindings".into(), "no".into()),
+        ("input-vo-keyboard".into(), "no".into()),
+        ("osc".into(), "no".into()),
+        ("osd-level".into(), "0".into()),
+        ("sub-auto".into(), "fuzzy".into()),
+        ("vo".into(), "gpu-next".into()),
+        ("target-colorspace-hint".into(), "yes".into()),
+    ];
+
+    if cfg!(windows) {
+        opts.push(("gpu-api".into(), "d3d11".into()));
+        opts.push(("gpu-context".into(), "d3d11".into()));
+        opts.push(("hwdec".into(), "d3d11va".into()));
+        if !surface.use_child_hwnd_fallback {
+            opts.push(("d3d11-output-mode".into(), "composition".into()));
+        }
+    } else {
+        opts.push(("hwdec".into(), "auto-safe".into()));
+    }
+
+    if let Some(wid) = surface.wid {
+        opts.push(("wid".into(), wid.to_string()));
+    }
+
+    if night_mode {
+        opts.push(("audio-channels".into(), "stereo".into()));
+        opts.push((
+            "af".into(),
+            "lavfi=[acompressor=threshold=-26dB:ratio=3:attack=10:release=250:makeup=8],lavfi=[alimiter=limit=0.89]".into(),
+        ));
+    }
+
+    if passthrough {
+        opts.push(("audio-spdif".into(), "ac3,eac3,dts,dts-hd,truehd".into()));
+        opts.push(("audio-exclusive".into(), "yes".into()));
+    }
+
+    for (k, v) in sub_style.mpv_options() {
+        opts.push((k.into(), v.into()));
+    }
+    opts
+}
+
+pub fn aspect_mpv_props(mode: &str) -> (f64, &'static str) {
+    match mode {
+        "fill" => (1.0, "-1"),
+        "16:9" => (0.0, "16:9"),
+        "4:3" => (0.0, "4:3"),
+        "2.39:1" => (0.0, "2.39:1"),
+        _ => (0.0, "-1"),
+    }
+}
+
+fn segment_key(s: &MediaSegment) -> String {
+    format!(
+        "{}:{}:{}",
+        s.segment_type.as_deref().unwrap_or(""),
+        s.start_ticks.unwrap_or(0),
+        s.end_ticks.unwrap_or(0)
+    )
+}
+
+fn build_track_options(source: Option<&MediaSource>) -> (Vec<TrackOption>, Vec<TrackOption>) {
+    let Some(src) = source else {
+        return (Vec::new(), Vec::new());
+    };
+    let map_stream = |s: &MediaStream, mpv_id: i32| -> TrackOption {
+        let title = s
+            .display_title
+            .clone()
+            .or_else(|| s.title.clone())
+            .or_else(|| s.language.clone())
+            .unwrap_or_else(|| format!("Track {mpv_id}"));
+        TrackOption {
+            id: mpv_id,
+            jellyfin_index: s.index,
+            title,
+            language: s.language.clone(),
+            codec: s.codec.clone(),
+            channels: s.channels,
+            is_default: s.is_default == Some(true),
+            is_forced: s.is_forced == Some(true),
+            is_external: s.is_external == Some(true),
+        }
+    };
+
+    let audio: Vec<TrackOption> = src
+        .audio_streams()
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| map_stream(s, (i + 1) as i32))
+        .collect();
+    let subs: Vec<TrackOption> = src
+        .subtitle_streams()
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| map_stream(s, (i + 1) as i32))
+        .collect();
+    (audio, subs)
+}
+
+fn pick_initial_tracks(
+    prefs: &PrefsStore,
+    audio: &[TrackOption],
+    subs: &[TrackOption],
+    series_id: Option<&str>,
+) -> (Option<i32>, Option<i32>) {
+    let to_info = |v: &[TrackOption], first_default: bool| -> Vec<TrackInfo> {
+        v.iter()
+            .enumerate()
+            .map(|(i, t)| TrackInfo {
+                id: t.id.to_string(),
+                label: t.title.clone(),
+                selected: t.is_default || (first_default && i == 0),
+                language: t.language.clone(),
+            })
+            .collect()
+    };
+    let a_info = to_info(audio, true);
+    let s_info = to_info(subs, false);
+    let (a_pick, s_pick) = track_prefs::choose_tracks(prefs, &a_info, &s_info, series_id);
+    (
+        a_pick.and_then(|s| s.parse::<i32>().ok()),
+        s_pick.and_then(|s| s.parse::<i32>().ok()),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn configures_hdr_and_night_mode_and_passthrough_options() {
+        let surf = VideoSurfaceConfig {
+            wid: Some(12345),
+            use_child_hwnd_fallback: false,
+        };
+        let style = SubtitleStyleSettings::default();
+        let opts = build_video_mpv_options(&surf, true, true, &style);
+        let find = |k: &str| {
+            opts.iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
+
+        assert_eq!(find("vo"), Some("gpu-next"));
+        assert_eq!(find("target-colorspace-hint"), Some("yes"));
+        assert_eq!(find("wid"), Some("12345"));
+        assert_eq!(find("audio-channels"), Some("stereo"));
+        assert!(find("af").unwrap().contains("acompressor"));
+        assert_eq!(find("audio-spdif"), Some("ac3,eac3,dts,dts-hd,truehd"));
+        assert_eq!(find("audio-exclusive"), Some("yes"));
+    }
+
+    #[test]
+    fn maps_aspect_modes_cleanly() {
+        assert_eq!(aspect_mpv_props("fit"), (0.0, "-1"));
+        assert_eq!(aspect_mpv_props("fill"), (1.0, "-1"));
+        assert_eq!(aspect_mpv_props("2.39:1"), (0.0, "2.39:1"));
+    }
+}

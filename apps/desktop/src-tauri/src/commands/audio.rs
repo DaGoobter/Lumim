@@ -1,0 +1,143 @@
+use std::sync::Arc;
+
+use huefin_core::HuefinCore;
+use huefin_core::events::AudioSnapshot;
+use huefin_core::jellyfin::models::BaseItem;
+use huefin_core::player::dj_voice::DjVoiceSettings;
+use huefin_core::player::stations::{StationInfo, built_in_stations};
+use tauri::State;
+
+use crate::commands::err;
+
+#[tauri::command]
+pub async fn audio_stations() -> Result<Vec<StationInfo>, String> {
+    Ok(built_in_stations())
+}
+
+#[tauri::command]
+pub async fn audio_play_tracks(
+    core: State<'_, Arc<HuefinCore>>,
+    items: Vec<BaseItem>,
+    start_index: Option<usize>,
+) -> Result<AudioSnapshot, String> {
+    core.video.stop().await;
+    let client = core.app_state.require_client().await.map_err(err)?;
+    core.audio
+        .play_tracks(client, items, start_index.unwrap_or(0))
+        .await
+        .map_err(err)?;
+    Ok(core.audio.snapshot().await)
+}
+
+#[tauri::command]
+pub async fn audio_play_station(
+    core: State<'_, Arc<HuefinCore>>,
+    station_id: String,
+    library_id: Option<String>,
+) -> Result<AudioSnapshot, String> {
+    core.video.stop().await;
+    let client = core.app_state.require_client().await.map_err(err)?;
+    core.audio
+        .play_station(client, &station_id, library_id)
+        .await
+        .map_err(err)?;
+    Ok(core.audio.snapshot().await)
+}
+
+#[tauri::command]
+pub async fn audio_play_radio(
+    core: State<'_, Arc<HuefinCore>>,
+    name: String,
+    seed_id: String,
+) -> Result<AudioSnapshot, String> {
+    core.video.stop().await;
+    let client = core.app_state.require_client().await.map_err(err)?;
+    core.audio
+        .play_radio(client, name, seed_id)
+        .await
+        .map_err(err)?;
+    Ok(core.audio.snapshot().await)
+}
+
+#[tauri::command]
+pub async fn audio_snapshot(core: State<'_, Arc<HuefinCore>>) -> Result<AudioSnapshot, String> {
+    Ok(core.audio.snapshot().await)
+}
+
+#[tauri::command]
+pub async fn audio_next(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
+    core.audio.next().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn audio_previous(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
+    core.audio.previous().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn audio_toggle_pause(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
+    core.audio.toggle_pause().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn audio_seek(core: State<'_, Arc<HuefinCore>>, secs: f64) -> Result<(), String> {
+    core.audio.seek(secs).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn audio_set_volume(core: State<'_, Arc<HuefinCore>>, volume: i32) -> Result<(), String> {
+    core.audio.set_volume(volume).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn audio_set_shuffle(core: State<'_, Arc<HuefinCore>>, on: bool) -> Result<(), String> {
+    core.audio.set_shuffle(on).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn audio_cycle_repeat(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
+    core.audio.cycle_repeat().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn audio_stop(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
+    core.audio.stop().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_dj_voice_settings(
+    core: State<'_, Arc<HuefinCore>>,
+) -> Result<DjVoiceSettings, String> {
+    Ok(DjVoiceSettings::load(&core.prefs))
+}
+
+#[tauri::command]
+pub async fn save_dj_voice_settings(
+    core: State<'_, Arc<HuefinCore>>,
+    settings: DjVoiceSettings,
+) -> Result<(), String> {
+    settings.save(&core.prefs).map_err(err)
+}
+
+#[tauri::command]
+pub async fn test_dj_voice(
+    core: State<'_, Arc<HuefinCore>>,
+    sample: Option<String>,
+) -> Result<(), String> {
+    let text = sample
+        .unwrap_or_else(|| "Hey there. [pause:0.3s] It's your Huefin DJ checking levels.".into());
+    let core_c = Arc::clone(&core);
+    tokio::spawn(async move {
+        core_c
+            .dj_voice
+            .speak_with_ducking(&core_c.prefs, &text, None)
+            .await;
+    });
+    Ok(())
+}
