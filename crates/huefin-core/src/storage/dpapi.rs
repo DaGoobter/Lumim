@@ -18,13 +18,10 @@ pub fn protect(plaintext: &str) -> String {
             );
         }
     }
-    #[cfg(not(windows))]
-    {
-        format!(
-            "{FALLBACK_PREFIX}{}",
-            base64::engine::general_purpose::STANDARD.encode(plaintext.as_bytes())
-        )
-    }
+    format!(
+        "{FALLBACK_PREFIX}{}",
+        base64::engine::general_purpose::STANDARD.encode(plaintext.as_bytes())
+    )
 }
 
 /// Decrypts a previously protected string, tolerating plain legacy values seamlessly.

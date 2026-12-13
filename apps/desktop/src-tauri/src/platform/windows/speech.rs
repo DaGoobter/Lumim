@@ -17,7 +17,7 @@ impl SpeechBackend for WindowsSpeechBackend {
             .SynthesizeTextToStreamAsync(&HSTRING::from(text))
             .map_err(|e| HuefinError::Engine(format!("WinRT SynthesizeTextToStreamAsync: {e}")))?;
         let stream = async_op
-            .get()
+            .join()
             .map_err(|e| HuefinError::Engine(format!("WinRT speech stream: {e}")))?;
 
         let size = stream.Size().unwrap_or(0) as u32;
@@ -33,7 +33,7 @@ impl SpeechBackend for WindowsSpeechBackend {
         reader
             .LoadAsync(size)
             .map_err(|e| HuefinError::Engine(format!("WinRT LoadAsync: {e}")))?
-            .get()
+            .join()
             .map_err(|e| HuefinError::Engine(format!("WinRT read wait: {e}")))?;
 
         let mut buf = vec![0u8; size as usize];
@@ -45,18 +45,18 @@ impl SpeechBackend for WindowsSpeechBackend {
             std::env::temp_dir().join(format!("huefin-tts-{}.wav", uuid::Uuid::new_v4()));
         std::fs::write(&temp_wav, &buf)?;
 
-        if let Ok(lib) = MpvLibrary::try_load() {
-            if let Ok(mpv) = MpvInstance::create(lib) {
-                let _ = mpv.set_option_string("vo", "null");
-                let _ = mpv.set_option_string("vid", "no");
-                let _ = mpv.initialize();
-                let path = temp_wav.to_string_lossy().to_string();
-                let _ = mpv.command(&["loadfile", &path, "replace"]);
-                loop {
-                    let ev = mpv.wait_event(0.2);
-                    if ev.event_id == MPV_EVENT_END_FILE || ev.event_id == MPV_EVENT_SHUTDOWN {
-                        break;
-                    }
+        if let Ok(lib) = MpvLibrary::try_load()
+            && let Ok(mpv) = MpvInstance::create(lib)
+        {
+            let _ = mpv.set_option_string("vo", "null");
+            let _ = mpv.set_option_string("vid", "no");
+            let _ = mpv.initialize();
+            let path = temp_wav.to_string_lossy().to_string();
+            let _ = mpv.command(&["loadfile", &path, "replace"]);
+            loop {
+                let ev = mpv.wait_event(0.2);
+                if ev.event_id == MPV_EVENT_END_FILE || ev.event_id == MPV_EVENT_SHUTDOWN {
+                    break;
                 }
             }
         }

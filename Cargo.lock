@@ -1669,6 +1669,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "uuid",
  "windows",
 ]
 
