@@ -57,6 +57,10 @@ struct HomeView: View {
 
                     if let error {
                         ErrorBanner(message: error) { Task { await load() } }
+                        NavigationLink { DownloadsView().sectionHue(Theme.downloads) } label: {
+                            Label("Open Downloads", systemImage: "arrow.down.circle")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
                     }
 
                     if let y = RewindSeason.featuredYear() {
@@ -132,7 +136,9 @@ struct HomeView: View {
             }
         }
         .background(Theme.background)
-        .overlay(alignment: .topTrailing) { AccountButton().padding(.trailing, 18).padding(.top, 6) }
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 10) { DownloadsButton(); AccountButton() }.padding(.trailing, 18).padding(.top, 6)
+        }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await load() }
         .task { if !loaded { await load() } }

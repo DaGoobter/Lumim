@@ -148,7 +148,7 @@ struct RootView: View {
 }
 
 struct MainTabView: View {
-    enum TabID: Hashable { case home, library, music, live, downloads, search }
+    enum TabID: Hashable { case home, library, music, live, search }
     @State private var selection: TabID = .home
 
     /// The tab bar takes the color of the section you're in.
@@ -158,14 +158,14 @@ struct MainTabView: View {
         case .library: return Theme.library
         case .music: return Theme.music
         case .live: return Theme.live
-        case .downloads: return Theme.downloads
         case .search: return Theme.search
         }
     }
 
     var body: some View {
         if #available(iOS 18.0, *) {
-            // Tab bar on iPhone; on iPad it can expand into a sidebar.
+            // Tab bar on iPhone; on iPad it can expand into a sidebar. Four sections and Search: an iPhone tab bar
+            // holds five, and a sixth pushed the last ones into a "More" menu. Downloads is a button on Home and Library.
             TabView(selection: $selection) {
                 Tab("Home", systemImage: "house.fill", value: TabID.home) {
                     NavigationStack { HomeView() }.withMiniPlayer().sectionHue(Theme.home)
@@ -178,9 +178,6 @@ struct MainTabView: View {
                 }
                 Tab("Live TV", systemImage: "tv", value: TabID.live) {
                     NavigationStack { LiveTVView() }.withMiniPlayer().sectionHue(Theme.live)
-                }
-                Tab("Downloads", systemImage: "arrow.down.circle.fill", value: TabID.downloads) {
-                    NavigationStack { DownloadsView() }.withMiniPlayer().sectionHue(Theme.downloads)
                 }
                 Tab(value: TabID.search, role: .search) {
                     NavigationStack { SearchView() }.withMiniPlayer().sectionHue(Theme.search)
@@ -199,14 +196,26 @@ struct MainTabView: View {
                     .tabItem { Label("Music", systemImage: "music.note") }.tag(TabID.music)
                 NavigationStack { LiveTVView() }.withMiniPlayer().sectionHue(Theme.live)
                     .tabItem { Label("Live TV", systemImage: "tv") }.tag(TabID.live)
-                NavigationStack { DownloadsView() }.withMiniPlayer().sectionHue(Theme.downloads)
-                    .tabItem { Label("Downloads", systemImage: "arrow.down.circle.fill") }.tag(TabID.downloads)
                 NavigationStack { SearchView() }.withMiniPlayer().sectionHue(Theme.search)
                     .tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(TabID.search)
             }
             .tint(hue)
             .withNowPlaying()
         }
+    }
+}
+
+/// Downloads, from the top of Home and Library (it no longer has its own tab, so Search can).
+struct DownloadsButton: View {
+    var body: some View {
+        NavigationLink { DownloadsView().sectionHue(Theme.downloads) } label: {
+            Image(systemName: "arrow.down.circle")
+                .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Theme.card))
+                .outlined(17, line: 1.25)
+        }
+        .accessibilityLabel("Downloads")
     }
 }
 

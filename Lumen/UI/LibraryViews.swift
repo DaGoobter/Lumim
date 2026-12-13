@@ -33,7 +33,10 @@ struct LibrariesView: View {
         }
         .background(TintedBackdrop(color: nil))
         .navigationTitle("Library")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountButton() } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { DownloadsButton() }
+            ToolbarItem(placement: .topBarTrailing) { AccountButton() }
+        }
         .task { if views.isEmpty { await load() } }
         .refreshable {
             if mode == "libraries" { await load() }
