@@ -163,16 +163,19 @@ object WindowFrame {
  * Press on this area (anywhere a button or other control didn't take the click) and drag to move the window, like a
  * title bar. A plain click without moving still reaches whatever is underneath (e.g. play/pause in the player).
  */
-fun Modifier.dragMovesWindow(): Modifier = pointerInput(Unit) {
+fun Modifier.dragMovesWindow(topBand: androidx.compose.ui.unit.Dp? = null): Modifier = pointerInput(topBand) {
     awaitEachGesture {
         // requireUnconsumed: a press a button (or anything clickable inside) has taken doesn't move the window.
         val down = awaitFirstDown(requireUnconsumed = true)
         if (down.type != PointerType.Mouse) return@awaitEachGesture
+        // [topBand]: only presses near the top of the area count (the empty strip along the top of the window).
+        if (topBand != null && down.position.y > topBand.toPx()) return@awaitEachGesture
         var moving = false
         while (true) {
             val ev = awaitPointerEvent()
             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
             if (!ch.pressed) break
+            if (!moving && ch.isConsumed) break   // something inside took this drag (a slider, or a smaller move area)
             if (!moving && (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) {
                 moving = true; WindowFrame.beginMove()
                 // On Windows, Windows itself does the move from here, so it snaps to edges and corners like any window.

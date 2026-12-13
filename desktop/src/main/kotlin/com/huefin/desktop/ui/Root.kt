@@ -177,7 +177,9 @@ private fun MainScaffold() {
     // Laid out like the redesign: a floating glass sidebar beside a rounded content panel (or the sidebar docked to the
     // window's edge, or the sections in a floating capsule along the top). Search opens over everything (Spotlight).
     SectionHue(Nav.tab.hue) {
-        Box(Modifier.fillMaxSize().then(if (Look.searchOpen) Modifier.blur(14.dp) else Modifier)) {
+        // The empty strip along the top of the window (beside the page title, above the content) moves the window,
+        // like a title bar; buttons and other controls there still take their clicks.
+        Box(Modifier.fillMaxSize().then(if (Look.searchOpen) Modifier.blur(14.dp) else Modifier).dragMovesWindow(topBand = 76.dp)) {
             when (Look.navStyle) {
                 Look.NavStyle.Floating -> Row(Modifier.fillMaxSize().padding(12.dp)) {
                     Sidebar(attached = false)
