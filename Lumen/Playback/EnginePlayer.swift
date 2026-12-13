@@ -1140,13 +1140,16 @@ struct EnginePlayerScreen: View {
             s.player.isMuted = true
             var ready = false
             for _ in 0..<80 {   // up to 20 seconds for the server to get it going
-                if s.isPlaying, !s.isLoading, let pip = standbyHandle.pip, pip.isPictureInPicturePossible { ready = true; break }
+                // Float as soon as Apple's player can show a picture (waiting for it to be fully under way added seconds).
+                if !s.isLoading, s.errorMessage == nil, let pip = standbyHandle.pip, pip.isPictureInPicturePossible { ready = true; break }
                 try? await Task.sleep(for: .milliseconds(250))
             }
             guard ready else { await giveUp(s); return }
-            // Line the two up exactly, then swap the sound and float.
+            // Line the two up to within half a second (exact to the frame meant another trip to the server), then
+            // swap the sound and float.
+            let half = CMTime(seconds: 0.5, preferredTimescale: 600)
             _ = await s.player.seek(to: CMTime(seconds: m.currentTime, preferredTimescale: 600),
-                                    toleranceBefore: .zero, toleranceAfter: .zero)
+                                    toleranceBefore: half, toleranceAfter: half)
             m.player.pause()
             s.player.isMuted = false
             PiPSession.shared.register(model: s, request: req, handle: standbyHandle, dismiss: { dismiss() })

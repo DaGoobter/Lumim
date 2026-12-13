@@ -765,6 +765,17 @@ final class PlayerModel {
                 // A non-default track needs the server's stream, which carries exactly the chosen tracks.
                 // The video is still copied, so Dolby Vision/HDR is kept.
                 // Text subtitles are drawn by Huefin, so only picture subtitles need the server's stream.
+                // Default languages: when the video's tracks are already known, choose before asking the server, so it's
+                // asked once (asking, then asking again with the chosen tracks, made starting slower).
+                if !appliedPreferences,
+                   let known = request.item.mediaSources?.first(where: { $0.id == request.mediaSourceId }) ?? request.item.mediaSources?.first,
+                   !known.audioStreams.isEmpty {
+                    appliedPreferences = true
+                    let choice = prefs.choose(for: known, seriesId: request.item.seriesId ?? request.item.id)
+                    audioIndex = choice.audio
+                    subtitleIndex = choice.subtitle
+                    if source == nil { source = known }
+                }
                 let serverSub = serverSubtitle(in: source ?? request.item.mediaSources?.first)
                 let customTracks = serverSub >= 0 || audioIndex != nil || forceServerStream
                 let info = try await client.playbackInfo(itemId: request.item.id, maxBitrate: maxBitrate,
