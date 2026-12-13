@@ -302,7 +302,7 @@ fun PageHeader(title: String, actions: @Composable RowScope.() -> Unit = {}) {
     val m = LocalPageMargin.current
     Row(Modifier.fillMaxWidth().padding(start = m - 8.dp, end = m - 8.dp, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (Nav.stack.size > 1) RoundIconButton(Icons.Filled.ChevronLeft, "Back", size = 38.dp) { Nav.back() }
+        if (showsBack()) RoundIconButton(Icons.Filled.ChevronLeft, "Back", size = 38.dp) { Nav.back() }
         Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
         actions()
     }

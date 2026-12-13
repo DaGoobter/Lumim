@@ -67,6 +67,9 @@ private val onSettings get() = Nav.stack.lastOrNull() == Route.Settings
 private fun libraryOpen(lib: BaseItem) = !onSettings && Nav.tab == Tab.Library && (Nav.stack.getOrNull(1) as? Route.Item)?.id == lib.id
 private fun tabOpen(t: Tab) = !onSettings && Nav.tab == t && (t != Tab.Library || Nav.stack.size == 1)
 
+/** A library opened from the sidebar or top bar is a starting page: no back arrow. */
+fun showsBack(): Boolean = Nav.stack.size > 1 && !(Nav.tab == Tab.Library && Nav.stack.size == 2 && Nav.stack[1] is Route.Item)
+
 fun openLibrary(lib: BaseItem) = Nav.openRoot(Tab.Library, Route.Item(lib.id, lib))
 fun openSettings(pane: String? = null) {
     pane?.let { SettingsPane.selected = it }
