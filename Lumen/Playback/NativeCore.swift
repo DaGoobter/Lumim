@@ -601,7 +601,21 @@ final class NativeCore: NSObject, EngineCore {
         defer { demuxDone.signal() }
         // Opened ahead of time (Instant Play) when possible; otherwise open it now.
         let warmed = Self.takeWarm(url: url, start: start)
-        guard let w = warmed ?? Self.openFile(url: url, start: start), w.decodesOK else {
+        var opened = warmed ?? Self.openFile(url: url, start: start)
+        // Away from home the first connection to the server can fail (seen: "Input/output error" after 5 s on a
+        // slow connection). mpv would face the same network, so handing over to it only made things slower and lost
+        // the main engine's features (automatic Picture in Picture). Try the connection again first.
+        var tries = 1
+        while opened == nil, tries < 3, !url.isFileURL, running() {
+            Self.warmLock.lock(); let why = Self.lastOpenFailure ?? ""; Self.warmLock.unlock()
+            guard why.hasPrefix("couldn't open the stream") || why.hasPrefix("couldn't read the file's tracks") else { break }
+            trace("connection to the server failed (\(why)); trying again (\(tries + 1) of 3)")
+            Thread.sleep(forTimeInterval: 0.5)
+            guard running() else { break }
+            opened = Self.openFile(url: url, start: start)
+            tries += 1
+        }
+        guard let w = opened, w.decodesOK else {
             Self.warmLock.lock(); let why = Self.lastOpenFailure ?? "unknown"; Self.warmLock.unlock()
             trace("native core couldn't start: \(why)")
             fail("", fallback: true, at: start); return
