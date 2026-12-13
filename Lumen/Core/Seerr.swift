@@ -37,6 +37,23 @@ final class Seerr {
         let mediaStatus: Int?
         var title: String?
         var posterPath: String?
+        var createdAt: Date? = nil
+        /// TV: which seasons were asked for (empty = all, or a movie).
+        var seasons: [Int] = []
+        var posterURL: URL? { posterPath.flatMap { URL(string: "https://image.tmdb.org/t/p/w185\($0)") } }
+        /// Where a request stands, in a few words.
+        var stateText: String {
+            switch status {
+            case 1: return "Waiting for approval"
+            case 3: return "Declined"
+            default:
+                switch mediaStatus {
+                case 5: return "Ready to watch"
+                case 4: return "Partly available"
+                default: return "Approved · downloading"
+                }
+            }
+        }
     }
 
     private(set) var baseURL: URL?
@@ -242,16 +259,29 @@ final class Seerr {
         _ = try await call("POST", "request", body: body)
     }
 
-    func requests() async -> [Request] {
-        guard let obj = try? await call("GET", "request?take=40&skip=0&sort=added&filter=all") as? [String: Any],
+    func requests() async -> [Request] { await requests(filter: "all", take: 40) }
+
+    /// Requests by state: "pending" (waiting for approval), "processing", "approved", "available", "all".
+    func requests(filter: String, take: Int) async -> [Request] {
+        guard let obj = try? await call("GET", "request?take=\(take)&skip=0&sort=added&filter=\(filter)") as? [String: Any],
               let list = obj["results"] as? [[String: Any]] else { return [] }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return list.compactMap { r in
             guard let id = r["id"] as? Int, let media = r["media"] as? [String: Any],
                   let tmdb = media["tmdbId"] as? Int else { return nil }
-            let by = (r["requestedBy"] as? [String: Any])?["displayName"] as? String ?? ""
+            let by = (r["requestedBy"] as? [String: Any]).flatMap { ($0["displayName"] ?? $0["jellyfinUsername"] ?? $0["username"]) as? String } ?? ""
+            let seasons = (r["seasons"] as? [[String: Any]] ?? []).compactMap { $0["seasonNumber"] as? Int }.sorted()
             return Request(id: id, status: r["status"] as? Int ?? 1, mediaType: media["mediaType"] as? String ?? "movie",
-                           tmdbId: tmdb, requestedBy: by, mediaStatus: media["status"] as? Int)
+                           tmdbId: tmdb, requestedBy: by, mediaStatus: media["status"] as? Int,
+                           createdAt: (r["createdAt"] as? String).flatMap { iso.date(from: $0) }, seasons: seasons)
         }
+    }
+
+    /// How many requests are waiting for approval (needs permission to manage requests).
+    func pendingCount() async -> Int? {
+        guard canManage, let obj = try? await call("GET", "request/count") as? [String: Any] else { return nil }
+        return obj["pending"] as? Int
     }
 
     func details(_ r: Request) async -> (title: String?, poster: String?) {

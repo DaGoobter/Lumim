@@ -62,6 +62,7 @@ struct LumenApp: App {
                 guard let s = app.session, let c = app.client else { return }
                 await app.syncTrackPrefs()   // audio & subtitle languages chosen on any of your devices
                 await Seerr.shared.activate(accountKey: s.key, jellyfinURL: s.serverURL, client: c)
+                await RequestWatcher.shared.check()   // new requests waiting for your approval
             }
                 .tint(Color.accentColor)
         }
@@ -98,6 +99,7 @@ struct RootView: View {
             if phase == .active {
                 app.scheduleRouteCheck()
                 if let c = app.client { Task { await socket.connect(c) } }
+                if app.client != nil { Task { await RequestWatcher.shared.check() } }
             }
         }
         .task(id: app.client.map { ObjectIdentifier($0) }) {

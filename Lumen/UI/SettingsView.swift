@@ -97,7 +97,14 @@ struct SettingsView: View {
                                                          startPoint: .topLeading, endPoint: .bottomTrailing)))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Server Dashboard").font(.sora(.headline))
-                                Text("Now playing, stats, libraries, users, logs").font(.sora(.caption)).foregroundStyle(.secondary)
+                                Text("Now playing, requests, stats, libraries, users, logs").font(.sora(.caption)).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            if RequestWatcher.shared.pending > 0 {
+                                Text("\(RequestWatcher.shared.pending)")
+                                    .font(.sora(.caption).weight(.heavy)).foregroundStyle(.black)
+                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background(Capsule().fill(AdminPalette.orange))
                             }
                         }
                         .padding(.vertical, 4)
