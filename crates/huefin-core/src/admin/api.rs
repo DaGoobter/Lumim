@@ -1,0 +1,301 @@
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::error::HuefinResult;
+use crate::jellyfin::client::JellyfinClient;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaybackReportingSummary {
+    pub available: bool,
+    pub daily_hours: Vec<Value>,
+    pub methods: Vec<Value>,
+    pub top_users: Vec<Value>,
+    pub top_titles: Vec<Value>,
+}
+
+pub async fn is_admin(client: &JellyfinClient) -> bool {
+    client
+        .get::<Value>("Users/Me", &[])
+        .await
+        .ok()
+        .and_then(|v| v.get("Policy")?.get("IsAdministrator")?.as_bool())
+        .unwrap_or(false)
+}
+
+pub async fn sessions(
+    client: &JellyfinClient,
+    controllable_only: bool,
+) -> HuefinResult<Vec<Value>> {
+    let uid = client.user_id.as_deref();
+    if controllable_only {
+        client
+            .get("Sessions", &[("controllableByUserId", uid)])
+            .await
+    } else {
+        client.get("Sessions", &[]).await
+    }
+}
+
+pub async fn remote_playstate(
+    client: &JellyfinClient,
+    session_id: &str,
+    command: &str,
+    seek_ticks: Option<i64>,
+) -> HuefinResult<()> {
+    let ticks_s = seek_ticks.map(|t| t.to_string());
+    let query: Vec<(&str, Option<&str>)> = match ticks_s.as_deref() {
+        Some(t) => vec![("seekPositionTicks", Some(t))],
+        None => vec![],
+    };
+    client
+        .send_raw(
+            &format!("Sessions/{session_id}/Playing/{command}"),
+            &query,
+            Method::POST,
+            None,
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+pub async fn send_session_message(
+    client: &JellyfinClient,
+    session_id: &str,
+    header: &str,
+    text: &str,
+) -> HuefinResult<()> {
+    client
+        .send_raw(
+            &format!("Sessions/{session_id}/Message"),
+            &[],
+            Method::POST,
+            Some(json!({
+                "Header": header,
+                "Text": text,
+                "TimeoutMs": 8000,
+            })),
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+pub async fn system_info(client: &JellyfinClient) -> HuefinResult<Value> {
+    client.get("System/Info", &[]).await
+}
+
+pub async fn storage_info(client: &JellyfinClient) -> HuefinResult<Value> {
+    client.get("System/Info/Storage", &[]).await
+}
+
+pub async fn item_counts(client: &JellyfinClient) -> HuefinResult<Value> {
+    let uid = client.user_id.as_deref();
+    client.get("Items/Counts", &[("userId", uid)]).await
+}
+
+pub async fn libraries(client: &JellyfinClient) -> HuefinResult<Vec<Value>> {
+    client.get("Library/VirtualFolders", &[]).await
+}
+
+pub async fn scan_all_libraries(client: &JellyfinClient) -> HuefinResult<()> {
+    client
+        .send_raw("Library/Refresh", &[], Method::POST, None, None)
+        .await?;
+    Ok(())
+}
+
+pub async fn refresh_item(
+    client: &JellyfinClient,
+    item_id: &str,
+    replace_all_metadata: bool,
+) -> HuefinResult<()> {
+    let rep = if replace_all_metadata {
+        "true"
+    } else {
+        "false"
+    };
+    client
+        .send_raw(
+            &format!("Items/{item_id}/Refresh"),
+            &[
+                ("Recursive", Some("true")),
+                (
+                    "MetadataRefreshMode",
+                    Some(if replace_all_metadata {
+                        "FullRefresh"
+                    } else {
+                        "Default"
+                    }),
+                ),
+                (
+                    "ImageRefreshMode",
+                    Some(if replace_all_metadata {
+                        "FullRefresh"
+                    } else {
+                        "Default"
+                    }),
+                ),
+                ("ReplaceAllMetadata", Some(rep)),
+                ("ReplaceAllImages", Some("false")),
+            ],
+            Method::POST,
+            None,
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+pub async fn users(client: &JellyfinClient) -> HuefinResult<Vec<Value>> {
+    client.get("Users", &[]).await
+}
+
+pub async fn user_by_id(client: &JellyfinClient, user_id: &str) -> HuefinResult<Value> {
+    client.get(&format!("Users/{user_id}"), &[]).await
+}
+
+pub async fn update_user_policy(
+    client: &JellyfinClient,
+    user_id: &str,
+    policy: Value,
+) -> HuefinResult<()> {
+    client
+        .send_raw(
+            &format!("Users/{user_id}/Policy"),
+            &[],
+            Method::POST,
+            Some(policy),
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+pub async fn scheduled_tasks(client: &JellyfinClient) -> HuefinResult<Vec<Value>> {
+    client
+        .get("ScheduledTasks", &[("isHidden", Some("false"))])
+        .await
+}
+
+pub async fn run_task(client: &JellyfinClient, task_id: &str) -> HuefinResult<()> {
+    client
+        .send_raw(
+            &format!("ScheduledTasks/Running/{task_id}"),
+            &[],
+            Method::POST,
+            None,
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+pub async fn stop_task(client: &JellyfinClient, task_id: &str) -> HuefinResult<()> {
+    client
+        .send_raw(
+            &format!("ScheduledTasks/Running/{task_id}"),
+            &[],
+            Method::DELETE,
+            None,
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+pub async fn activity_log(client: &JellyfinClient, limit: i32) -> HuefinResult<Value> {
+    let lim = limit.max(1).to_string();
+    client
+        .get("System/ActivityLog/Entries", &[("limit", Some(&lim))])
+        .await
+}
+
+pub async fn server_logs(client: &JellyfinClient) -> HuefinResult<Vec<Value>> {
+    client.get("System/Logs", &[]).await
+}
+
+pub async fn server_log_text(client: &JellyfinClient, name: &str) -> HuefinResult<String> {
+    client
+        .send_raw(
+            "System/Logs/Log",
+            &[("name", Some(name))],
+            Method::GET,
+            None,
+            None,
+        )
+        .await
+}
+
+pub async fn devices(client: &JellyfinClient) -> HuefinResult<Value> {
+    client.get("Devices", &[]).await
+}
+
+pub async fn delete_device(client: &JellyfinClient, id: &str) -> HuefinResult<()> {
+    client
+        .send_raw("Devices", &[("id", Some(id))], Method::DELETE, None, None)
+        .await?;
+    Ok(())
+}
+
+pub async fn plugins(client: &JellyfinClient) -> HuefinResult<Vec<Value>> {
+    client.get("Plugins", &[]).await
+}
+
+pub async fn restart_server(client: &JellyfinClient) -> HuefinResult<()> {
+    client
+        .send_raw("System/Restart", &[], Method::POST, None, None)
+        .await?;
+    Ok(())
+}
+
+pub async fn shutdown_server(client: &JellyfinClient) -> HuefinResult<()> {
+    client
+        .send_raw("System/Shutdown", &[], Method::POST, None, None)
+        .await?;
+    Ok(())
+}
+
+async fn custom_query(client: &JellyfinClient, sql: &str) -> Option<Vec<Value>> {
+    let val: Value = client
+        .post(
+            "user_usage_stats/submit_custom_query",
+            &[],
+            Some(json!({ "CustomQueryString": sql })),
+        )
+        .await
+        .ok()?;
+    val.get("results").and_then(|r| r.as_array()).cloned()
+}
+
+pub async fn playback_reporting_summary(client: &JellyfinClient) -> PlaybackReportingSummary {
+    let q_daily = "SELECT strftime('%Y-%m-%d', DateCreated) AS day, ROUND(SUM(PlayDuration) / 3600.0, 2) AS hours \
+                   FROM PlaybackActivity WHERE DateCreated >= date('now', '-14 day') \
+                   GROUP BY day ORDER BY day ASC";
+    let q_methods = "SELECT PlaybackMethod, COUNT(*) AS plays \
+                     FROM PlaybackActivity WHERE DateCreated >= date('now', '-30 day') \
+                     GROUP BY PlaybackMethod ORDER BY plays DESC";
+    let q_users = "SELECT UserId, COUNT(*) AS plays, ROUND(SUM(PlayDuration) / 3600.0, 2) AS hours \
+                   FROM PlaybackActivity WHERE DateCreated >= date('now', '-30 day') \
+                   GROUP BY UserId ORDER BY hours DESC LIMIT 10";
+    let q_titles = "SELECT ItemName, ItemType, COUNT(*) AS plays \
+                    FROM PlaybackActivity WHERE DateCreated >= date('now', '-30 day') \
+                    GROUP BY ItemName, ItemType ORDER BY plays DESC LIMIT 12";
+
+    let (d, m, u, t) = tokio::join!(
+        custom_query(client, q_daily),
+        custom_query(client, q_methods),
+        custom_query(client, q_users),
+        custom_query(client, q_titles),
+    );
+    let available = d.is_some() || m.is_some() || u.is_some() || t.is_some();
+    PlaybackReportingSummary {
+        available,
+        daily_hours: d.unwrap_or_default(),
+        methods: m.unwrap_or_default(),
+        top_users: u.unwrap_or_default(),
+        top_titles: t.unwrap_or_default(),
+    }
+}
