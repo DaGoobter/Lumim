@@ -50,6 +50,12 @@ pub struct PlayerSnapshot {
     pub segments: Vec<MediaSegment>,
     pub active_segment: Option<MediaSegment>,
     pub up_next_item: Option<BaseItem>,
+    /// An episode is playing: the player shows ⏮ previous / ⏭ next episode buttons.
+    #[serde(default)]
+    pub is_episode: bool,
+    /// There's an episode before this one (⏮ otherwise just restarts this one).
+    #[serde(default)]
+    pub has_previous: bool,
     pub up_next_countdown_secs: Option<i32>,
     pub sleep_remaining_secs: Option<i32>,
     pub still_watching_prompt: bool,

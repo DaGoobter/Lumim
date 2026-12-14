@@ -214,6 +214,10 @@ export interface PlayerSnapshot {
   segments: MediaSegment[];
   activeSegment?: MediaSegment;
   upNextItem?: BaseItem;
+  /** An episode is playing (show ⏮ / ⏭ episode buttons). */
+  isEpisode?: boolean;
+  /** There's an episode before this one. */
+  hasPrevious?: boolean;
   upNextCountdownSecs?: number;
   sleepRemainingSecs?: number;
   stillWatchingPrompt: boolean;
@@ -316,6 +320,7 @@ export interface SeerrRequestItem {
   media?: { tmdbId?: number; mediaType?: string; status?: number; jellyfinMediaId?: string };
   requestedBy?: { displayName?: string; jellyfinUsername?: string };
   createdAt?: string;
+  seasons?: Array<{ seasonNumber?: number }>;
 }
 
 export interface SeerrSessionState {

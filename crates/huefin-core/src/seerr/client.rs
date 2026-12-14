@@ -113,6 +113,15 @@ pub struct SeerrRequestItem {
     pub media: Option<SeerrRequestMedia>,
     pub requested_by: Option<SeerrUser>,
     pub created_at: Option<String>,
+    /// TV: the seasons asked for.
+    #[serde(default)]
+    pub seasons: Vec<SeerrRequestSeason>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SeerrRequestSeason {
+    pub season_number: Option<i32>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

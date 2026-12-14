@@ -13,12 +13,14 @@ import {
 } from 'lucide-react';
 import { ipc } from '../ipc/bridge';
 import { useAppStore } from '../state/useAppStore';
+import { AdminRequests } from '../components/AdminRequests';
 
-type AdminTab = 'overview' | 'sessions' | 'reporting' | 'tasks' | 'users' | 'metadata' | 'system';
+type AdminTab = 'overview' | 'requests' | 'sessions' | 'reporting' | 'tasks' | 'users' | 'metadata' | 'system';
 
 export function AdminScreen() {
   const { appearance, pushNotice } = useAppStore();
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [waiting, setWaiting] = useState(0);
   const [info, setInfo] = useState<Record<string, unknown>>({});
   const [counts, setCounts] = useState<Record<string, unknown>>({});
   const [sessions, setSessions] = useState<Array<Record<string, unknown>>>([]);
@@ -96,6 +98,7 @@ export function AdminScreen() {
           {(
             [
               ['overview', 'Overview'],
+              ['requests', waiting > 0 ? `Requests (${waiting})` : 'Requests'],
               ['sessions', `Sessions (${sessions.length})`],
               ['reporting', 'Analytics'],
               ['tasks', 'Tasks'],
@@ -116,6 +119,8 @@ export function AdminScreen() {
           ))}
         </div>
       </div>
+
+      {tab === 'requests' && <AdminRequests onCount={setWaiting} />}
 
       {tab === 'overview' && (
         <div className="space-y-5">

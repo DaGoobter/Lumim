@@ -92,6 +92,7 @@ struct InnerVideoState {
     skipped_segments: HashSet<String>,
     segment_entered_at: Option<(String, Instant)>,
     up_next_item: Option<BaseItem>,
+    previous_item: Option<BaseItem>,
     sleep_deadline: Option<Instant>,
     episodes_since_confirm: i32,
     session_started_at: Option<Instant>,
@@ -331,6 +332,8 @@ impl VideoController {
             segments: st.segments.clone(),
             active_segment,
             up_next_item: st.up_next_item.clone(),
+            is_episode: st.item.as_ref().and_then(|i| i.item_type.as_deref()) == Some("Episode"),
+            has_previous: st.previous_item.is_some(),
             up_next_countdown_secs,
             sleep_remaining_secs,
             still_watching_prompt: st.still_watching_since.is_some(),
@@ -543,6 +546,7 @@ impl VideoController {
             st.skipped_segments.clear();
             st.segment_entered_at = None;
             st.up_next_item = None;
+            st.previous_item = None;
             st.episodes_since_confirm = ep_inc;
             st.session_started_at = Some(started);
             st.still_watching_since = None;
@@ -613,6 +617,9 @@ impl VideoController {
                 tokio::spawn(async move {
                     let next = this.prefetch_next_episode(&cli, &it).await;
                     this.state.write().await.up_next_item = next;
+                    this.emit_snapshot().await;
+                    let prev = cli.episode_before(&it).await;
+                    this.state.write().await.previous_item = prev;
                     this.emit_snapshot().await;
                 });
             }
@@ -1095,6 +1102,22 @@ impl VideoController {
         Ok(())
     }
 
+    /// ⏮: back to the start of this episode if it's been playing a while (or it's the first), otherwise the one before.
+    pub async fn play_previous_episode(self: &Arc<Self>) -> HuefinResult<()> {
+        let (prev, pos, client) = {
+            let st = self.state.read().await;
+            (st.previous_item.clone(), st.position_secs, self.client.read().await.clone())
+        };
+        match prev {
+            Some(p) if pos <= 15.0 => {
+                let br = self.last_bitrate.load(Ordering::Relaxed);
+                self.play_item(client, p, Some(0), br, None).await?;
+            }
+            _ => self.seek(0.0).await,
+        }
+        Ok(())
+    }
+
     pub async fn handle_remote_playstate(self: &Arc<Self>, command: &str, seek_ticks: Option<i64>) {
         match command {
             "PlayPause" => self.toggle_pause().await,
@@ -1108,6 +1131,9 @@ impl VideoController {
             }
             "NextTrack" => {
                 let _ = self.play_next_episode().await;
+            }
+            "PreviousTrack" => {
+                let _ = self.play_previous_episode().await;
             }
             _ => {}
         }
@@ -1154,6 +1180,7 @@ impl VideoController {
             st.segments.clear();
             st.chapters.clear();
             st.up_next_item = None;
+            st.previous_item = None;
             st.sleep_deadline = None;
             st.still_watching_since = None;
             captured

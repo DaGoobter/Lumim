@@ -11,6 +11,8 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  SkipBack,
+  SkipForward,
   Sliders,
   Timer,
   Users,
@@ -53,7 +55,10 @@ export function PlayerScreen({
   const [hudVisible, setHudVisible] = useState(initialHudVisible);
   const [popover, setPopover] = useState<PlayerPopover>(null);
   const [fullscreen, setFullscreen] = useState(false);
-  const [aspectLocked, setAspectLocked] = useState(false);
+  // Keep the window the video's shape while resizing: on unless you've switched it off (remembered).
+  const [aspectLocked, setAspectLocked] = useState(() => {
+    try { return localStorage.getItem('huefin.aspectLock') !== 'false'; } catch { return true; }
+  });
   const [subStyle, setSubStyle] = useState<SubtitleStyleSettings>({
     size: 'medium',
     color: 'white',
@@ -649,6 +654,7 @@ export function PlayerScreen({
                           onChange={async (e) => {
                             const next = e.target.checked;
                             setAspectLocked(next);
+                            try { localStorage.setItem('huefin.aspectLock', String(next)); } catch { /* ignore */ }
                             await ipc.windowSetAspectLock(next).catch(() => {});
                           }}
                         />
@@ -981,6 +987,17 @@ export function PlayerScreen({
 
                 {/* Center Transport */}
                 <div className="flex items-center gap-2">
+                  {player?.isEpisode && (
+                    <button
+                      type="button"
+                      onClick={() => ipc.playerPlayPreviousEpisode()}
+                      className="w-9 h-9 rounded-full hover:bg-white/10 text-[#F4F5F7] flex items-center justify-center"
+                      aria-label={player?.hasPrevious ? 'Previous episode' : 'Back to the start'}
+                      title={player?.hasPrevious ? 'Previous episode (or back to the start)' : 'Back to the start'}
+                    >
+                      <SkipBack className="w-4 h-4" />
+                    </button>
+                  )}
                   {!player?.isLive && (
                     <button
                       type="button"
@@ -1013,6 +1030,18 @@ export function PlayerScreen({
                       title={`Skip forward ${skipForward}s`}
                     >
                       <RotateCw className="w-4 h-4" />
+                    </button>
+                  )}
+                  {player?.isEpisode && (
+                    <button
+                      type="button"
+                      onClick={() => ipc.playerPlayNextEpisode()}
+                      disabled={!player?.upNextItem}
+                      className="w-9 h-9 rounded-full hover:bg-white/10 text-[#F4F5F7] flex items-center justify-center disabled:opacity-30"
+                      aria-label="Next episode"
+                      title="Next episode"
+                    >
+                      <SkipForward className="w-4 h-4" />
                     </button>
                   )}
                 </div>

@@ -3,6 +3,7 @@ import { ipc } from './ipc/bridge';
 import { useAppStore } from './state/useAppStore';
 import { ShellChrome } from './components/ShellChrome';
 import { SpotlightModal } from './components/SpotlightModal';
+import { startRequestWatcher } from './components/AdminRequests';
 import { PinGateModal, WatchTogetherModal } from './components/Modals';
 import { MiniPlayer, NoticeBanner } from './components/MiniPlayer';
 import { LoginScreen, ProfilePickerScreen } from './screens/AuthScreens';
@@ -25,6 +26,9 @@ export function App() {
   useEffect(() => {
     boot();
   }, [boot]);
+
+  // New requests waiting for approval (for people who can approve): a notice or Windows notification.
+  useEffect(() => startRequestWatcher(useAppStore.getState().pushNotice), []);
 
   // Type-anywhere Spotlight trigger (no shortcut hints)
   useEffect(() => {

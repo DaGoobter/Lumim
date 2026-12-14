@@ -651,6 +651,7 @@ export const ipc = {
   playerDismissStillWatching: () => call<void>('player_dismiss_still_watching'),
   playerSkipSegment: () => call<void>('player_skip_segment'),
   playerPlayNextEpisode: () => call<void>('player_play_next_episode'),
+  playerPlayPreviousEpisode: () => call<void>('player_play_previous_episode'),
   playerStop: () => call<void>('player_stop'),
   searchRemoteSubtitles: (itemId: string, language: string) =>
     call<Array<{ id: string; name?: string; providerName?: string; format?: string }>>('search_remote_subtitles', { itemId, language }),
@@ -694,6 +695,7 @@ export const ipc = {
   seerrTrending: () => call<SeerrResult[]>('seerr_trending'),
   seerrRequest: (mediaType: string, mediaId: number) => call<unknown>('seerr_request', { mediaType, mediaId }),
   seerrRequests: () => call<SeerrRequestItem[]>('seerr_requests'),
+  seerrDetails: (mediaType: string, tmdbId: number) => call<SeerrResult>('seerr_details', { mediaType, tmdbId }),
   seerrApprove: (requestId: number) => call<unknown>('seerr_approve', { requestId }),
   seerrDecline: (requestId: number) => call<unknown>('seerr_decline', { requestId }),
   adminIsAdmin: () => call<boolean>('admin_is_admin'),

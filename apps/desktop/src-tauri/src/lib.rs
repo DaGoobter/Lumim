@@ -265,6 +265,7 @@ pub fn run() {
             commands::player::player_dismiss_still_watching,
             commands::player::player_skip_segment,
             commands::player::player_play_next_episode,
+            commands::player::player_play_previous_episode,
             commands::player::player_stop,
             commands::player::search_remote_subtitles,
             commands::player::download_remote_subtitle,

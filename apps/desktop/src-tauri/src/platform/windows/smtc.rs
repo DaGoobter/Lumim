@@ -103,7 +103,9 @@ pub fn init(window: &WebviewWindow, core: Arc<HuefinCore>) {
                         let _ = c.audio.next().await;
                     }
                 } else if btn == SystemMediaTransportControlsButton::Previous {
-                    if audio_snap.active {
+                    if video_active {
+                        let _ = c.video.play_previous_episode().await;
+                    } else if audio_snap.active {
                         let _ = c.audio.previous().await;
                     } else if video_active {
                         c.video.skip_relative(-10.0).await;

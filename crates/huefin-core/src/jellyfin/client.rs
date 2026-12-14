@@ -520,6 +520,24 @@ impl JellyfinClient {
         res.items.into_iter().find(|i| i.id != ep.id)
     }
 
+    /// The episode before `ep` in its show (across seasons), or None for the first one.
+    pub async fn episode_before(&self, ep: &BaseItem) -> Option<BaseItem> {
+        let sid = ep.series_id.as_deref()?;
+        let res: ItemsResult = self
+            .get(
+                &format!("Shows/{sid}/Episodes"),
+                &[
+                    ("userId", self.user_id.as_deref()),
+                    ("Fields", Some(LIST_FIELDS)),
+                    ("EnableUserData", Some("true")),
+                ],
+            )
+            .await
+            .ok()?;
+        let i = res.items.iter().position(|i| i.id == ep.id)?;
+        if i == 0 { None } else { res.items.into_iter().nth(i - 1) }
+    }
+
     // Music & Audio
     pub async fn album_tracks(&self, album_id: &str) -> HuefinResult<Vec<BaseItem>> {
         let mut p = BTreeMap::new();

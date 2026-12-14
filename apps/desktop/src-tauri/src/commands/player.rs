@@ -193,6 +193,11 @@ pub async fn player_skip_segment(core: State<'_, Arc<HuefinCore>>) -> Result<(),
 }
 
 #[tauri::command]
+pub async fn player_play_previous_episode(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
+    core.video.play_previous_episode().await.map_err(err)
+}
+
+#[tauri::command]
 pub async fn player_play_next_episode(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
     core.video.play_next_episode().await.map_err(err)
 }

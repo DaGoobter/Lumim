@@ -311,11 +311,14 @@ describe('Huefin Desktop UI parity & v0.4.63 upgrades', () => {
     const aspectLockCheckbox = screen.getByRole('checkbox', {
       name: 'Lock Window to Content Aspect Ratio',
     }) as HTMLInputElement;
-    expect(aspectLockCheckbox.checked).toBe(false);
+    // On by default (the window keeps the video's shape), and the choice is remembered.
+    expect(aspectLockCheckbox.checked).toBe(true);
     await act(async () => {
       fireEvent.click(aspectLockCheckbox);
     });
-    expect(aspectLockCheckbox.checked).toBe(true);
+    expect(aspectLockCheckbox.checked).toBe(false);
+    expect(localStorage.getItem('huefin.aspectLock')).toBe('false');
+    localStorage.removeItem('huefin.aspectLock');
 
     // Diagnostics popover renders extended live HDR metrics
     fireEvent.click(screen.getByText(/Direct Play/i));
