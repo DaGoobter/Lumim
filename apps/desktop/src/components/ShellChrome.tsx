@@ -56,6 +56,7 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
       updateAppearance({ sidebarWidth: w, sidebarCollapsed: false });
     };
     const onPointerUp = () => {
+      if (draggingRef.current) document.body.style.userSelect = '';
       draggingRef.current = false;
     };
     window.addEventListener('pointermove', onPointerMove);
@@ -468,7 +469,10 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
             aria-orientation="vertical"
             aria-label="Resize sidebar"
             title="Drag to resize sidebar · Double-click to reset"
-            onPointerDown={() => {
+            onPointerDown={(e) => {
+              // Don't start selecting the page's text while dragging the edge.
+              e.preventDefault();
+              document.body.style.userSelect = 'none';
               draggingRef.current = true;
             }}
             onDoubleClick={() => updateAppearance({ sidebarWidth: 224, sidebarCollapsed: false })}

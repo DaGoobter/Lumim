@@ -36,6 +36,12 @@ export function App() {
       if (e.isComposing || e.keyCode === 229) return;
       if (searchOpen) return;
       if (view === 'login' || view === 'profiles' || view === 'player') return;
+      // Ctrl+K or Ctrl+F opens search from anywhere (even while typing in a box).
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K' || e.key === 'f' || e.key === 'F')) {
+        e.preventDefault();
+        openSpotlight('');
+        return;
+      }
       const rawTarget = e.target;
       const el = rawTarget instanceof Element ? rawTarget : null;
       const tag = el?.tagName?.toLowerCase();

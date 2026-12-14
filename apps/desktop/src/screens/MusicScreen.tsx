@@ -16,6 +16,7 @@ import type { BaseItem, DjVoiceSettings, StationInfo } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { GlassSelect } from '../components/GlassSelect';
 import { MusicBrowser, musicLibraryId } from '../components/MusicLibrary';
+import { SeekBar } from '../components/SeekBar';
 
 export function MusicScreen() {
   const { appearance, audio, session, pushNotice } = useAppStore();
@@ -158,6 +159,7 @@ export function MusicScreen() {
                   />
                 </div>
               </div>
+              <SeekBar position={audio.positionSecs} duration={audio.durationSecs} />
             </div>
           </div>
 
@@ -168,7 +170,9 @@ export function MusicScreen() {
               audio.lyrics.map((line, i) => (
                 <div
                   key={i}
-                  className={`text-sm transition-colors ${
+                  onClick={() => line.start != null && ipc.audioSeek(line.start / 10_000_000).catch(() => {})}
+                  title="Jump here"
+                  className={`text-sm transition-colors cursor-pointer hover:text-[#F4F5F7] ${
                     i === activeLyricIdx ? 'text-[#F4F5F7] font-semibold' : 'text-[#7C8496]'
                   }`}
                 >
