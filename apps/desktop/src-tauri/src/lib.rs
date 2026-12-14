@@ -54,7 +54,16 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED
+                        | tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
         .manage(core)
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::Resized(size)
@@ -79,6 +88,7 @@ pub fn run() {
             let core_events = Arc::clone(&core_setup);
 
             if let Some(win) = app.get_webview_window("main") {
+                let _ = win.set_decorations(false);
                 platform::init_window_chrome(&win);
                 platform::ensure_video_backdrop(&win);
                 platform::init_media_controls(&win, Arc::clone(&core_setup));

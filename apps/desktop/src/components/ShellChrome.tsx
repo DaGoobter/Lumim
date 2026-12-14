@@ -491,7 +491,7 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
               <div
                 data-tauri-drag-region
                 onDoubleClick={() => ipc.windowToggleMaximize().catch(() => {})}
-                className="absolute top-0 inset-x-0 h-7 z-30"
+                className="absolute top-0 inset-x-0 h-12 z-30"
               />
               <div className="absolute top-3 right-4 z-40 pointer-events-none">
                 <WindowControls variant="chrome" />
