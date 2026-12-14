@@ -11,11 +11,11 @@ permissions:
 
 jobs:
   build:
-    # GitHub's Mac machines sometimes have no capacity; try three pools at once and keep whichever finishes.
+    # GitHub's Mac machines sometimes have no capacity; try three pools (Intel, macOS 15, macOS 26) at once and keep whichever finishes.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-15]
+        os: [macos-15-intel, macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -90,7 +90,7 @@ jobs:
           retention-days: 14
 
       - name: Publish to the "ios-latest" release (direct download link)
-        if: matrix.os == 'macos-15' || matrix.os == 'macos-15-intel'
+        if: matrix.os == 'macos-15' || matrix.os == 'macos-15-intel' || matrix.os == 'macos-26'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
