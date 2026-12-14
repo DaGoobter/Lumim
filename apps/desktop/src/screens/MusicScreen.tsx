@@ -29,13 +29,10 @@ export function MusicScreen() {
   });
 
   useEffect(() => {
-    Promise.all([ipc.audioStations(), ipc.getSongs(undefined, 'SortName', 'Ascending', undefined, 100), ipc.getDjVoiceSettings()])
-      .then(([st, sgs, dj]) => {
-        setStations(st);
-        setSongs(sgs);
-        setDjSettings(dj);
-      })
-      .catch(() => {});
+    // Each part loads on its own, so one that fails (say, the DJ voice settings) doesn't leave the page empty.
+    ipc.audioStations().then(setStations).catch(() => {});
+    ipc.getSongs(undefined, 'SortName', 'Ascending', undefined, 100).then(setSongs).catch(() => {});
+    ipc.getDjVoiceSettings().then(setDjSettings).catch(() => {});
   }, []);
 
   const topPad = appearance.navMode === 'topbar' ? 'pt-[78px]' : 'pt-7';

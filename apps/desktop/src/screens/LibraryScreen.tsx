@@ -1,10 +1,21 @@
 import { useEffect, useState } from 'react';
 import { ArrowDownUp, Film } from 'lucide-react';
-import { huefinCacheImageUrl, ipc } from '../ipc/bridge';
+import { huefinCacheImageUrl, ipc, isTauri } from '../ipc/bridge';
 import type { BaseItem, StudioBrand } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { PosterCard } from '../components/MediaCard';
 import { GlassSelect } from '../components/GlassSelect';
+
+/**
+ * The sidebar's Movies / TV Shows buttons carry stand-in ids ("lib-movies"); on a real server, use the id of your
+ * library of that kind (or, with none, everything of that type across your libraries).
+ */
+async function realLibraryId(libraryId: string | undefined, kind: string | undefined): Promise<string | undefined> {
+  if (!isTauri() || (libraryId && !libraryId.startsWith('lib-'))) return libraryId;
+  const want = kind === 'shows' ? 'tvshows' : kind;
+  const views = await ipc.getUserViews().catch(() => []);
+  return views.find((v) => v.collectionType === want)?.id;
+}
 
 export function LibraryScreen() {
   const { libraryId, libraryTitle, libraryKind, appearance } = useAppStore();
@@ -26,9 +37,9 @@ export function LibraryScreen() {
           : libraryKind === 'books'
             ? 'Book'
             : undefined;
-    Promise.all([
+    realLibraryId(libraryId, libraryKind).then((parentId) => Promise.all([
       ipc.getItems({
-        parentId: libraryId,
+        parentId,
         types,
         recursive: true,
         sortBy,
@@ -37,11 +48,15 @@ export function LibraryScreen() {
         genres: selectedGenre || undefined,
         limit: 150,
       }),
-      ipc.getGenres(libraryId),
-    ])
+      ipc.getGenres(parentId).catch(() => [] as string[]),
+    ]))
       .then(([res, g]) => {
         setItems(res.items);
         setGenres(g);
+      })
+      .catch((e) => {
+        setItems([]);
+        useAppStore.getState().pushNotice("Couldn't load this library", e instanceof Error ? e.message : String(e));
       })
       .finally(() => setLoading(false));
   }, [libraryId, libraryKind, sortBy, sortOrder, filterMode, selectedGenre]);

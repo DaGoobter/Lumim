@@ -594,6 +594,7 @@ export const ipc = {
   verifyProfilePin: (key: string, pin: string) => call<boolean>('verify_profile_pin', { key, pin }),
   removeProfilePin: (key: string) => call<void>('remove_profile_pin', { key }),
   getHomeSections: () => call<HomeSectionsPayload>('get_home_sections'),
+  getUserViews: () => call<BaseItem[]>('get_user_views'),
   getItems: (opts: {
     parentId?: string;
     types?: string;
