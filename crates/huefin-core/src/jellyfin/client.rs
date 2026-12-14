@@ -535,7 +535,11 @@ impl JellyfinClient {
             .await
             .ok()?;
         let i = res.items.iter().position(|i| i.id == ep.id)?;
-        if i == 0 { None } else { res.items.into_iter().nth(i - 1) }
+        if i == 0 {
+            None
+        } else {
+            res.items.into_iter().nth(i - 1)
+        }
     }
 
     // Music & Audio

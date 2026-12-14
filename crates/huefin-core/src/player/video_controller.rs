@@ -1106,7 +1106,11 @@ impl VideoController {
     pub async fn play_previous_episode(self: &Arc<Self>) -> HuefinResult<()> {
         let (prev, pos, client) = {
             let st = self.state.read().await;
-            (st.previous_item.clone(), st.position_secs, self.client.read().await.clone())
+            (
+                st.previous_item.clone(),
+                st.position_secs,
+                self.client.read().await.clone(),
+            )
         };
         match prev {
             Some(p) if pos <= 15.0 => {
