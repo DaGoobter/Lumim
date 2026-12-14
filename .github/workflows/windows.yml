@@ -1,9 +1,8 @@
 name: Build Windows app
 
+# The old Windows app (Kotlin). The main Windows app is now apps/desktop (desktop-tauri.yml); this one only builds
+# when started by hand, so it never replaces the windows-latest download.
 on:
-  push:
-    branches: [main]
-    paths: ['VERSION', 'scripts/version.sh', 'desktop/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
 permissions:

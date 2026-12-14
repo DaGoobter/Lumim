@@ -219,6 +219,21 @@ jobs:
           gh release view windows-tauri-preview >/dev/null 2>&1 || gh release create windows-tauri-preview --prerelease --title "Huefin for Windows (new app, preview)" --notes "Preview of the new Windows app (Rust + Tauri), from the alex-tauri branch."
           gh release upload windows-tauri-preview target/release/bundle/nsis/*.exe --clobber
 
+      # main: this is the Windows app everyone downloads (the "windows-latest" release), with the Huefin Engine's
+      # exact source code next to it (its LGPL licence asks for that).
+      - name: Publish to the windows-latest release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp target/release/bundle/nsis/*.exe Huefin-Setup.exe
+          gh release view windows-latest >/dev/null 2>&1 || gh release create windows-latest --title "Huefin for Windows" --notes "The latest Huefin for Windows."
+          for old in $(gh release view windows-latest --json assets -q '.assets[].name'); do
+            case "$old" in Huefin-Setup.exe|Huefin-Engine-LGPL-sources.zip) ;; *) gh release delete-asset windows-latest "$old" -y ;; esac
+          done
+          gh release upload windows-latest Huefin-Setup.exe Huefin-Engine-LGPL-sources.zip "Huefin-windows-x64-portable-${HUEFIN_VERSION}.zip" --clobber
+          gh release edit windows-latest --title "Huefin for Windows ${HUEFIN_VERSION}" --notes "Download **Huefin-Setup.exe** and run it. The portable zip runs without installing. Huefin-Engine-LGPL-sources.zip is the video engine's source code (required by its licence)."
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
