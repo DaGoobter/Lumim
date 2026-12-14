@@ -223,7 +223,7 @@ jobs:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
           MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
-        run: ./apps/desktop/packaging/make-msix.ps1 -AppDir dist-portable/Huefin -Version $env:HUEFIN_VERSION -Out Huefin.msix -Icon apps/desktop/src-tauri/icons/icon.png
+        run: ./apps/desktop/packaging/make-msix.ps1 -AppDir dist-portable/Huefin -Version $env:HUEFIN_VERSION -Out Huefin.msix -IconPath apps/desktop/src-tauri/icons/icon.png
 
       - name: Publish the preview installer (the "windows-tauri-preview" release)
         if: github.ref == 'refs/heads/alex-tauri'

@@ -4,7 +4,7 @@
 #   MSIX_IDENTITY_NAME   e.g. 12345DaGoobter.Huefin       (Package/Identity/Name)
 #   MSIX_PUBLISHER       e.g. CN=1A2B3C4D-....            (Package/Identity/Publisher)
 #   MSIX_PUBLISHER_NAME  e.g. DaGoobter                   (Package/Properties/PublisherDisplayName)
-param([string]$AppDir, [string]$Version, [string]$Out, [string]$Icon)
+param([string]$AppDir, [string]$Version, [string]$Out, [string]$IconPath)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
@@ -22,7 +22,7 @@ Copy-Item $AppDir $root -Recurse
 New-Item -ItemType Directory (Join-Path $root 'Assets') | Out-Null
 
 # Tiles and icons from the app icon (transparent background, icon centred).
-$icon = [System.Drawing.Image]::FromFile((Resolve-Path $Icon))
+$icon = [System.Drawing.Image]::FromFile((Resolve-Path $IconPath))
 function Save-Tile([int]$w, [int]$h, [double]$fill, [string]$file) {
     $bmp = New-Object System.Drawing.Bitmap $w, $h
     $g = [System.Drawing.Graphics]::FromImage($bmp)
