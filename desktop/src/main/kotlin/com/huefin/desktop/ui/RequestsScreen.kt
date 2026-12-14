@@ -51,7 +51,7 @@ fun RequestsScreen(nav: NavHostController) {
     SectionHue(Hue.violet) {
         Scaffold(containerColor = Color.Transparent, topBar = {
             HuefinTopBar("Requests", nav) {
-                if (Seerr.isConfigured) Box {
+                if (Seerr.isConfigured && !Seerr.viaServer) Box {
                     IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text("Sign out of Seerr") }, { menu = false; scope.launch { Seerr.signOut() } }) }
                 }

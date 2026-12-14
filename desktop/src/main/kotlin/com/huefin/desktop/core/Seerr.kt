@@ -49,12 +49,14 @@ object Seerr {
     var baseURL by mutableStateOf<String?>(null); private set
     var signedIn by mutableStateOf(false); private set
     var canManage by mutableStateOf(false); private set
+    /** True when the Huefin DJ plugin on the Jellyfin server handles Seerr: nobody signs in to Seerr at all. */
+    var viaServer by mutableStateOf(false); private set
     private var accountKey: String? = null
     private var cookie: String? = null
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
 
     val isConfigured get() = baseURL != null && signedIn
-    val needsSignIn get() = baseURL != null && !signedIn
+    val needsSignIn get() = baseURL != null && !signedIn && !viaServer
 
     private var lastLook = 0L
 
@@ -64,7 +66,13 @@ object Seerr {
         val now = System.currentTimeMillis()
         if (key == accountKey && (signedIn || now - lastLook < 60_000)) return
         lastLook = now
-        accountKey = key; signedIn = false; canManage = false
+        accountKey = key; signedIn = false; canManage = false; viaServer = false
+        // First choice: the server's Huefin DJ plugin connects everyone with their Jellyfin sign-in.
+        if (serverHandlesRequests()) {
+            viaServer = true; baseURL = AppState.client?.baseUrl; refreshMe()
+            if (signedIn) return
+            viaServer = false
+        }
         cookie = key?.let { Prefs.string("seerr.cookie.$it") }
         baseURL = key?.let { Prefs.string("prism.seerr.$it") }
         if (baseURL != null && cookie != null) { refreshMe(); if (signedIn) saveShared() }
@@ -79,6 +87,11 @@ object Seerr {
     }
 
     private const val PREFS_ID = "huefin-requests"
+
+    private suspend fun serverHandlesRequests(): Boolean {
+        val jf = AppState.client ?: return false
+        return runCatching { JellyfinJson.parseToJsonElement(jf.send("HuefinDJ/Seerr/Status", emptyMap(), "GET")).bool("Enabled") == true }.getOrDefault(false)
+    }
 
     /** The requests address and sign-in, kept with your own Jellyfin account (only you and the server's admins can read it). */
     private suspend fun loadShared(): Pair<String, String?>? {
@@ -136,7 +149,7 @@ object Seerr {
         accountKey = null
         activate(key, jellyfinURL)
         val base = baseURL ?: return
-        if (!signedIn) runCatching { signIn(base, username, password) }
+        if (!signedIn && !viaServer) runCatching { signIn(base, username, password) }
     }
 
     suspend fun signIn(address: String, username: String, password: String) {
@@ -201,12 +214,17 @@ object Seerr {
     }
 
     private suspend fun call(method: String, path: String, body: JsonObject? = null): JsonElement? = withContext(Dispatchers.IO) {
-        val base = baseURL ?: throw HttpError(0)
-        val b = Request.Builder().url("$base/api/v1/$path").header("Accept", "application/json")
-        cookie?.let { b.header("Cookie", it) }
+        val jf = AppState.client
+        val b = if (viaServer && jf != null) {
+            Request.Builder().url(jf.baseUrl.trimEnd('/') + "/HuefinDJ/Seerr/api/" + path).header("Accept", "application/json")
+                .header("Authorization", jf.authHeader)
+        } else {
+            val base = baseURL ?: throw HttpError(0)
+            Request.Builder().url("$base/api/v1/$path").header("Accept", "application/json").also { r -> cookie?.let { r.header("Cookie", it) } }
+        }
         b.method(method, if (method == "GET") null else (body?.toString() ?: "").toRequestBody("application/json".toMediaType()))
         http.newCall(b.build()).execute().use { r ->
-            r.headers("Set-Cookie").firstOrNull { it.startsWith("connect.sid=") }?.let { sc ->
+            if (!viaServer) r.headers("Set-Cookie").firstOrNull { it.startsWith("connect.sid=") }?.let { sc ->
                 cookie = sc.substringBefore(";")
                 accountKey?.let { Prefs.set("seerr.cookie.$it", cookie) }
             }
