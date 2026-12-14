@@ -13,7 +13,9 @@ use crate::events::{AppEvent, AudioSnapshot};
 use crate::jellyfin::client::JellyfinClient;
 use crate::jellyfin::models::{BaseItem, LyricLine};
 use crate::player::dj_voice::{DjVoiceService, VolumeDuckTarget};
-use crate::player::mpv_ffi::{MPV_EVENT_END_FILE, MPV_EVENT_NONE, MpvInstance, MpvLibrary};
+use crate::player::mpv_ffi::{
+    MPV_END_FILE_REASON_EOF, MPV_EVENT_END_FILE, MPV_EVENT_NONE, MpvInstance, MpvLibrary,
+};
 use crate::player::stations::{ActiveStation, QueueEntry};
 use crate::state::prefs::PrefsStore;
 
@@ -483,7 +485,10 @@ impl AudioPlayer {
                         if ev.event_id == MPV_EVENT_NONE {
                             break;
                         }
-                        if ev.event_id == MPV_EVENT_END_FILE {
+                        // Only a song that played to its end moves on (loading the next one also sends END_FILE).
+                        if ev.event_id == MPV_EVENT_END_FILE
+                            && ev.end_reason == MPV_END_FILE_REASON_EOF
+                        {
                             ended = true;
                         }
                     }

@@ -34,7 +34,12 @@ pub struct MpvEvent {
     pub event_id: i32,
     pub error: i32,
     pub reply_userdata: u64,
+    /// For MPV_EVENT_END_FILE: why the file ended (see `MPV_END_FILE_REASON_*`); -1 otherwise.
+    pub end_reason: i32,
 }
+
+/// The file played to its end (the only end that should start the next episode).
+pub const MPV_END_FILE_REASON_EOF: c_int = 0;
 
 type FnCreate = unsafe extern "C" fn() -> *mut c_void;
 type FnInitialize = unsafe extern "C" fn(*mut c_void) -> c_int;
@@ -354,13 +359,21 @@ impl MpvInstance {
                 event_id: MPV_EVENT_NONE,
                 error: 0,
                 reply_userdata: 0,
+                end_reason: -1,
             };
         }
         unsafe {
+            // mpv_event_end_file starts with `int reason`.
+            let end_reason = if (*raw).event_id == MPV_EVENT_END_FILE && !(*raw).data.is_null() {
+                *((*raw).data as *const c_int)
+            } else {
+                -1
+            };
             MpvEvent {
                 event_id: (*raw).event_id,
                 error: (*raw).error,
                 reply_userdata: (*raw).reply_userdata,
+                end_reason,
             }
         }
     }

@@ -17,8 +17,8 @@ use crate::media::diary::{PlaybackDiary, problem_reports_enabled};
 use crate::media::subtitle_style::SubtitleStyleSettings;
 use crate::media::track_prefs::{self, TrackInfo};
 use crate::player::mpv_ffi::{
-    MPV_EVENT_END_FILE, MPV_EVENT_FILE_LOADED, MPV_EVENT_NONE, MPV_EVENT_PLAYBACK_RESTART,
-    MPV_EVENT_VIDEO_RECONFIG, MpvInstance, MpvLibrary,
+    MPV_END_FILE_REASON_EOF, MPV_EVENT_END_FILE, MPV_EVENT_FILE_LOADED, MPV_EVENT_NONE,
+    MPV_EVENT_PLAYBACK_RESTART, MPV_EVENT_VIDEO_RECONFIG, MpvInstance, MpvLibrary,
 };
 use crate::state::prefs::{PrefsStore, keys};
 
@@ -1264,7 +1264,11 @@ impl VideoController {
                         if ev.event_id == MPV_EVENT_NONE {
                             break;
                         }
-                        if ev.event_id == MPV_EVENT_END_FILE {
+                        // Only a real end (played to the end) moves on. Loading the next file, stopping or
+                        // an error also send END_FILE; treating those as "ended" skipped straight through a show.
+                        if ev.event_id == MPV_EVENT_END_FILE
+                            && ev.end_reason == MPV_END_FILE_REASON_EOF
+                        {
                             ended = true;
                         }
                         if ev.event_id == MPV_EVENT_VIDEO_RECONFIG

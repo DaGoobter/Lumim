@@ -297,7 +297,7 @@ export function PlayerScreen({
       )}
 
       {/* Up Next Countdown Card */}
-      {player?.upNextItem && player.upNextCountdownSecs !== undefined && (
+      {player?.upNextItem && player.upNextCountdownSecs != null && (
         <div className="absolute right-7 bottom-32 z-30 w-80 rounded-[18px] liquid-glass-strong p-4 space-y-3">
           <div className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--hf-accent)' }}>
             Up Next in {player.upNextCountdownSecs}s
