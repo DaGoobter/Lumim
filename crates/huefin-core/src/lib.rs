@@ -94,6 +94,7 @@ impl HuefinCore {
             awake_guard,
         );
         video.set_mpv_log_path(paths.root_dir.join("mpv.log"));
+        video.set_shader_cache_dir(paths.shader_cache_dir.clone());
 
         let core = Arc::new(Self {
             paths,

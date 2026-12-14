@@ -49,6 +49,10 @@ pub mod keys {
     pub const UI_GLASS_DEPTH: &str = "ui.glassDepth";
     pub const UI_REDUCE_TRANSPARENCY: &str = "ui.reduceTransparency";
     pub const PLAYER_CHILD_HWND_FALLBACK: &str = "player.useChildHwndFallback";
+    pub const VIDEO_QUALITY_PRESET: &str = "player.videoQualityPreset";
+    pub const VIDEO_DEBAND: &str = "player.videoDeband";
+    pub const PLAYER_VOLUME: &str = "player.volume";
+    pub const PLAYER_MUTED: &str = "player.muted";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

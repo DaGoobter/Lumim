@@ -14,6 +14,7 @@ import {
 import { huefinCacheImageUrl, ipc } from '../ipc/bridge';
 import type { BaseItem, DjVoiceSettings, StationInfo } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
+import { GlassSelect } from '../components/GlassSelect';
 
 export function MusicScreen() {
   const { appearance, audio, session, pushNotice } = useAppStore();
@@ -261,16 +262,18 @@ export function MusicScreen() {
 
           <div className="space-y-1.5">
             <label className="block text-xs text-[#9CA3B2]">Voice Provider</label>
-            <select
+            <GlassSelect
+              ariaLabel="Voice Provider"
+              className="w-full"
               value={djSettings.provider}
-              onChange={(e) => setDjSettings({ ...djSettings, provider: e.target.value })}
-              className="w-full rounded-[10px] bg-white/[0.07] border border-white/15 px-3 py-2 text-sm text-[#F4F5F7]"
-            >
-              <option value="system">System Built-In Voice (Windows / Linux)</option>
-              <option value="kokoro">Kokoro TTS (Local / Custom Endpoint)</option>
-              <option value="openai">OpenAI (gpt-4o-mini-tts)</option>
-              <option value="elevenlabs">ElevenLabs (eleven_flash_v2_5)</option>
-            </select>
+              onChange={(v) => setDjSettings({ ...djSettings, provider: v })}
+              options={[
+                { value: 'system', label: 'System Built-In Voice (Windows / Linux)' },
+                { value: 'kokoro', label: 'Kokoro TTS (Local / Custom Endpoint)' },
+                { value: 'openai', label: 'OpenAI (gpt-4o-mini-tts)' },
+                { value: 'elevenlabs', label: 'ElevenLabs (eleven_flash_v2_5)' },
+              ]}
+            />
           </div>
 
           {djSettings.provider === 'kokoro' && (

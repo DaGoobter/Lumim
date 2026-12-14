@@ -200,6 +200,8 @@ pub async fn player_play_next_episode(core: State<'_, Arc<HuefinCore>>) -> Resul
 #[tauri::command]
 pub async fn player_stop(app: AppHandle, core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
     core.video.stop().await;
+    platform::set_window_aspect_lock(None);
+    platform::clear_media_controls();
     if let Some(win) = app.get_webview_window("main") {
         platform::hide_video_surface(&win);
     }

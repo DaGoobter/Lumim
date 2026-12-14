@@ -3,6 +3,7 @@ import { Calendar, Sparkles } from 'lucide-react';
 import { ipc } from '../ipc/bridge';
 import type { RewindSummary } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
+import { GlassSelect } from '../components/GlassSelect';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -25,21 +26,16 @@ export function RewindScreen() {
           <h1 className="text-2xl font-bold text-[#F4F5F7]">Huefin Rewind · {year}</h1>
           <p className="text-xs text-[#9CA3B2] mt-0.5">Your yearly cinema & series highlights</p>
         </div>
-        <select
-          aria-label="Rewind year"
+        <GlassSelect
+          ariaLabel="Rewind year"
+          pill
           value={year}
-          onChange={(e) => setYear(Number(e.target.value))}
-          className="rounded-full bg-[#12141A] border border-white/15 px-3.5 py-1.5 text-xs text-[#F4F5F7]"
-        >
-          {[0, 1, 2].map((d) => {
+          onChange={(v) => setYear(Number(v))}
+          options={[0, 1, 2].map((d) => {
             const y = new Date().getFullYear() - d;
-            return (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            );
+            return { value: y, label: String(y) };
           })}
-        </select>
+        />
       </div>
 
       {data && (

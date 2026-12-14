@@ -191,6 +191,8 @@ const mockState: {
     trackSubMode: 'forced',
     liveLayout: 'guide',
     libraryMode: 'libraries',
+    videoQualityPreset: 'high',
+    videoDeband: false,
     imageCacheBytes: 148 * 1024 * 1024,
   },
   downloads: [
@@ -260,6 +262,17 @@ const mockState: {
     videoRange: 'DOVI',
     colorspaceHint: true,
     useChildHwndFallback: false,
+    videoAspect: 2.39,
+    videoWidth: 3840,
+    videoHeight: 1608,
+    outputGamma: 'pq',
+    outputPrimaries: 'bt.2020',
+    outputColormatrix: 'bt.2020-ncl',
+    sigPeak: 10.0,
+    estimatedFps: 23.976,
+    droppedFrames: 0,
+    qualityPreset: 'high',
+    deband: false,
   },
   audio: {
     active: false,
@@ -440,11 +453,40 @@ async function mockCall<T>(cmd: string, args: Record<string, unknown>): Promise<
     case 'player_toggle_pause':
       mockState.player.isPaused = !mockState.player.isPaused;
       return undefined as T;
+    case 'player_set_paused':
+      mockState.player.isPaused = Boolean(args.paused);
+      return undefined as T;
     case 'player_seek':
       mockState.player.positionSecs = Number(args.secs ?? 0);
       return undefined as T;
     case 'player_skip_relative':
       mockState.player.positionSecs = Math.max(0, mockState.player.positionSecs + Number(args.deltaSecs ?? 0));
+      return undefined as T;
+    case 'player_set_rate':
+      mockState.player.rate = Number(args.rate ?? 1);
+      return undefined as T;
+    case 'player_set_volume':
+      mockState.player.volume = Math.max(0, Math.min(100, Number(args.volume ?? 100)));
+      return undefined as T;
+    case 'player_toggle_mute':
+      mockState.player.muted = !mockState.player.muted;
+      return undefined as T;
+    case 'player_set_aspect':
+      mockState.player.aspectMode = String(args.mode ?? 'fit');
+      return undefined as T;
+    case 'player_set_zoom':
+      mockState.player.videoZoom = Number(args.zoom ?? 0);
+      return undefined as T;
+    case 'player_toggle_deinterlace':
+      mockState.player.deinterlace = !mockState.player.deinterlace;
+      return undefined as T;
+    case 'player_toggle_night_mode':
+      mockState.player.nightMode = !mockState.player.nightMode;
+      mockState.settings.nightMode = mockState.player.nightMode;
+      return undefined as T;
+    case 'player_toggle_passthrough':
+      mockState.player.passthrough = !mockState.player.passthrough;
+      mockState.settings.passthrough = mockState.player.passthrough;
       return undefined as T;
     case 'player_stop':
       mockState.player.active = false;
@@ -498,7 +540,7 @@ async function mockCall<T>(cmd: string, args: Record<string, unknown>): Promise<
     case 'get_licenses_components':
       return JSON.stringify(licensesComponents) as T;
     case 'app_info':
-      return { version: '0.4.9', clientName: 'Huefin Desktop (Preview)', platform: 'web', libmpvAvailable: true } as T;
+      return { version: '0.4.63', clientName: 'Huefin Desktop (Preview)', platform: 'web', libmpvAvailable: true } as T;
     case 'discover_servers':
       return [{ id: 'srv-demo', name: 'Home Server', address: 'http://192.168.1.50:8096' }] as T;
     case 'profile_has_pin':
@@ -507,6 +549,12 @@ async function mockCall<T>(cmd: string, args: Record<string, unknown>): Promise<
       return { group: null, clockOffsetMs: 4 } as T;
     case 'syncplay_list_groups':
       return [{ GroupId: 'grp-1', GroupName: 'Movie Night', Participants: ['Alex', 'Maya'] }] as T;
+    case 'window_is_maximized':
+    case 'window_toggle_maximize':
+    case 'window_is_fullscreen':
+      return false as T;
+    case 'window_set_aspect_lock':
+      return Boolean(args.locked) as T;
     case 'reader_open_book':
       return {
         itemId: String((args.item as BaseItem)?.id ?? 'book-1'),
@@ -584,6 +632,7 @@ export const ipc = {
     call<void>('apply_player_surface', { useChildHwndFallback }),
   playerSnapshot: () => call<PlayerSnapshot>('player_snapshot'),
   playerTogglePause: () => call<void>('player_toggle_pause'),
+  playerSetPaused: (paused: boolean) => call<void>('player_set_paused', { paused }),
   playerSeek: (secs: number) => call<void>('player_seek', { secs }),
   playerSkipRelative: (deltaSecs: number) => call<void>('player_skip_relative', { deltaSecs }),
   playerSetRate: (rate: number) => call<void>('player_set_rate', { rate }),
@@ -684,6 +733,8 @@ export const ipc = {
   syncplayStatus: () => call<{ group: Record<string, unknown> | null; clockOffsetMs: number }>('syncplay_status'),
   syncplayListGroups: () => call<Array<Record<string, unknown>>>('syncplay_list_groups'),
   syncplayCreateGroup: (groupName: string) => call<void>('syncplay_create_group', { groupName }),
+  syncplaySetQueue: (itemIds: string[], playingItemPosition: number, startPositionTicks: number) =>
+    call<void>('syncplay_set_queue', { itemIds, playingItemPosition, startPositionTicks }),
   syncplayJoin: (groupId: string) => call<void>('syncplay_join', { groupId }),
   syncplayLeave: () => call<void>('syncplay_leave'),
   getAllSettings: () => call<FullSettingsSnapshot>('get_all_settings'),
@@ -702,5 +753,11 @@ export const ipc = {
   readerSetFontScale: (scale: number) => call<void>('reader_set_font_scale', { scale }),
   windowSetFullscreen: (fullscreen: boolean) => call<void>('window_set_fullscreen', { fullscreen }),
   windowIsFullscreen: () => call<boolean>('window_is_fullscreen'),
+  windowMinimize: () => call<void>('window_minimize'),
+  windowToggleMaximize: () => call<boolean>('window_toggle_maximize'),
+  windowIsMaximized: () => call<boolean>('window_is_maximized'),
+  windowClose: () => call<void>('window_close'),
+  windowStartDragging: () => call<void>('window_start_dragging'),
+  windowSetAspectLock: (locked: boolean) => call<boolean>('window_set_aspect_lock', { locked }),
   appInfo: () => call<AppInfo>('app_info'),
 };

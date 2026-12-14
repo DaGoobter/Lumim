@@ -101,6 +101,17 @@ struct InnerVideoState {
     hwdec: Option<String>,
     video_codec: Option<String>,
     video_range: Option<String>,
+    video_aspect: Option<f64>,
+    video_width: Option<i32>,
+    video_height: Option<i32>,
+    output_gamma: Option<String>,
+    output_primaries: Option<String>,
+    output_colormatrix: Option<String>,
+    sig_peak: Option<f64>,
+    estimated_fps: Option<f64>,
+    dropped_frames: Option<i64>,
+    quality_preset: String,
+    deband: bool,
     diary: Option<PlaybackDiary>,
     is_offline: bool,
     error: Option<String>,
@@ -117,6 +128,7 @@ pub struct VideoController {
     attached_swapchain: AtomicUsize,
     active_fallback_mode: AtomicBool,
     mpv_log_path: std::sync::Mutex<Option<PathBuf>>,
+    shader_cache_dir: std::sync::Mutex<Option<PathBuf>>,
     mpv: Arc<std::sync::Mutex<Option<MpvInstance>>>,
     state: RwLock<InnerVideoState>,
     ticker: std::sync::Mutex<Option<JoinHandle<()>>>,
@@ -135,6 +147,12 @@ impl VideoController {
         let night = prefs.bool(keys::NIGHT_MODE, false);
         let pass = prefs.bool(keys::PASSTHROUGH, false);
         let fallback = prefs.appearance().use_child_hwnd_fallback;
+        let volume = prefs.int(keys::PLAYER_VOLUME, 100).clamp(0, 100);
+        let muted = prefs.bool(keys::PLAYER_MUTED, false);
+        let quality_preset = prefs
+            .string(keys::VIDEO_QUALITY_PRESET)
+            .unwrap_or_else(|| "high".into());
+        let deband = prefs.bool(keys::VIDEO_DEBAND, false);
 
         Arc::new(Self {
             prefs,
@@ -152,13 +170,17 @@ impl VideoController {
             attached_swapchain: AtomicUsize::new(0),
             active_fallback_mode: AtomicBool::new(fallback),
             mpv_log_path: std::sync::Mutex::new(None),
+            shader_cache_dir: std::sync::Mutex::new(None),
             mpv: Arc::new(std::sync::Mutex::new(None)),
             state: RwLock::new(InnerVideoState {
                 rate: 1.0,
-                volume: 100,
+                volume,
+                muted,
                 aspect_mode: "fit".into(),
                 night_mode: night,
                 passthrough: pass,
+                quality_preset,
+                deband,
                 ..Default::default()
             }),
             ticker: std::sync::Mutex::new(None),
@@ -180,6 +202,12 @@ impl VideoController {
         }
     }
 
+    pub fn set_shader_cache_dir(&self, path: PathBuf) {
+        if let Ok(mut guard) = self.shader_cache_dir.lock() {
+            *guard = Some(path);
+        }
+    }
+
     pub fn resize_surface_sync(&self, width: u32, height: u32) {
         if width == 0 || height == 0 || self.active_fallback_mode.load(Ordering::Relaxed) {
             return;
@@ -188,6 +216,7 @@ impl VideoController {
             && let Some(mpv) = guard.as_ref()
         {
             mpv.set_property_string("d3d11-composition-size", &format!("{width}x{height}"));
+            mpv.wakeup();
         }
     }
 
@@ -312,6 +341,17 @@ impl VideoController {
             video_range: st.video_range.clone(),
             colorspace_hint: true,
             use_child_hwnd_fallback: surf.use_child_hwnd_fallback,
+            video_aspect: st.video_aspect,
+            video_width: st.video_width,
+            video_height: st.video_height,
+            output_gamma: st.output_gamma.clone(),
+            output_primaries: st.output_primaries.clone(),
+            output_colormatrix: st.output_colormatrix.clone(),
+            sig_peak: st.sig_peak,
+            estimated_fps: st.estimated_fps,
+            dropped_frames: st.dropped_frames,
+            quality_preset: st.quality_preset.clone(),
+            deband: st.deband,
             error: st.error.clone(),
         }
     }
@@ -518,6 +558,15 @@ impl VideoController {
             );
             st.video_codec = video_codec;
             st.video_range = video_range;
+            st.video_aspect = None;
+            st.video_width = None;
+            st.video_height = None;
+            st.output_gamma = None;
+            st.output_primaries = None;
+            st.output_colormatrix = None;
+            st.sig_peak = None;
+            st.estimated_fps = None;
+            st.dropped_frames = None;
             st.diary = Some(diary);
             st.is_offline = offline_path.is_some();
             st.error = None;
@@ -607,18 +656,30 @@ impl VideoController {
         sub_id: Option<i32>,
     ) -> HuefinResult<()> {
         let surface = self.surface.read().await.clone();
-        let (night, pass, vol, rate, deint) = {
+        let (night, pass, vol, muted, rate, deint, quality_preset, deband) = {
             let st = self.state.read().await;
             (
                 st.night_mode,
                 st.passthrough,
                 st.volume,
+                st.muted,
                 st.rate,
                 st.deinterlace,
+                st.quality_preset.clone(),
+                st.deband,
             )
         };
         let sub_style = SubtitleStyleSettings::load(&self.prefs);
-        let opts = build_video_mpv_options(&surface, night, pass, &sub_style);
+        let shader_dir = self.shader_cache_dir.lock().ok().and_then(|g| g.clone());
+        let opts = build_video_mpv_options(
+            &surface,
+            night,
+            pass,
+            &sub_style,
+            &quality_preset,
+            deband,
+            shader_dir.as_deref(),
+        );
         let log_path = self.mpv_log_path.lock().ok().and_then(|g| g.clone());
 
         let prev_fallback = self.active_fallback_mode.load(Ordering::Relaxed);
@@ -650,6 +711,7 @@ impl VideoController {
                 self.active_fallback_mode
                     .store(surface.use_child_hwnd_fallback, Ordering::Relaxed);
                 inst.set_double("volume", vol as f64);
+                inst.set_flag("mute", muted);
                 inst.set_double("speed", rate);
                 inst.set_flag("deinterlace", deint);
                 *guard = Some(inst);
@@ -737,6 +799,7 @@ impl VideoController {
     pub async fn set_volume(&self, vol: i32) {
         let v = vol.clamp(0, 100);
         self.state.write().await.volume = v;
+        let _ = self.prefs.set_int(keys::PLAYER_VOLUME, v);
         if let Ok(guard) = self.mpv.lock()
             && let Some(mpv) = guard.as_ref()
         {
@@ -751,6 +814,7 @@ impl VideoController {
             st.muted = !st.muted;
             st.muted
         };
+        let _ = self.prefs.set_bool(keys::PLAYER_MUTED, next);
         if let Ok(guard) = self.mpv.lock()
             && let Some(mpv) = guard.as_ref()
         {
@@ -922,6 +986,64 @@ impl VideoController {
         }
     }
 
+    pub async fn apply_video_quality_settings(&self) {
+        let preset = self
+            .prefs
+            .string(keys::VIDEO_QUALITY_PRESET)
+            .unwrap_or_else(|| "high".into());
+        let deband = self.prefs.bool(keys::VIDEO_DEBAND, false);
+        {
+            let mut st = self.state.write().await;
+            st.quality_preset = preset.clone();
+            st.deband = deband;
+        }
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            if preset != "standard" {
+                mpv.set_property_string("scale", "ewa_lanczossharp");
+                mpv.set_property_string("cscale", "spline36");
+                mpv.set_property_string("dscale", "mitchell");
+                mpv.set_property_string("correct-downscaling", "yes");
+                mpv.set_property_string("linear-downscaling", "yes");
+                mpv.set_property_string("sigmoid-upscaling", "yes");
+            } else {
+                mpv.set_property_string("scale", "bilinear");
+                mpv.set_property_string("cscale", "bilinear");
+                mpv.set_property_string("dscale", "bilinear");
+                mpv.set_property_string("correct-downscaling", "no");
+                mpv.set_property_string("linear-downscaling", "no");
+                mpv.set_property_string("sigmoid-upscaling", "no");
+            }
+            if deband {
+                mpv.set_property_string("deband", "yes");
+                mpv.set_property_string("deband-iterations", "2");
+                mpv.set_property_string("deband-threshold", "48");
+                mpv.set_property_string("deband-range", "16");
+                mpv.set_property_string("deband-grain", "12");
+            } else {
+                mpv.set_property_string("deband", "no");
+            }
+        }
+        self.emit_snapshot().await;
+    }
+
+    pub async fn current_video_aspect(&self) -> Option<f64> {
+        if let Some(ar) = self.state.read().await.video_aspect
+            && ar.is_finite()
+            && ar > 0.2
+            && ar < 5.0
+        {
+            return Some(ar);
+        }
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            return read_mpv_aspect(mpv);
+        }
+        None
+    }
+
     pub async fn set_sleep_timer_mins(&self, mins: Option<u32>) {
         self.state.write().await.sleep_deadline = mins
             .filter(|&m| m > 0)
@@ -1020,6 +1142,15 @@ impl VideoController {
             st.is_playing = false;
             st.is_paused = false;
             st.is_buffering = false;
+            st.video_aspect = None;
+            st.video_width = None;
+            st.video_height = None;
+            st.output_gamma = None;
+            st.output_primaries = None;
+            st.output_colormatrix = None;
+            st.sig_peak = None;
+            st.estimated_fps = None;
+            st.dropped_frames = None;
             st.segments.clear();
             st.chapters.clear();
             st.up_next_item = None;
@@ -1079,7 +1210,17 @@ impl VideoController {
 
                 let ext_subs = this.state.read().await.external_sub_urls.clone();
                 let fallback_mode = this.active_fallback_mode.load(Ordering::Relaxed);
-                let (ended, file_loaded, pos, dur, buf, paused, swapchain_ptr) = {
+                let (
+                    ended,
+                    file_loaded,
+                    pos,
+                    dur,
+                    buf,
+                    paused,
+                    paused_for_cache,
+                    swapchain_ptr,
+                    telemetry,
+                ) = {
                     let mpv_guard = this.mpv.lock().unwrap();
                     let Some(mpv) = mpv_guard.as_ref() else {
                         continue;
@@ -1112,13 +1253,29 @@ impl VideoController {
                     let dur = mpv.get_double("duration").unwrap_or(0.0);
                     let buf = mpv.get_double("demuxer-cache-duration").unwrap_or(0.0);
                     let paused = mpv.get_flag("pause").unwrap_or(false);
+                    let paused_for_cache = mpv.get_flag("paused-for-cache").unwrap_or(false);
                     let swapchain_ptr =
                         if reconfig_seen || this.attached_swapchain.load(Ordering::Relaxed) == 0 {
                             Self::read_swapchain_ptr(mpv, fallback_mode)
                         } else {
                             None
                         };
-                    (ended, file_loaded, pos, dur, buf, paused, swapchain_ptr)
+                    let telemetry = if file_loaded || reconfig_seen || ticks.is_multiple_of(4) {
+                        Some(read_mpv_telemetry(mpv))
+                    } else {
+                        None
+                    };
+                    (
+                        ended,
+                        file_loaded,
+                        pos,
+                        dur,
+                        buf,
+                        paused,
+                        paused_for_cache,
+                        swapchain_ptr,
+                        telemetry,
+                    )
                 };
                 if !this.stop_flag.load(Ordering::Relaxed) {
                     this.apply_swapchain_ptr(swapchain_ptr);
@@ -1137,9 +1294,41 @@ impl VideoController {
                     st.is_paused = paused;
                     if file_loaded || pos > 0.1 {
                         st.is_playing = true;
-                        st.is_buffering = false;
                         if file_loaded && let Some(d) = st.diary.as_ref() {
                             d.playing();
+                        }
+                    }
+                    st.is_buffering = paused_for_cache || (!st.is_playing && st.active);
+                    if let Some(tel) = telemetry {
+                        if let Some(h) = tel.hwdec.filter(|s| !s.is_empty()) {
+                            st.hwdec = Some(h);
+                        }
+                        if tel.aspect.is_some() {
+                            st.video_aspect = tel.aspect;
+                        }
+                        if tel.width.is_some() {
+                            st.video_width = tel.width;
+                        }
+                        if tel.height.is_some() {
+                            st.video_height = tel.height;
+                        }
+                        if tel.output_gamma.is_some() {
+                            st.output_gamma = tel.output_gamma;
+                        }
+                        if tel.output_primaries.is_some() {
+                            st.output_primaries = tel.output_primaries;
+                        }
+                        if tel.output_colormatrix.is_some() {
+                            st.output_colormatrix = tel.output_colormatrix;
+                        }
+                        if tel.sig_peak.is_some() {
+                            st.sig_peak = tel.sig_peak;
+                        }
+                        if tel.estimated_fps.is_some() {
+                            st.estimated_fps = tel.estimated_fps;
+                        }
+                        if tel.dropped_frames.is_some() {
+                            st.dropped_frames = tel.dropped_frames;
                         }
                     }
 
@@ -1265,11 +1454,82 @@ impl VideoController {
     }
 }
 
+struct MpvTelemetry {
+    hwdec: Option<String>,
+    aspect: Option<f64>,
+    width: Option<i32>,
+    height: Option<i32>,
+    output_gamma: Option<String>,
+    output_primaries: Option<String>,
+    output_colormatrix: Option<String>,
+    sig_peak: Option<f64>,
+    estimated_fps: Option<f64>,
+    dropped_frames: Option<i64>,
+}
+
+fn read_mpv_aspect(mpv: &MpvInstance) -> Option<f64> {
+    if let Some(ar) = mpv.get_double("video-params/aspect")
+        && ar.is_finite()
+        && ar > 0.2
+        && ar < 5.0
+    {
+        return Some(ar);
+    }
+    let dw = mpv.get_int64("video-params/dw").filter(|&v| v > 0);
+    let dh = mpv.get_int64("video-params/dh").filter(|&v| v > 0);
+    if let (Some(w), Some(h)) = (dw, dh) {
+        let ar = w as f64 / h as f64;
+        if ar > 0.2 && ar < 5.0 {
+            return Some(ar);
+        }
+    }
+    let w = mpv.get_int64("video-params/w").filter(|&v| v > 0)?;
+    let h = mpv.get_int64("video-params/h").filter(|&v| v > 0)?;
+    let ar = w as f64 / h as f64;
+    (ar > 0.2 && ar < 5.0).then_some(ar)
+}
+
+fn read_mpv_telemetry(mpv: &MpvInstance) -> MpvTelemetry {
+    let width = mpv
+        .get_int64("video-params/dw")
+        .or_else(|| mpv.get_int64("video-params/w"))
+        .and_then(|v| (v > 0).then_some(v as i32));
+    let height = mpv
+        .get_int64("video-params/dh")
+        .or_else(|| mpv.get_int64("video-params/h"))
+        .and_then(|v| (v > 0).then_some(v as i32));
+    MpvTelemetry {
+        hwdec: mpv.get_string("hwdec-current"),
+        aspect: read_mpv_aspect(mpv),
+        width,
+        height,
+        output_gamma: mpv
+            .get_string("video-out-params/gamma")
+            .filter(|s| !s.is_empty()),
+        output_primaries: mpv
+            .get_string("video-out-params/primaries")
+            .filter(|s| !s.is_empty()),
+        output_colormatrix: mpv
+            .get_string("video-out-params/colormatrix")
+            .filter(|s| !s.is_empty()),
+        sig_peak: mpv
+            .get_double("video-params/sig-peak")
+            .filter(|v| v.is_finite() && *v > 0.0),
+        estimated_fps: mpv
+            .get_double("estimated-vf-fps")
+            .filter(|v| v.is_finite() && *v > 0.0),
+        dropped_frames: mpv.get_int64("frame-drop-count").filter(|&v| v >= 0),
+    }
+}
+
 pub fn build_video_mpv_options(
     surface: &VideoSurfaceConfig,
     night_mode: bool,
     passthrough: bool,
     sub_style: &SubtitleStyleSettings,
+    quality_preset: &str,
+    deband: bool,
+    shader_cache_dir: Option<&std::path::Path>,
 ) -> Vec<(String, String)> {
     let mut opts = vec![
         ("keep-open".into(), "yes".into()),
@@ -1299,8 +1559,40 @@ pub fn build_video_mpv_options(
         ("tone-mapping".into(), "auto".into()),
         ("hdr-compute-peak".into(), "auto".into()),
         ("gamut-mapping-mode".into(), "auto".into()),
+        ("dither-depth".into(), "auto".into()),
         ("hwdec-codecs".into(), "all".into()),
     ];
+
+    if quality_preset != "standard" {
+        opts.push(("scale".into(), "ewa_lanczossharp".into()));
+        opts.push(("cscale".into(), "spline36".into()));
+        opts.push(("dscale".into(), "mitchell".into()));
+        opts.push(("correct-downscaling".into(), "yes".into()));
+        opts.push(("linear-downscaling".into(), "yes".into()));
+        opts.push(("sigmoid-upscaling".into(), "yes".into()));
+    } else {
+        opts.push(("scale".into(), "bilinear".into()));
+        opts.push(("cscale".into(), "bilinear".into()));
+        opts.push(("dscale".into(), "bilinear".into()));
+    }
+
+    if deband {
+        opts.push(("deband".into(), "yes".into()));
+        opts.push(("deband-iterations".into(), "2".into()));
+        opts.push(("deband-threshold".into(), "48".into()));
+        opts.push(("deband-range".into(), "16".into()));
+        opts.push(("deband-grain".into(), "12".into()));
+    } else {
+        opts.push(("deband".into(), "no".into()));
+    }
+
+    if let Some(dir) = shader_cache_dir {
+        opts.push(("gpu-shader-cache".into(), "yes".into()));
+        opts.push((
+            "gpu-shader-cache-dir".into(),
+            dir.to_string_lossy().into_owned(),
+        ));
+    }
 
     if cfg!(windows) {
         opts.push(("user-agent".into(), "Huefin for Windows".into()));
@@ -1451,7 +1743,8 @@ mod tests {
             height: 1080,
         };
         let style = SubtitleStyleSettings::default();
-        let opts = build_video_mpv_options(&surf, true, true, &style);
+        let cache = std::path::PathBuf::from("/tmp/huefin-shaders");
+        let opts = build_video_mpv_options(&surf, true, true, &style, "high", true, Some(&cache));
         let find = |k: &str| {
             opts.iter()
                 .find(|(key, _)| key == k)
@@ -1462,6 +1755,16 @@ mod tests {
         assert_eq!(find("force-window"), Some("yes"));
         assert_eq!(find("target-colorspace-hint"), Some("yes"));
         assert_eq!(find("tone-mapping"), Some("auto"));
+        assert_eq!(find("dither-depth"), Some("auto"));
+        assert_eq!(find("scale"), Some("ewa_lanczossharp"));
+        assert_eq!(find("cscale"), Some("spline36"));
+        assert_eq!(find("dscale"), Some("mitchell"));
+        assert_eq!(find("correct-downscaling"), Some("yes"));
+        assert_eq!(find("linear-downscaling"), Some("yes"));
+        assert_eq!(find("sigmoid-upscaling"), Some("yes"));
+        assert_eq!(find("deband"), Some("yes"));
+        assert_eq!(find("gpu-shader-cache"), Some("yes"));
+        assert_eq!(find("gpu-shader-cache-dir"), Some("/tmp/huefin-shaders"));
         if cfg!(windows) {
             assert_eq!(find("d3d11-output-mode"), Some("composition"));
             assert_eq!(find("d3d11-composition-size"), Some("1920x1080"));
@@ -1473,6 +1776,18 @@ mod tests {
         assert!(find("af").unwrap().contains("acompressor"));
         assert_eq!(find("audio-spdif"), Some("ac3,eac3,dts,dts-hd,truehd"));
         assert_eq!(find("audio-exclusive"), Some("yes"));
+
+        let std_opts =
+            build_video_mpv_options(&surf, false, false, &style, "standard", false, None);
+        let find_std = |k: &str| {
+            std_opts
+                .iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(find_std("scale"), Some("bilinear"));
+        assert_eq!(find_std("deband"), Some("no"));
+        assert_eq!(find_std("gpu-shader-cache"), None);
     }
 
     #[test]

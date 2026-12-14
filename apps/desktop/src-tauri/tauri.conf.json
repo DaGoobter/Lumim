@@ -17,10 +17,11 @@
         "title": "Huefin",
         "width": 1360,
         "height": 860,
-        "minWidth": 960,
-        "minHeight": 620,
+        "minWidth": 800,
+        "minHeight": 450,
         "transparent": true,
-        "decorations": true,
+        "decorations": false,
+        "shadow": true,
         "resizable": true,
         "center": true
       }

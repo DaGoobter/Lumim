@@ -4,6 +4,7 @@ import { huefinCacheImageUrl, ipc } from '../ipc/bridge';
 import type { BaseItem, StudioBrand } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { PosterCard } from '../components/MediaCard';
+import { GlassSelect } from '../components/GlassSelect';
 
 export function LibraryScreen() {
   const { libraryId, libraryTitle, libraryKind, appearance } = useAppStore();
@@ -76,31 +77,29 @@ export function LibraryScreen() {
             ))}
           </div>
 
-          <select
-            aria-label="Filter by genre"
+          <GlassSelect
+            ariaLabel="Filter by genre"
+            pill
             value={selectedGenre}
-            onChange={(e) => setSelectedGenre(e.target.value)}
-            className="rounded-full bg-[#12141A] border border-white/15 px-3 py-1.5 text-xs text-[#F4F5F7] focus:outline-none"
-          >
-            <option value="">All Genres</option>
-            {genres.map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setSelectedGenre(v)}
+            options={[
+              { value: '', label: 'All Genres' },
+              ...genres.map((g) => ({ value: g, label: g })),
+            ]}
+          />
 
-          <select
-            aria-label="Sort library"
+          <GlassSelect
+            ariaLabel="Sort library"
+            pill
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            className="rounded-full bg-[#12141A] border border-white/15 px-3 py-1.5 text-xs text-[#F4F5F7] focus:outline-none"
-          >
-            <option value="SortName">Title</option>
-            <option value="DateCreated">Date Added</option>
-            <option value="PremiereDate">Release Date</option>
-            <option value="CommunityRating">Rating</option>
-          </select>
+            onChange={(v) => setSortBy(v as typeof sortBy)}
+            options={[
+              { value: 'SortName', label: 'Title' },
+              { value: 'DateCreated', label: 'Date Added' },
+              { value: 'PremiereDate', label: 'Release Date' },
+              { value: 'CommunityRating', label: 'Rating' },
+            ]}
+          />
 
           <button
             type="button"

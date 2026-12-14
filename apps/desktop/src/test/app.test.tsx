@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import App from '../App';
+import { HomeScreen } from '../screens/HomeScreen';
+import { LiveTvScreen } from '../screens/LiveTvScreen';
 import { PlayerScreen } from '../screens/PlayerScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { useAppStore } from '../state/useAppStore';
@@ -27,7 +29,7 @@ async function renderBootedApp() {
   return res;
 }
 
-describe('Huefin Desktop UI parity & interactions', () => {
+describe('Huefin Desktop UI parity & v0.4.63 upgrades', () => {
   beforeEach(() => {
     useAppStore.setState({
       booted: false,
@@ -37,6 +39,7 @@ describe('Huefin Desktop UI parity & interactions', () => {
       heroIndex: 0,
       searchOpen: false,
       searchInitialChar: '',
+      activeVideoItem: undefined,
       watchTogetherItem: undefined,
       pinPromptAccount: undefined,
       notices: [],
@@ -99,7 +102,9 @@ describe('Huefin Desktop UI parity & interactions', () => {
     expect(eclipseNodes).toHaveLength(1);
     expect(eclipseNodes[0]).toHaveAccessibleName('Home');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Movies' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Movies' }));
+    });
     eclipseNodes = container.querySelectorAll('.hf-nav-eclipse');
     expect(eclipseNodes).toHaveLength(1);
     expect(eclipseNodes[0]).toHaveAccessibleName('Movies');
@@ -112,10 +117,57 @@ describe('Huefin Desktop UI parity & interactions', () => {
     expect(eclipseNodes).toHaveLength(1);
     expect(eclipseNodes[0]).toHaveAccessibleName('Movies');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    });
     eclipseNodes = container.querySelectorAll('.hf-nav-eclipse');
     expect(eclipseNodes).toHaveLength(1);
     expect(eclipseNodes[0]).toHaveAccessibleName('Settings');
+  });
+
+  it('places Books in nav, removes Requests/Downloads tabs, keeps Account in sidebar footer, and renders integrated window controls', async () => {
+    const { container } = await renderBootedApp();
+
+    // Window controls present in frameless shell
+    expect(screen.getByRole('button', { name: 'Minimize' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Maximize' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close window' })).toBeInTheDocument();
+
+    const sidebar = container.querySelector('#app-sidebar') as HTMLElement;
+    expect(sidebar.textContent).not.toContain('Requests');
+    expect(sidebar.textContent).toContain('Books');
+    // Downloads icon button sits beside Search inside sidebar header
+    const searchBtn = sidebar.querySelector('button[aria-label="Search"]') as HTMLElement;
+    const dlBtn = sidebar.querySelector('button[aria-label="Downloads"]') as HTMLElement;
+    expect(searchBtn).toBeInTheDocument();
+    expect(dlBtn).toBeInTheDocument();
+    expect(dlBtn.parentElement).toBe(searchBtn.parentElement);
+    // Account stays in sidebar footer
+    expect(sidebar.querySelector('[aria-label^="Signed in as "]')).toBeInTheDocument();
+
+    // Switch to Top Bar
+    await act(async () => {
+      await useAppStore.getState().updateAppearance({ navMode: 'topbar' });
+    });
+    const topbar = container.querySelector('#unified-topbar') as HTMLElement;
+    const nav = topbar.querySelector('nav') as HTMLElement;
+    expect(nav.textContent).toContain('Books');
+    expect(nav.textContent).not.toContain('Requests');
+    expect(nav.textContent).not.toContain('Downloads');
+
+    // Icon-only Downloads button sits next to top-right Account badge
+    const topDownloads = topbar.querySelector('button[aria-label="Downloads"]') as HTMLElement;
+    const topAccount = topbar.querySelector('[aria-label^="Signed in as "]') as HTMLElement;
+    expect(topDownloads).toBeInTheDocument();
+    expect(topAccount).toBeInTheDocument();
+    expect(topDownloads.parentElement).toBe(topAccount.parentElement);
+
+    await act(async () => {
+      fireEvent.click(topDownloads);
+    });
+    expect(useAppStore.getState().view).toBe('downloads');
+    expect(container.querySelectorAll('.hf-nav-eclipse')).toHaveLength(1);
+    expect(container.querySelectorAll('.hf-nav-eclipse')[0]).toHaveAccessibleName('Downloads');
   });
 
   it('renders icon-only non-clickable logo without Huefin wordmark and non-navigating account badge', async () => {
@@ -135,7 +187,7 @@ describe('Huefin Desktop UI parity & interactions', () => {
     expect(useAppStore.getState().view).toBe('home');
   });
 
-  it('opens Spotlight on typing any printable character and renders zero <kbd> hints', async () => {
+  it('opens Spotlight on typing any printable character, supports inline Requests scope, and renders zero <kbd> hints', async () => {
     const { container } = await renderBootedApp();
 
     expect(container.querySelectorAll('kbd')).toHaveLength(0);
@@ -146,9 +198,18 @@ describe('Huefin Desktop UI parity & interactions', () => {
     expect(input).toHaveAttribute('id', 'spotlight-input');
     expect((input as HTMLInputElement).value).toBe('d');
     expect(document.querySelectorAll('kbd')).toHaveLength(0);
+
+    // Inline Requests scope searches Seerr directly inside Spotlight
+    fireEvent.click(screen.getByRole('button', { name: 'Requests' }));
+    const reqBtn = await screen.findAllByRole('button', { name: 'Request' });
+    expect(reqBtn.length).toBeGreaterThan(0);
+    fireEvent.click(reqBtn[0]);
+    await waitFor(() => {
+      expect(screen.getByText('Requested')).toBeInTheDocument();
+    });
   });
 
-  it('renders SettingsScreen with zero back buttons and parses Open-Source Licenses object', async () => {
+  it('uses frosted GlassSelect dropdowns (zero native <select>), exposes HDR & subtitle style settings, and has no back button in Settings', async () => {
     await act(async () => {
       await useAppStore.getState().boot();
     });
@@ -162,6 +223,26 @@ describe('Huefin Desktop UI parity & interactions', () => {
     );
     expect(backBtn).toBeUndefined();
 
+    // Check Playback & HDR tab: zero native <select>, GlassSelect opens portal listbox
+    fireEvent.click(screen.getByText('Playback'));
+    expect(container.querySelectorAll('select')).toHaveLength(0);
+    expect(screen.getByText('Video Renderer Quality')).toBeInTheDocument();
+    expect(screen.getByText('Debanding Filter')).toBeInTheDocument();
+
+    const bitrateCombo = screen.getByRole('combobox', { name: 'Maximum Bitrate' });
+    fireEvent.click(bitrateCombo);
+    const listbox = await screen.findByRole('listbox', { name: 'Maximum Bitrate' });
+    expect(listbox).toHaveClass('liquid-glass-strong');
+    fireEvent.click(screen.getByRole('option', { name: '80 Mbps' }));
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    // Check Audio & Subtitles tab exposes Size, Color, Background, Position
+    fireEvent.click(screen.getByText('Audio & Subtitles'));
+    expect(container.querySelectorAll('select')).toHaveLength(0);
+    expect(screen.getByText('Subtitle Color')).toBeInTheDocument();
+    expect(screen.getByText('Subtitle Background')).toBeInTheDocument();
+    expect(screen.getByText('Subtitle Position')).toBeInTheDocument();
+
     // Open-Source Licenses tab should safely render the { header, intro, components } payload
     await act(async () => {
       fireEvent.click(screen.getByText('Open-Source Licenses'));
@@ -172,22 +253,74 @@ describe('Huefin Desktop UI parity & interactions', () => {
     });
   });
 
-  it('unmounts #player-hud-layer when idle for Zero-Interference Idle HDR', async () => {
+  it('hides horizontal scrollbars underneath HomeScreen shelves and provides frosted scroll chevrons', async () => {
     await act(async () => {
       await useAppStore.getState().boot();
     });
-    let idleContainer!: HTMLElement;
+    let container!: HTMLElement;
     await act(async () => {
-      idleContainer = render(<PlayerScreen initialHudVisible={false} />).container;
+      container = render(<HomeScreen />).container;
     });
-    expect(idleContainer.querySelector('#player-viewport')).toBeInTheDocument();
-    expect(idleContainer.querySelector('#player-hud-layer')).toBeNull();
+    const recentShelf = container.querySelector('[data-testid="recently-added-2row"]') as HTMLElement;
+    expect(recentShelf).toBeInTheDocument();
+    expect(recentShelf.className).toContain('hf-shelf-scroll');
+    expect(screen.getByRole('button', { name: 'Scroll Recently Added right' })).toBeInTheDocument();
+  });
+
+  it('auto-scales LiveTvScreen horizontal timeline to the next 2 hours', async () => {
+    await act(async () => {
+      await useAppStore.getState().boot();
+    });
+    await act(async () => {
+      render(<LiveTvScreen />);
+    });
+    const scroller = await screen.findByTestId('livetv-guide-scroller');
+    // Default 1148px viewport - 188px channel col = 960px / 120m = 8.00 px/min
+    expect(scroller).toHaveAttribute('data-px-per-min', '8.00');
+  });
+
+  it('unmounts #player-hud-layer + window controls when idle and exposes Watch Together, aspect lock checkbox, and HDR telemetry when active', async () => {
+    await act(async () => {
+      await useAppStore.getState().boot();
+    });
+    let idleRender!: ReturnType<typeof render>;
+    await act(async () => {
+      idleRender = render(<PlayerScreen initialHudVisible={false} />);
+    });
+    expect(idleRender.container.querySelector('#player-viewport')).toBeInTheDocument();
+    expect(idleRender.container.querySelector('#player-hud-layer')).toBeNull();
+    expect(idleRender.container.querySelector('button[aria-label="Close window"]')).toBeNull();
+    idleRender.unmount();
 
     let activeContainer!: HTMLElement;
     await act(async () => {
       activeContainer = render(<PlayerScreen initialHudVisible={true} />).container;
     });
     expect(activeContainer.querySelector('#player-hud-layer')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Minimize' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Watch Together' })).toBeInTheDocument();
+
+    // Open Watch Together from player
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Watch Together' }));
+    });
+    expect(useAppStore.getState().watchTogetherItem).toBeDefined();
+
+    // Aspect Ratio & Zoom popover -> Lock Window checkbox
+    fireEvent.click(screen.getByRole('button', { name: 'Aspect Ratio & Zoom' }));
+    const aspectLockCheckbox = screen.getByRole('checkbox', {
+      name: 'Lock Window to Content Aspect Ratio',
+    }) as HTMLInputElement;
+    expect(aspectLockCheckbox.checked).toBe(false);
+    await act(async () => {
+      fireEvent.click(aspectLockCheckbox);
+    });
+    expect(aspectLockCheckbox.checked).toBe(true);
+
+    // Diagnostics popover renders extended live HDR metrics
+    fireEvent.click(screen.getByText(/Direct Play/i));
+    expect(screen.getByText('Playback & HDR Diagnostics')).toBeInTheDocument();
+    expect(screen.getByText(/libplacebo High Quality/i)).toBeInTheDocument();
   });
 
   it('uses http://huefin-cache.localhost on Windows WebView2 and resolves parent backdrop tags', async () => {

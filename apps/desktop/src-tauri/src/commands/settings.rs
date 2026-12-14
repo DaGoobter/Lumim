@@ -32,6 +32,8 @@ pub struct FullSettingsSnapshot {
     pub track_sub_mode: String,
     pub live_layout: String,
     pub library_mode: String,
+    pub video_quality_preset: String,
+    pub video_deband: bool,
     pub image_cache_bytes: u64,
 }
 
@@ -74,6 +76,11 @@ pub async fn get_all_settings(
             .prefs
             .string(keys::LIBRARY_MODE)
             .unwrap_or_else(|| "libraries".into()),
+        video_quality_preset: core
+            .prefs
+            .string(keys::VIDEO_QUALITY_PRESET)
+            .unwrap_or_else(|| "high".into()),
+        video_deband: core.prefs.bool(keys::VIDEO_DEBAND, false),
         image_cache_bytes: core.image_cache.total_bytes().await,
     })
 }
@@ -123,6 +130,8 @@ pub async fn set_playback_prefs(
     problem_reports: Option<bool>,
     live_layout: Option<String>,
     library_mode: Option<String>,
+    video_quality_preset: Option<String>,
+    video_deband: Option<bool>,
 ) -> Result<(), String> {
     if let Some(v) = auto_skip_intro {
         core.prefs.set_bool(keys::AUTO_INTRO, v).map_err(err)?;
@@ -156,6 +165,21 @@ pub async fn set_playback_prefs(
         core.prefs
             .set_string(keys::LIBRARY_MODE, Some(&v))
             .map_err(err)?;
+    }
+    let mut quality_changed = false;
+    if let Some(v) = video_quality_preset {
+        let norm = if v == "standard" { "standard" } else { "high" };
+        core.prefs
+            .set_string(keys::VIDEO_QUALITY_PRESET, Some(norm))
+            .map_err(err)?;
+        quality_changed = true;
+    }
+    if let Some(v) = video_deband {
+        core.prefs.set_bool(keys::VIDEO_DEBAND, v).map_err(err)?;
+        quality_changed = true;
+    }
+    if quality_changed {
+        core.video.apply_video_quality_settings().await;
     }
     Ok(())
 }

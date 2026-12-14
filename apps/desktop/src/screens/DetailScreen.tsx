@@ -12,6 +12,8 @@ import { huefinBackdropUrl, huefinCacheImageUrl, ipc } from '../ipc/bridge';
 import type { BaseItem } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { PosterCard, formatTicks, itemBadges, itemProgress } from '../components/MediaCard';
+import { GlassSelect } from '../components/GlassSelect';
+import { ArtworkImg } from '../components/ArtworkImg';
 
 export function DetailScreen() {
   const {
@@ -68,12 +70,18 @@ export function DetailScreen() {
   const isFav = Boolean(item.userData?.isFavorite);
   const isPlayed = Boolean(item.userData?.played);
   const activeSource = item.mediaSources?.[selectedSourceIdx];
+  const artKind = item.type === 'Series' ? 'show' : item.type === 'Book' ? 'book' : 'movie';
 
   return (
     <div className="h-full overflow-y-auto hf-scroll pb-16 relative">
       {/* Backdrop Hero */}
       <div className="relative h-[420px] bg-[#090A0D] overflow-hidden">
-        <img src={backdropUrl} alt={item.name ?? ''} className="w-full h-full object-cover opacity-65" />
+        <ArtworkImg
+          src={backdropUrl}
+          alt={item.name ?? ''}
+          kind={artKind}
+          className="w-full h-full object-cover opacity-65"
+        />
         <div
           className="absolute inset-0"
           style={{
@@ -86,9 +94,10 @@ export function DetailScreen() {
 
       <div className="hf-page-pad -mt-56 relative z-10 space-y-8">
         <div className="flex flex-col md:flex-row gap-7 items-start">
-          <img
+          <ArtworkImg
             src={posterUrl}
             alt={item.name ?? ''}
+            kind={artKind}
             className="w-44 sm:w-52 aspect-[2/3] rounded-[16px] object-cover border border-white/15 shadow-2xl shrink-0"
           />
 
@@ -124,17 +133,16 @@ export function DetailScreen() {
             {item.mediaSources && item.mediaSources.length > 1 && (
               <div className="flex items-center gap-2">
                 <span className="text-xs text-[#9CA3B2]">Version:</span>
-                <select
+                <GlassSelect
+                  ariaLabel="Media version"
+                  pill
                   value={selectedSourceIdx}
-                  onChange={(e) => setSelectedSourceIdx(Number(e.target.value))}
-                  className="rounded-full bg-[#12141A] border border-white/15 px-3 py-1 text-xs text-[#F4F5F7]"
-                >
-                  {item.mediaSources.map((ms, idx) => (
-                    <option key={ms.id} value={idx}>
-                      {ms.name ?? `Version ${idx + 1}`}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(v) => setSelectedSourceIdx(Number(v))}
+                  options={item.mediaSources.map((ms, idx) => ({
+                    value: idx,
+                    label: ms.name ?? `Version ${idx + 1}`,
+                  }))}
+                />
               </div>
             )}
 
@@ -277,7 +285,7 @@ export function DetailScreen() {
                     className="rounded-[14px] bg-[#12141A] border border-white/[0.08] hover:border-white/20 p-3 flex gap-3.5 text-left group transition-colors"
                   >
                     <div className="relative w-36 aspect-video rounded-[9px] overflow-hidden bg-black/50 shrink-0">
-                      <img src={thumb} alt={ep.name ?? ''} className="w-full h-full object-cover" />
+                      <ArtworkImg src={thumb} alt={ep.name ?? ''} kind="show" className="w-full h-full object-cover" />
                       {prog > 0 && (
                         <div className="absolute left-1.5 right-1.5 bottom-1.5 h-[3px] rounded-full bg-white/25">
                           <div

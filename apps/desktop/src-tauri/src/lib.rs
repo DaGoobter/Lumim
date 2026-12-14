@@ -56,10 +56,12 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(core)
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Resized(size) = event
-                && window.label() == "main"
-            {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Resized(size)
+            | tauri::WindowEvent::ScaleFactorChanged {
+                new_inner_size: size,
+                ..
+            } if window.label() == "main" => {
                 let app = window.app_handle();
                 if let Some(win) = app.get_webview_window("main") {
                     platform::resize_video_surface(&win, size.width, size.height);
@@ -67,6 +69,7 @@ pub fn run() {
                 let core = app.state::<Arc<HuefinCore>>();
                 core.video.resize_surface_sync(size.width, size.height);
             }
+            _ => {}
         })
         .register_asynchronous_uri_scheme_protocol("huefin-cache", move |_ctx, req, responder| {
             protocol::handle_request(Arc::clone(&core_proto), req, responder);
@@ -74,6 +77,12 @@ pub fn run() {
         .setup(move |app| {
             let app_handle = app.handle().clone();
             let core_events = Arc::clone(&core_setup);
+
+            if let Some(win) = app.get_webview_window("main") {
+                platform::init_window_chrome(&win);
+                platform::ensure_video_backdrop(&win);
+                platform::init_media_controls(&win, Arc::clone(&core_setup));
+            }
 
             // Start internal listeners inside Tauri's Tokio runtime and attach persisted session
             let core_boot = Arc::clone(&core_setup);
@@ -88,21 +97,25 @@ pub fn run() {
                 while let Ok(ev) = rx.recv().await {
                     match &ev {
                         AppEvent::AudioTick(snap) => {
-                            let artist = snap
-                                .current_item
-                                .as_ref()
-                                .and_then(|i| i.artist_line())
-                                .unwrap_or("");
-                            let title = snap
-                                .current_item
-                                .as_ref()
-                                .map(|i| i.display_title())
-                                .unwrap_or("");
-                            platform::update_media_controls(
-                                title,
-                                artist,
-                                snap.is_playing && !snap.is_paused,
-                            );
+                            if snap.active {
+                                let artist = snap
+                                    .current_item
+                                    .as_ref()
+                                    .and_then(|i| i.artist_line())
+                                    .unwrap_or("");
+                                let title = snap
+                                    .current_item
+                                    .as_ref()
+                                    .map(|i| i.display_title())
+                                    .unwrap_or("");
+                                platform::update_media_controls(
+                                    title,
+                                    artist,
+                                    snap.is_playing && !snap.is_paused,
+                                );
+                            } else {
+                                platform::clear_media_controls();
+                            }
                         }
                         AppEvent::PlayerTick(snap) if snap.active => {
                             platform::update_media_controls(
@@ -353,6 +366,12 @@ pub fn run() {
             commands::system::app_info,
             commands::system::window_set_fullscreen,
             commands::system::window_is_fullscreen,
+            commands::system::window_minimize,
+            commands::system::window_toggle_maximize,
+            commands::system::window_is_maximized,
+            commands::system::window_close,
+            commands::system::window_start_dragging,
+            commands::system::window_set_aspect_lock,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Huefin desktop application");

@@ -60,6 +60,28 @@ pub struct PlayerSnapshot {
     pub video_range: Option<String>,
     pub colorspace_hint: bool,
     pub use_child_hwnd_fallback: bool,
+    #[serde(default)]
+    pub video_aspect: Option<f64>,
+    #[serde(default)]
+    pub video_width: Option<i32>,
+    #[serde(default)]
+    pub video_height: Option<i32>,
+    #[serde(default)]
+    pub output_gamma: Option<String>,
+    #[serde(default)]
+    pub output_primaries: Option<String>,
+    #[serde(default)]
+    pub output_colormatrix: Option<String>,
+    #[serde(default)]
+    pub sig_peak: Option<f64>,
+    #[serde(default)]
+    pub estimated_fps: Option<f64>,
+    #[serde(default)]
+    pub dropped_frames: Option<i64>,
+    #[serde(default)]
+    pub quality_preset: String,
+    #[serde(default)]
+    pub deband: bool,
     pub error: Option<String>,
 }
 

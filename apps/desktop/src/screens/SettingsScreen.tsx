@@ -12,6 +12,7 @@ import {
 import { ipc } from '../ipc/bridge';
 import type { AccentKey, GlassDepth, SubtitleStyleSettings } from '../ipc/types';
 import { useAppStore, type SettingsTab } from '../state/useAppStore';
+import { GlassSelect } from '../components/GlassSelect';
 
 const TABS: Array<{ id: SettingsTab; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'appearance', label: 'Appearance', sub: 'Navigation, accent & glass', icon: <Palette className="w-4 h-4" /> },
@@ -345,20 +346,58 @@ export function SettingsScreen() {
                 {row(
                   'Maximum Bitrate',
                   'Ceiling for direct stream vs server transcoding',
-                  <select
+                  <GlassSelect
+                    ariaLabel="Maximum Bitrate"
                     value={settings?.maxBitrate ?? 120_000_000}
-                    onChange={async (e) => {
-                      await ipc.setStreamPrefs({ maxBitrate: Number(e.target.value) });
+                    onChange={async (v) => {
+                      await ipc.setStreamPrefs({ maxBitrate: Number(v) });
                       await refreshSettings();
                     }}
-                    className="rounded-[10px] bg-white/[0.07] border border-white/15 px-3 py-1.5 text-xs text-[#F4F5F7]"
-                  >
-                    <option value={120_000_000}>Original / 120 Mbps (4K HDR)</option>
-                    <option value={80_000_000}>80 Mbps</option>
-                    <option value={40_000_000}>40 Mbps</option>
-                    <option value={20_000_000}>20 Mbps</option>
-                    <option value={8_000_000}>8 Mbps (1080p)</option>
-                  </select>,
+                    options={[
+                      { value: 120_000_000, label: 'Original / 120 Mbps (4K HDR)' },
+                      { value: 80_000_000, label: '80 Mbps' },
+                      { value: 40_000_000, label: '40 Mbps' },
+                      { value: 20_000_000, label: '20 Mbps' },
+                      { value: 8_000_000, label: '8 Mbps (1080p)' },
+                    ]}
+                  />,
+                )}
+                {row(
+                  'Video Renderer Quality',
+                  'libplacebo ewa_lanczossharp, spline36 chroma & persistent shader cache',
+                  <div className="hf-segmented" role="group" aria-label="Video Renderer Quality">
+                    {(
+                      [
+                        ['high', 'High Quality'],
+                        ['standard', 'Standard'],
+                      ] as const
+                    ).map(([q, label]) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={async () => {
+                          await ipc.setPlaybackPrefs({ videoQualityPreset: q });
+                          await refreshSettings();
+                        }}
+                        aria-pressed={(settings?.videoQualityPreset ?? 'high') === q}
+                        className="hf-seg-btn"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>,
+                )}
+                {row(
+                  'Debanding Filter',
+                  'Smooth gradient banding in dark 4K HDR/SDR scenes',
+                  switchBtn(
+                    Boolean(settings?.videoDeband),
+                    async () => {
+                      await ipc.setPlaybackPrefs({ videoDeband: !settings?.videoDeband });
+                      await refreshSettings();
+                    },
+                    'Debanding filter',
+                  ),
                 )}
                 {row(
                   'Child HWND Video Surface Fallback',
@@ -433,23 +472,24 @@ export function SettingsScreen() {
                 {row(
                   'Preferred Subtitle Mode',
                   'Smart foreign-audio, forced signs, or always on',
-                  <select
+                  <GlassSelect
+                    ariaLabel="Preferred Subtitle Mode"
                     value={settings?.trackSubMode ?? 'forced'}
-                    onChange={async (e) => {
+                    onChange={async (v) => {
                       await ipc.setTrackPrefs(
                         settings?.trackAudioLang ?? 'eng',
                         settings?.trackSubLang ?? 'eng',
-                        e.target.value,
+                        v,
                       );
                       await refreshSettings();
                     }}
-                    className="rounded-[10px] bg-white/[0.07] border border-white/15 px-3 py-1.5 text-xs text-[#F4F5F7]"
-                  >
-                    <option value="off">Off</option>
-                    <option value="forced">Forced Only</option>
-                    <option value="foreignAudio">Foreign Audio (Smart)</option>
-                    <option value="always">Always Show</option>
-                  </select>,
+                    options={[
+                      { value: 'off', label: 'Off' },
+                      { value: 'forced', label: 'Forced Only' },
+                      { value: 'foreignAudio', label: 'Foreign Audio (Smart)' },
+                      { value: 'always', label: 'Always Show' },
+                    ]}
+                  />,
                 )}
                 {row(
                   'Subtitle Size',
@@ -468,6 +508,86 @@ export function SettingsScreen() {
                         className="hf-seg-btn capitalize"
                       >
                         {sz}
+                      </button>
+                    ))}
+                  </div>,
+                )}
+                {row(
+                  'Subtitle Color',
+                  'Foreground tint applied to dialogue captions',
+                  <div className="hf-segmented">
+                    {(
+                      [
+                        ['white', 'White'],
+                        ['yellow', 'Yellow'],
+                        ['cyan', 'Cyan'],
+                      ] as const
+                    ).map(([col, label]) => (
+                      <button
+                        key={col}
+                        type="button"
+                        onClick={async () => {
+                          const next = { ...subStyle, color: col };
+                          setSubStyle(next);
+                          await ipc.saveSubtitleStyle(next);
+                        }}
+                        aria-pressed={subStyle.color === col}
+                        className="hf-seg-btn"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>,
+                )}
+                {row(
+                  'Subtitle Background',
+                  'Outline shadow or solid darkened box behind captions',
+                  <div className="hf-segmented">
+                    {(
+                      [
+                        ['none', 'None'],
+                        ['shadow', 'Shadow'],
+                        ['box', 'Box'],
+                      ] as const
+                    ).map(([bg, label]) => (
+                      <button
+                        key={bg}
+                        type="button"
+                        onClick={async () => {
+                          const next = { ...subStyle, background: bg };
+                          setSubStyle(next);
+                          await ipc.saveSubtitleStyle(next);
+                        }}
+                        aria-pressed={subStyle.background === bg}
+                        className="hf-seg-btn"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>,
+                )}
+                {row(
+                  'Subtitle Position',
+                  'Vertical placement at bottom edge or raised above bar',
+                  <div className="hf-segmented">
+                    {(
+                      [
+                        ['bottom', 'Bottom'],
+                        ['raised', 'Raised'],
+                      ] as const
+                    ).map(([posVal, label]) => (
+                      <button
+                        key={posVal}
+                        type="button"
+                        onClick={async () => {
+                          const next = { ...subStyle, position: posVal };
+                          setSubStyle(next);
+                          await ipc.saveSubtitleStyle(next);
+                        }}
+                        aria-pressed={subStyle.position === posVal}
+                        className="hf-seg-btn"
+                      >
+                        {label}
                       </button>
                     ))}
                   </div>,
@@ -663,7 +783,7 @@ export function SettingsScreen() {
               <div>
                 <h1 className="text-xl font-semibold text-[#F4F5F7]">Open-Source Licenses</h1>
                 <p className="text-xs text-[#9CA3B2] mt-0.5">
-                  Huefin Desktop v{appInfo?.version ?? '0.4.9'} · Permissive Rust/Tauri/React + LGPL libmpv
+                  Huefin Desktop v{appInfo?.version ?? '0.4.63'} · Permissive Rust/Tauri/React + LGPL libmpv
                 </p>
               </div>
               {(licenseHeader || licenseIntro) && (

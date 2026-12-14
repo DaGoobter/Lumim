@@ -7,6 +7,7 @@ pub struct AppPaths {
     pub image_cache_dir: PathBuf,
     pub book_cache_dir: PathBuf,
     pub downloads_dir: PathBuf,
+    pub shader_cache_dir: PathBuf,
 }
 
 impl AppPaths {
@@ -29,6 +30,7 @@ impl AppPaths {
             image_cache_dir: root_dir.join("cache").join("images"),
             book_cache_dir: root_dir.join("cache").join("books"),
             downloads_dir: root_dir.join("downloads"),
+            shader_cache_dir: root_dir.join("cache").join("shaders"),
             root_dir,
         }
     }
@@ -38,6 +40,7 @@ impl AppPaths {
         std::fs::create_dir_all(&self.image_cache_dir)?;
         std::fs::create_dir_all(&self.book_cache_dir)?;
         std::fs::create_dir_all(&self.downloads_dir)?;
+        std::fs::create_dir_all(&self.shader_cache_dir)?;
         Ok(())
     }
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  BookOpen,
   Download,
   Film,
   Home,
@@ -13,10 +14,11 @@ import {
   Sparkles,
   Tv,
   Users,
-  BookOpen,
 } from 'lucide-react';
 import huefinIcon from '../assets/huefin.png';
+import { ipc } from '../ipc/bridge';
 import { useAppStore, type RouteView } from '../state/useAppStore';
+import { WindowControls } from './WindowControls';
 
 interface NavDest {
   id: string;
@@ -79,13 +81,6 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
       active: !searchOpen && view === 'livetv',
       onClick: () => navigate('livetv'),
     },
-    {
-      id: 'downloads',
-      label: 'Downloads',
-      icon: <Download className="w-[17px] h-[17px]" />,
-      active: !searchOpen && view === 'downloads',
-      onClick: () => navigate('downloads'),
-    },
   ];
 
   const libraryDests: NavDest[] = [
@@ -138,13 +133,6 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
 
   const extraDests: NavDest[] = [
     {
-      id: 'requests',
-      label: 'Requests',
-      icon: <Sparkles className="w-[17px] h-[17px]" />,
-      active: !searchOpen && view === 'requests',
-      onClick: () => navigate('requests'),
-    },
-    {
       id: 'rewind',
       label: 'Rewind',
       icon: <Sparkles className="w-[17px] h-[17px]" />,
@@ -171,6 +159,7 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
       : []),
   ];
 
+  const downloadsActive = !searchOpen && view === 'downloads';
   const settingsActive = !searchOpen && view === 'settings';
   const userName = session?.activeSession?.userName ?? 'Alex';
   const serverName = session?.activeSession?.serverName ?? 'Home Server';
@@ -253,6 +242,27 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
             <div className="flex justify-center">
               <button
                 type="button"
+                onClick={() => navigate('downloads')}
+                className={`w-10 h-10 mx-auto rounded-[10px] flex items-center justify-center transition-colors ${
+                  downloadsActive
+                    ? 'hf-nav-eclipse text-[#F4F5F7]'
+                    : 'text-[#9CA3B2] hover:text-[#F4F5F7] hover:bg-white/[0.08]'
+                }`}
+                aria-current={downloadsActive ? 'page' : undefined}
+                title="Downloads"
+                aria-label="Downloads"
+              >
+                <span
+                  className="flex items-center justify-center shrink-0"
+                  style={downloadsActive ? { color: 'var(--hf-accent)' } : undefined}
+                >
+                  <Download className="w-[17px] h-[17px]" />
+                </span>
+              </button>
+            </div>
+            <div className="flex justify-center">
+              <button
+                type="button"
                 onClick={() => navigate('settings')}
                 className={`w-10 h-10 mx-auto rounded-[10px] flex items-center justify-center transition-colors ${
                   settingsActive
@@ -281,11 +291,11 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
             >
               <img src={huefinIcon} alt="Huefin" className="w-8 h-8 object-contain" />
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5">
               <button
                 type="button"
                 onClick={() => openSpotlight('')}
-                className={`w-8 h-8 rounded-[9px] flex items-center justify-center transition-colors ${
+                className={`w-7 h-7 rounded-[8px] flex items-center justify-center transition-colors ${
                   searchOpen
                     ? 'hf-nav-eclipse text-[#F4F5F7]'
                     : 'text-[#9CA3B2] hover:text-[#F4F5F7] hover:bg-white/[0.08]'
@@ -303,8 +313,27 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
               </button>
               <button
                 type="button"
+                onClick={() => navigate('downloads')}
+                className={`w-7 h-7 rounded-[8px] flex items-center justify-center transition-colors ${
+                  downloadsActive
+                    ? 'hf-nav-eclipse text-[#F4F5F7]'
+                    : 'text-[#9CA3B2] hover:text-[#F4F5F7] hover:bg-white/[0.08]'
+                }`}
+                aria-current={downloadsActive ? 'page' : undefined}
+                title="Downloads"
+                aria-label="Downloads"
+              >
+                <span
+                  className="flex items-center justify-center shrink-0"
+                  style={downloadsActive ? { color: 'var(--hf-accent)' } : undefined}
+                >
+                  <Download className="w-4 h-4" />
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={() => navigate('settings')}
-                className={`w-8 h-8 rounded-[9px] flex items-center justify-center transition-colors ${
+                className={`w-7 h-7 rounded-[8px] flex items-center justify-center transition-colors ${
                   settingsActive
                     ? 'hf-nav-eclipse text-[#F4F5F7]'
                     : 'text-[#9CA3B2] hover:text-[#F4F5F7] hover:bg-white/[0.08]'
@@ -323,7 +352,7 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => updateAppearance({ sidebarCollapsed: true })}
-                className="w-8 h-8 rounded-[9px] flex items-center justify-center text-[#9CA3B2] hover:text-[#F4F5F7] hover:bg-white/[0.08] transition-colors"
+                className="w-7 h-7 rounded-[8px] flex items-center justify-center text-[#9CA3B2] hover:text-[#F4F5F7] hover:bg-white/[0.08] transition-colors"
                 aria-label="Collapse sidebar"
                 title="Collapse sidebar"
               >
@@ -357,7 +386,7 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
         </nav>
       </div>
 
-      {/* Non-navigating Account Badge */}
+      {/* Non-navigating Account Badge kept at bottom of Sidebar */}
       <div className="p-2.5 border-t border-white/[0.08]">
         <div
           className={`${
@@ -400,8 +429,9 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
   );
 
   const hideShellForFullscreenView = view === 'player' || view === 'login' || view === 'profiles';
-
   const isPlayerView = view === 'player';
+  const isFullBleedChromeView =
+    view === 'home' || view === 'detail' || view === 'login' || view === 'profiles';
 
   return (
     <div
@@ -453,20 +483,50 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <main className="relative flex-1 min-w-0 h-full overflow-hidden">
+      <main className="relative flex-1 min-w-0 h-full overflow-hidden flex flex-col">
+        {/* Frameless window drag strip & controls: overlay full-bleed screens, dedicated bar otherwise */}
+        {!isPlayerView && (isSidebarMode || hideShellForFullscreenView) ? (
+          isFullBleedChromeView ? (
+            <>
+              <div
+                data-tauri-drag-region
+                onDoubleClick={() => ipc.windowToggleMaximize().catch(() => {})}
+                className="absolute top-0 inset-x-0 h-7 z-30"
+              />
+              <div className="absolute top-3 right-4 z-40 pointer-events-none">
+                <WindowControls variant="chrome" />
+              </div>
+            </>
+          ) : (
+            <div
+              data-tauri-drag-region
+              onDoubleClick={() => ipc.windowToggleMaximize().catch(() => {})}
+              className="h-12 shrink-0 flex items-center justify-end px-4 select-none z-30"
+            >
+              <WindowControls variant="chrome" />
+            </div>
+          )
+        ) : null}
+
         {!hideShellForFullscreenView && !isSidebarMode && (
           <>
             <div className="absolute top-0 inset-x-0 h-24 bg-gradient-to-b from-[#090A0D]/80 to-transparent pointer-events-none z-20" />
             <header
               id="unified-topbar"
-              className="absolute top-3.5 inset-x-[36px] z-30 flex items-center justify-between gap-3 pointer-events-none select-none"
+              data-tauri-drag-region
+              onDoubleClick={(e) => {
+                if ((e.target as HTMLElement).closest('button, a')) return;
+                ipc.windowToggleMaximize().catch(() => {});
+              }}
+              className="absolute top-3.5 inset-x-[36px] z-30 flex items-center justify-between gap-3 pointer-events-auto select-none"
             >
               {/* Icon-only non-clickable Huefin mark */}
               <div
-                className="flex items-center justify-center pointer-events-auto drop-shadow-[0_6px_18px_rgba(0,0,0,0.55)]"
+                data-tauri-drag-region
+                className="flex items-center justify-center pointer-events-auto drop-shadow-[0_6px_18px_rgba(0,0,0,0.55)] shrink-0"
                 title="Huefin"
               >
-                <img src={huefinIcon} alt="Huefin" className="w-9 h-9 object-contain" />
+                <img src={huefinIcon} alt="Huefin" className="w-9 h-9 object-contain pointer-events-none" />
               </div>
 
               {/* Unified Liquid Glass Pill Bar */}
@@ -499,8 +559,7 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
                 )}
                 {topBarTab('Live TV', !searchOpen && view === 'livetv', () => navigate('livetv'), 'tb-livetv')}
                 {topBarTab('Music', !searchOpen && view === 'music', () => navigate('music', { libraryKind: 'music' }), 'tb-music')}
-                {topBarTab('Downloads', !searchOpen && view === 'downloads', () => navigate('downloads'), 'tb-dl')}
-                {topBarTab('Requests', !searchOpen && view === 'requests', () => navigate('requests'), 'tb-req')}
+                {topBarTab('Books', !searchOpen && view === 'books', () => navigate('books', { libraryKind: 'books' }), 'tb-books')}
                 {isAdmin &&
                   topBarTab('Admin', !searchOpen && view === 'admin', () => navigate('admin'), 'tb-admin')}
 
@@ -546,24 +605,48 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
                 </button>
               </nav>
 
-              {/* Non-navigating Account Badge */}
-              <div
-                className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center pointer-events-auto"
-                title={`${userName} · ${serverName}`}
-                aria-label={`Signed in as ${userName}`}
-              >
-                <span
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
-                  style={{ background: 'var(--hf-accent)', color: 'var(--hf-accent-fg)' }}
+              {/* Top-Right Downloads + Non-navigating Account Badge + Frameless Window Controls */}
+              <div className="flex items-center gap-2 shrink-0 pointer-events-auto">
+                <button
+                  type="button"
+                  onClick={() => navigate('downloads')}
+                  className={`w-10 h-10 rounded-full liquid-glass flex items-center justify-center transition-colors ${
+                    downloadsActive
+                      ? 'hf-nav-eclipse text-[#F4F5F7]'
+                      : 'text-[#9CA3B2] hover:text-[#F4F5F7] hover:bg-white/[0.12]'
+                  }`}
+                  aria-current={downloadsActive ? 'page' : undefined}
+                  title="Downloads"
+                  aria-label="Downloads"
                 >
-                  {initial}
-                </span>
+                  <span
+                    className="flex items-center justify-center shrink-0"
+                    style={downloadsActive ? { color: 'var(--hf-accent)' } : undefined}
+                  >
+                    <Download className="w-4 h-4" />
+                  </span>
+                </button>
+
+                <div
+                  className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center pointer-events-auto"
+                  title={`${userName} · ${serverName}`}
+                  aria-label={`Signed in as ${userName}`}
+                >
+                  <span
+                    className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
+                    style={{ background: 'var(--hf-accent)', color: 'var(--hf-accent-fg)' }}
+                  >
+                    {initial}
+                  </span>
+                </div>
+
+                <WindowControls variant="chrome" />
               </div>
             </header>
           </>
         )}
 
-        {children}
+        <div className="relative flex-1 min-h-0 overflow-hidden">{children}</div>
       </main>
     </div>
   );

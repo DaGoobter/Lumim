@@ -2,6 +2,7 @@ import { Check, Play } from 'lucide-react';
 import { huefinBackdropUrl, huefinCacheImageUrl } from '../ipc/bridge';
 import type { BaseItem } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
+import { ArtworkImg } from './ArtworkImg';
 
 export function itemBadges(item: BaseItem): string[] {
   const src = item.mediaSources?.[0];
@@ -70,6 +71,14 @@ export function PosterCard({
       ? item.seriesPrimaryImageTag
       : item.imageTags?.Primary;
   const src = huefinCacheImageUrl(baseUrl, imgTargetId, 'Primary', 420, tag);
+  const artKind =
+    item.type === 'Book' || item.type === 'AudioBook'
+      ? 'book'
+      : item.type === 'MusicAlbum' || item.type === 'Audio'
+        ? 'music'
+        : item.type === 'Series' || item.type === 'Episode'
+          ? 'show'
+          : 'movie';
 
   const handleOpen = () => {
     if (onSelect) return onSelect(item);
@@ -92,10 +101,11 @@ export function PosterCard({
           className="block w-full h-full text-left"
           aria-label={`Open ${title}`}
         >
-          <img
+          <ArtworkImg
             src={src}
             alt={title}
             loading="lazy"
+            kind={artKind}
             className="w-full h-full object-cover"
           />
         </button>
@@ -158,6 +168,7 @@ export function LandscapeCard({ item, subtitle }: { item: BaseItem; subtitle?: s
   const eyebrow = prog > 0 ? `CONTINUE · ${leftLabel} LEFT` : 'UP NEXT';
 
   const src = huefinBackdropUrl(baseUrl, item, 540);
+  const artKind = item.type === 'Episode' || item.type === 'Series' ? 'show' : 'movie';
 
   const subText =
     subtitle ??
@@ -174,7 +185,13 @@ export function LandscapeCard({ item, subtitle }: { item: BaseItem; subtitle?: s
           className="block w-full h-full text-left"
           aria-label={`Open ${title}`}
         >
-          <img src={src} alt={title} loading="lazy" className="w-full h-full object-cover" />
+          <ArtworkImg
+            src={src}
+            alt={title}
+            loading="lazy"
+            kind={artKind}
+            className="w-full h-full object-cover"
+          />
         </button>
 
         <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />

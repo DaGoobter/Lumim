@@ -224,6 +224,17 @@ export interface PlayerSnapshot {
   videoRange?: string;
   colorspaceHint: boolean;
   useChildHwndFallback: boolean;
+  videoAspect?: number;
+  videoWidth?: number;
+  videoHeight?: number;
+  outputGamma?: string;
+  outputPrimaries?: string;
+  outputColormatrix?: string;
+  sigPeak?: number;
+  estimatedFps?: number;
+  droppedFrames?: number;
+  qualityPreset?: 'high' | 'standard' | string;
+  deband?: boolean;
   error?: string;
 }
 
@@ -375,6 +386,8 @@ export interface FullSettingsSnapshot {
   trackSubMode: string;
   liveLayout: string;
   libraryMode: string;
+  videoQualityPreset: 'high' | 'standard' | string;
+  videoDeband: boolean;
   imageCacheBytes: number;
 }
 

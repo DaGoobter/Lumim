@@ -114,7 +114,7 @@ export function PinGateModal({
 }
 
 export function WatchTogetherModal() {
-  const { watchTogetherItem, openWatchTogether, pushNotice } = useAppStore();
+  const { watchTogetherItem, player, openWatchTogether, pushNotice } = useAppStore();
   const dlgRef = useRef<HTMLDialogElement>(null);
   const [groups, setGroups] = useState<Array<Record<string, unknown>>>([]);
   const [activeGroup, setActiveGroup] = useState<Record<string, unknown> | null>(null);
@@ -166,8 +166,8 @@ export function WatchTogetherModal() {
 
       <div className="space-y-4">
         <div className="text-xs text-[#9CA3B2] flex items-center justify-between bg-white/[0.04] px-3 py-2 rounded-[10px]">
-          <span>Room for: {watchTogetherItem?.name ?? 'Media'}</span>
-          <span className="tabular">Clock offset: {offsetMs} ms</span>
+          <span className="truncate">Room for: {watchTogetherItem?.name ?? 'Media'}</span>
+          <span className="tabular shrink-0">Clock offset: {offsetMs} ms</span>
         </div>
 
         {activeGroup ? (
@@ -193,6 +193,13 @@ export function WatchTogetherModal() {
                 e.preventDefault();
                 if (!newName.trim()) return;
                 await ipc.syncplayCreateGroup(newName.trim());
+                if (watchTogetherItem?.id) {
+                  const startTicks =
+                    player?.active && player.itemId === watchTogetherItem.id
+                      ? Math.max(0, Math.round(player.positionSecs * 10_000_000))
+                      : 0;
+                  await ipc.syncplaySetQueue([watchTogetherItem.id], 0, startTicks).catch(() => {});
+                }
                 setNewName('');
                 pushNotice('SyncPlay', 'Created watch room.');
                 await refresh();

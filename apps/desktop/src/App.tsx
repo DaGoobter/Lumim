@@ -32,9 +32,16 @@ export function App() {
       if (e.isComposing || e.keyCode === 229) return;
       if (searchOpen) return;
       if (view === 'login' || view === 'profiles' || view === 'player') return;
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+      const rawTarget = e.target;
+      const el = rawTarget instanceof Element ? rawTarget : null;
+      const tag = el?.tagName?.toLowerCase();
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        (el instanceof HTMLElement && el.isContentEditable) ||
+        Boolean(el?.closest('[role="listbox"], [data-glass-select]'))
+      ) {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;

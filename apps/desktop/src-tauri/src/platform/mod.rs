@@ -79,6 +79,50 @@ pub fn hide_video_surface(window: &WebviewWindow) {
     }
 }
 
+pub fn init_window_chrome(window: &WebviewWindow) {
+    #[cfg(windows)]
+    {
+        windows::window_chrome::init_window(window);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+    }
+}
+
+pub fn ensure_video_backdrop(window: &WebviewWindow) {
+    #[cfg(windows)]
+    {
+        windows::dcomp::ensure_backdrop(window);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+    }
+}
+
+pub fn set_window_aspect_lock(aspect: Option<f64>) {
+    #[cfg(windows)]
+    {
+        windows::window_chrome::set_aspect_lock(aspect);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = aspect;
+    }
+}
+
+pub fn init_media_controls(window: &WebviewWindow, core: Arc<huefin_core::HuefinCore>) {
+    #[cfg(windows)]
+    {
+        windows::smtc::init(window, core);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, core);
+    }
+}
+
 pub fn update_media_controls(title: &str, artist: &str, is_playing: bool) {
     #[cfg(windows)]
     {
@@ -87,5 +131,12 @@ pub fn update_media_controls(title: &str, artist: &str, is_playing: bool) {
     #[cfg(not(windows))]
     {
         linux::mpris::update(title, artist, is_playing);
+    }
+}
+
+pub fn clear_media_controls() {
+    #[cfg(windows)]
+    {
+        windows::smtc::clear();
     }
 }

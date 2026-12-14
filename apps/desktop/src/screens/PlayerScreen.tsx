@@ -3,6 +3,7 @@ import {
   Captions,
   ChevronRight,
   Gauge,
+  Loader2,
   Maximize2,
   Minimize2,
   Moon,
@@ -12,6 +13,7 @@ import {
   RotateCw,
   Sliders,
   Timer,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -20,6 +22,7 @@ import { huefinTrickplayUrl, ipc, isTauri } from '../ipc/bridge';
 import { mockArtworkSvgDataUri } from '../ipc/mockData';
 import type { SubtitleStyleSettings } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
+import { WindowControls } from '../components/WindowControls';
 
 type PlayerPopover = null | 'info' | 'tracks' | 'speed' | 'aspect' | 'audio' | 'sleep';
 
@@ -37,10 +40,20 @@ export function PlayerScreen({
 }: {
   initialHudVisible?: boolean;
 }) {
-  const { player, settings, stopVideo, pushNotice } = useAppStore();
+  const {
+    player,
+    settings,
+    activeVideoItem,
+    watchTogetherItem,
+    openWatchTogether,
+    stopVideo,
+    pushNotice,
+  } = useAppStore();
+
   const [hudVisible, setHudVisible] = useState(initialHudVisible);
   const [popover, setPopover] = useState<PlayerPopover>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [aspectLocked, setAspectLocked] = useState(false);
   const [subStyle, setSubStyle] = useState<SubtitleStyleSettings>({
     size: 'medium',
     color: 'white',
@@ -50,7 +63,14 @@ export function PlayerScreen({
   const [remoteSubLang, setRemoteSubLang] = useState('eng');
   const [remoteSubs, setRemoteSubs] = useState<Array<{ id: string; name?: string; providerName?: string }>>([]);
   const [hoverTime, setHoverTime] = useState<{ pct: number; secs: number } | null>(null);
+  const [scrubSecs, setScrubSecs] = useState<number | null>(null);
+  const [trickplayFailed, setTrickplayFailed] = useState(false);
+  const [volumeToast, setVolumeToast] = useState<string | null>(null);
+
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const volumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrubbingRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.classList.add('video-active');
@@ -58,39 +78,154 @@ export function PlayerScreen({
     ipc.windowIsFullscreen().then(setFullscreen).catch(() => {});
     return () => {
       document.documentElement.classList.remove('video-active');
+      ipc.windowSetAspectLock(false).catch(() => {});
+      if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
+      if (volumeTimerRef.current) clearTimeout(volumeTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    setTrickplayFailed(false);
+  }, [player?.itemId]);
+
+  useEffect(() => {
+    if (aspectLocked && player?.videoAspect) {
+      ipc.windowSetAspectLock(true).catch(() => {});
+    }
+  }, [aspectLocked, player?.videoAspect]);
+
+  const showVolumeHud = (label: string) => {
+    setVolumeToast(label);
+    if (volumeTimerRef.current) clearTimeout(volumeTimerRef.current);
+    volumeTimerRef.current = setTimeout(() => setVolumeToast(null), 1150);
+  };
 
   const resetIdleTimer = () => {
     setHudVisible(true);
     if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
     idleTimerRef.current = setTimeout(() => {
-      if (!popover && player && !player.isPaused) {
+      if (!popover && !watchTogetherItem && player && !player.isPaused) {
         setHudVisible(false);
       }
     }, 3500);
   };
 
   useEffect(() => {
-    if (initialHudVisible) resetIdleTimer();
+    if (initialHudVisible || watchTogetherItem) {
+      resetIdleTimer();
+    }
     return () => {
       if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
     };
-  }, [popover, player?.isPaused]);
+  }, [popover, watchTogetherItem, player?.isPaused]);
 
-  const pos = player?.positionSecs ?? 0;
+  const toggleFullscreen = async () => {
+    const next = !fullscreen;
+    setFullscreen(next);
+    await ipc.windowSetFullscreen(next).catch(() => {});
+  };
+
+  const skipBack = settings?.skipBackSecs ?? 10;
+  const skipForward = settings?.skipForwardSecs ?? 10;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (watchTogetherItem) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+
+      if (e.key === ' ' || e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        resetIdleTimer();
+        ipc.playerTogglePause();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        resetIdleTimer();
+        ipc.playerSkipRelative(-skipBack);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        resetIdleTimer();
+        ipc.playerSkipRelative(skipForward);
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const delta = e.key === 'ArrowUp' ? 5 : -5;
+        const nextVol = Math.max(0, Math.min(100, (player?.volume ?? 100) + delta));
+        ipc.playerSetVolume(nextVol);
+        showVolumeHud(`Volume ${nextVol}%`);
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        resetIdleTimer();
+        toggleFullscreen();
+      } else if (e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        resetIdleTimer();
+        const nextMuted = !player?.muted;
+        ipc.playerToggleMute();
+        showVolumeHud(nextMuted ? 'Muted' : `Volume ${player?.volume ?? 100}%`);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        if (popover) {
+          setPopover(null);
+        } else if (fullscreen) {
+          setFullscreen(false);
+          ipc.windowSetFullscreen(false).catch(() => {});
+        } else {
+          stopVideo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [watchTogetherItem, popover, fullscreen, player?.volume, player?.muted, skipBack, skipForward]);
+
+  const pos = scrubSecs ?? player?.positionSecs ?? 0;
   const dur = player?.durationSecs ?? 0;
   const pct = dur > 0 ? Math.min(100, Math.max(0, (pos / dur) * 100)) : 0;
   const bufPct = dur > 0 ? Math.min(100, pct + ((player?.bufferedSecs ?? 15) / dur) * 100) : 0;
-  const skipBack = settings?.skipBackSecs ?? 10;
-  const skipForward = settings?.skipForwardSecs ?? 10;
+
+  const hoverChapter = hoverTime && player?.chapters?.length
+    ? [...player.chapters]
+        .filter((c) => ((c.startPositionTicks ?? 0) / 10_000_000) <= hoverTime.secs)
+        .pop()?.name
+    : undefined;
+
+  const isVideoSurfaceTarget = (target: EventTarget | null): boolean => {
+    if (!(target instanceof Element)) return true;
+    return !target.closest('#player-top-bar, #player-bottom-dock, #player-popovers, button, input, label, dialog');
+  };
 
   return (
     <div
       id="player-viewport"
       onPointerMove={resetIdleTimer}
-      onClick={() => {
-        if (!hudVisible) resetIdleTimer();
+      onWheel={(e) => {
+        if (e.target instanceof Element && e.target.closest('#player-popovers, dialog')) return;
+        const delta = e.deltaY < 0 ? 5 : -5;
+        const nextVol = Math.max(0, Math.min(100, (player?.volume ?? 100) + delta));
+        ipc.playerSetVolume(nextVol);
+        showVolumeHud(`Volume ${nextVol}%`);
+      }}
+      onClick={(e) => {
+        if (!isVideoSurfaceTarget(e.target)) return;
+        if (popover) {
+          setPopover(null);
+          resetIdleTimer();
+          return;
+        }
+        if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
+        clickTimerRef.current = setTimeout(() => {
+          resetIdleTimer();
+          ipc.playerTogglePause();
+        }, 210);
+      }}
+      onDoubleClick={(e) => {
+        if (!isVideoSurfaceTarget(e.target)) return;
+        if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
+        resetIdleTimer();
+        toggleFullscreen();
       }}
       className={`relative w-full h-full overflow-hidden select-none ${
         isTauri() ? 'bg-transparent' : 'bg-black'
@@ -106,6 +241,24 @@ export function PlayerScreen({
             className="w-full h-full object-cover opacity-80"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/35" />
+        </div>
+      )}
+
+      {/* Centered Frosted Buffering Spinner */}
+      {player?.isBuffering && !player?.isPaused && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+          <div className="w-14 h-14 rounded-full liquid-glass flex items-center justify-center">
+            <Loader2 className="w-6 h-6 animate-spin" style={{ color: 'var(--hf-accent)' }} />
+          </div>
+        </div>
+      )}
+
+      {/* Brief Volume HUD Toast */}
+      {volumeToast && (
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none">
+          <div className="px-4 py-1.5 rounded-full liquid-glass-strong text-xs font-semibold text-[#F4F5F7] tabular">
+            {volumeToast}
+          </div>
         </div>
       )}
 
@@ -158,14 +311,14 @@ export function PlayerScreen({
         </div>
       )}
 
-      {/* ZERO-INTERFERENCE IDLE HDR: Unmount entire backdrop-filter HUD when idle */}
+      {/* ZERO-INTERFERENCE IDLE HDR: Unmount entire backdrop-filter HUD + window controls when idle */}
       {hudVisible && (
         <div
           id="player-hud-layer"
           className="absolute inset-0 z-20 flex flex-col justify-between p-6"
         >
           {/* Top Floating Chrome */}
-          <div className="flex items-start justify-between gap-4">
+          <div id="player-top-bar" className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -185,6 +338,13 @@ export function PlayerScreen({
               </div>
             </div>
 
+            {/* Drag strip across empty top area of HUD */}
+            <div
+              data-tauri-drag-region
+              onDoubleClick={() => ipc.windowToggleMaximize().catch(() => {})}
+              className="flex-1 h-10"
+            />
+
             <div className="flex items-center gap-2 relative shrink-0">
               <button
                 type="button"
@@ -199,19 +359,37 @@ export function PlayerScreen({
               </button>
               <button
                 type="button"
-                onClick={async () => {
-                  const next = !fullscreen;
-                  setFullscreen(next);
-                  await ipc.windowSetFullscreen(next);
-                }}
+                onClick={() =>
+                  openWatchTogether(
+                    activeVideoItem ??
+                      (player?.itemId
+                        ? { id: player.itemId, name: player.title || 'Current Video' }
+                        : { id: 'player-item', name: player?.title ?? 'Current Video' }),
+                  )
+                }
+                className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center text-[#F4F5F7] hover:bg-white/[0.14]"
+                aria-label="Watch Together"
+                title="Watch Together"
+              >
+                <Users className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
                 className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center text-[#F4F5F7] hover:bg-white/[0.14]"
                 aria-label="Toggle full screen"
+                title={fullscreen ? 'Exit Full Screen' : 'Full Screen'}
               >
                 {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
               </button>
 
+              <WindowControls variant="player" />
+
               {popover === 'info' && (
-                <div className="absolute right-0 top-12 w-80 rounded-[18px] liquid-glass-strong p-4 text-xs space-y-2 z-40">
+                <div
+                  id="player-popovers"
+                  className="absolute right-0 top-12 w-80 rounded-[18px] liquid-glass-strong p-4 text-xs space-y-2 z-40"
+                >
                   <div className="font-semibold text-sm text-[#F4F5F7]">Playback & HDR Diagnostics</div>
                   <div className="flex justify-between gap-2">
                     <span className="text-[#9CA3B2]">Method</span>
@@ -227,12 +405,53 @@ export function PlayerScreen({
                     <span className="text-[#9CA3B2]">Decoder</span>
                     <span className="text-[#F4F5F7]">{player?.hwdec ?? 'd3d11va'}</span>
                   </div>
+                  {(player?.videoWidth || player?.videoHeight) && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[#9CA3B2]">Resolution</span>
+                      <span className="text-[#F4F5F7] tabular">
+                        {player.videoWidth} × {player.videoHeight}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-2">
                     <span className="text-[#9CA3B2]">Codec / Range</span>
                     <span className="text-[#F4F5F7]">
                       {player?.videoCodec ?? 'hevc'} · {player?.videoRange ?? 'SDR'}
                     </span>
                   </div>
+                  {(player?.outputGamma || player?.outputPrimaries) && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[#9CA3B2]">Transfer / Primaries</span>
+                      <span className="text-[#F4F5F7]">
+                        {[player?.outputGamma, player?.outputPrimaries].filter(Boolean).join(' · ')}
+                      </span>
+                    </div>
+                  )}
+                  {(player?.outputColormatrix || player?.sigPeak) && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[#9CA3B2]">Matrix / Peak</span>
+                      <span className="text-[#F4F5F7] tabular">
+                        {player?.outputColormatrix ?? 'auto'}
+                        {player?.sigPeak ? ` · ${player.sigPeak.toFixed(1)}×` : ''}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#9CA3B2]">Renderer</span>
+                    <span className="text-[#F4F5F7]">
+                      {player?.qualityPreset === 'standard' ? 'Standard' : 'libplacebo High Quality'}
+                      {player?.deband ? ' · Deband' : ''}
+                    </span>
+                  </div>
+                  {(player?.estimatedFps !== undefined || player?.droppedFrames !== undefined) && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[#9CA3B2]">Output FPS / Drops</span>
+                      <span className="text-[#F4F5F7] tabular">
+                        {player?.estimatedFps ? `${player.estimatedFps.toFixed(2)} fps` : '—'} ·{' '}
+                        {player?.droppedFrames ?? 0} dropped
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-2">
                     <span className="text-[#9CA3B2]">Colorspace Hint</span>
                     <span className="text-[#F4F5F7]">{player?.colorspaceHint ? 'Enabled' : 'Off'}</span>
@@ -243,7 +462,7 @@ export function PlayerScreen({
           </div>
 
           {/* Bottom Floating Dock */}
-          <div className="relative flex flex-col items-center gap-3">
+          <div id="player-bottom-dock" className="relative flex flex-col items-center gap-3">
             {/* Active Skip Segment Button */}
             {player?.activeSegment && (
               <div className="w-full max-w-[820px] flex justify-end">
@@ -260,8 +479,8 @@ export function PlayerScreen({
 
             {/* Popover Sheets */}
             {popover && popover !== 'info' && (
-              <div className="w-full max-w-[820px] flex justify-end">
-                <div className="w-[340px] max-h-[340px] overflow-y-auto hf-scroll rounded-[18px] liquid-glass-strong p-4 space-y-4 text-xs">
+              <div id="player-popovers" className="w-full max-w-[820px] flex justify-end">
+                <div className="w-[340px] max-h-[360px] overflow-y-auto hf-scroll rounded-[18px] liquid-glass-strong p-4 space-y-4 text-xs">
                   {popover === 'tracks' && (
                     <div className="space-y-4">
                       <div>
@@ -405,6 +624,7 @@ export function PlayerScreen({
                         </div>
                         <input
                           type="range"
+                          aria-label="Zoom"
                           min={-0.3}
                           max={0.5}
                           step={0.05}
@@ -413,7 +633,27 @@ export function PlayerScreen({
                           className="w-full"
                         />
                       </div>
-                      <label className="flex items-center justify-between pt-1">
+                      <label className="flex items-center justify-between pt-1 cursor-pointer">
+                        <div>
+                          <div className="text-[#F4F5F7]">Lock Window to Content Aspect Ratio</div>
+                          <div className="text-[11px] text-[#9CA3B2] tabular">
+                            {player?.videoAspect
+                              ? `Detected ${player.videoAspect.toFixed(2)}:1`
+                              : 'Auto-fit windowed frame'}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          aria-label="Lock Window to Content Aspect Ratio"
+                          checked={aspectLocked}
+                          onChange={async (e) => {
+                            const next = e.target.checked;
+                            setAspectLocked(next);
+                            await ipc.windowSetAspectLock(next).catch(() => {});
+                          }}
+                        />
+                      </label>
+                      <label className="flex items-center justify-between pt-1 cursor-pointer">
                         <span>Deinterlace</span>
                         <input
                           type="checkbox"
@@ -426,8 +666,8 @@ export function PlayerScreen({
 
                   {popover === 'audio' && (
                     <div className="space-y-3">
-                      <div className="font-semibold text-[#F4F5F7]">Audio & Sync</div>
-                      <label className="flex items-center justify-between">
+                      <div className="font-semibold text-[#F4F5F7]">Audio, Sync & Subtitles</div>
+                      <label className="flex items-center justify-between cursor-pointer">
                         <span>Night Mode (Dialogue Boost)</span>
                         <input
                           type="checkbox"
@@ -435,7 +675,7 @@ export function PlayerScreen({
                           onChange={() => ipc.playerToggleNightMode()}
                         />
                       </label>
-                      <label className="flex items-center justify-between">
+                      <label className="flex items-center justify-between cursor-pointer">
                         <span>HDMI Bitstream Passthrough</span>
                         <input
                           type="checkbox"
@@ -450,6 +690,7 @@ export function PlayerScreen({
                         </div>
                         <input
                           type="range"
+                          aria-label="Audio Delay"
                           min={-2000}
                           max={2000}
                           step={50}
@@ -465,6 +706,7 @@ export function PlayerScreen({
                         </div>
                         <input
                           type="range"
+                          aria-label="Subtitle Delay"
                           min={-5000}
                           max={5000}
                           step={100}
@@ -473,7 +715,7 @@ export function PlayerScreen({
                           className="w-full"
                         />
                       </div>
-                      <div className="pt-2 border-t border-white/10 space-y-2">
+                      <div className="pt-2 border-t border-white/10 space-y-2.5">
                         <div className="font-semibold text-[#F4F5F7]">Subtitle Size</div>
                         <div className="flex gap-1.5">
                           {(['small', 'medium', 'large', 'huge'] as const).map((sz) => (
@@ -492,6 +734,89 @@ export function PlayerScreen({
                               }`}
                             >
                               {sz}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="font-semibold text-[#F4F5F7]">Subtitle Color</div>
+                        <div className="flex gap-1.5">
+                          {(
+                            [
+                              ['white', 'White'],
+                              ['yellow', 'Yellow'],
+                              ['cyan', 'Cyan'],
+                            ] as const
+                          ).map(([col, label]) => (
+                            <button
+                              key={col}
+                              type="button"
+                              onClick={() => {
+                                const next = { ...subStyle, color: col };
+                                setSubStyle(next);
+                                ipc.saveSubtitleStyle(next);
+                              }}
+                              className={`px-2.5 py-1 rounded-[7px] ${
+                                subStyle.color === col
+                                  ? 'bg-white text-[#090A0D] font-semibold'
+                                  : 'bg-white/10 text-[#F4F5F7]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="font-semibold text-[#F4F5F7]">Subtitle Background</div>
+                        <div className="flex gap-1.5">
+                          {(
+                            [
+                              ['none', 'None'],
+                              ['shadow', 'Shadow'],
+                              ['box', 'Box'],
+                            ] as const
+                          ).map(([bg, label]) => (
+                            <button
+                              key={bg}
+                              type="button"
+                              onClick={() => {
+                                const next = { ...subStyle, background: bg };
+                                setSubStyle(next);
+                                ipc.saveSubtitleStyle(next);
+                              }}
+                              className={`px-2.5 py-1 rounded-[7px] ${
+                                subStyle.background === bg
+                                  ? 'bg-white text-[#090A0D] font-semibold'
+                                  : 'bg-white/10 text-[#F4F5F7]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="font-semibold text-[#F4F5F7]">Subtitle Position</div>
+                        <div className="flex gap-1.5">
+                          {(
+                            [
+                              ['bottom', 'Bottom'],
+                              ['raised', 'Raised'],
+                            ] as const
+                          ).map(([posVal, label]) => (
+                            <button
+                              key={posVal}
+                              type="button"
+                              onClick={() => {
+                                const next = { ...subStyle, position: posVal };
+                                setSubStyle(next);
+                                ipc.saveSubtitleStyle(next);
+                              }}
+                              className={`px-2.5 py-1 rounded-[7px] ${
+                                subStyle.position === posVal
+                                  ? 'bg-white text-[#090A0D] font-semibold'
+                                  : 'bg-white/10 text-[#F4F5F7]'
+                              }`}
+                            >
+                              {label}
                             </button>
                           ))}
                         </div>
@@ -529,22 +854,53 @@ export function PlayerScreen({
 
             {/* Main Liquid Glass Control Pill */}
             <div className="relative w-full max-w-[820px] rounded-[24px] liquid-glass-strong px-5 py-3.5 space-y-2.5">
-              {/* Scrub Bar with Trickplay Hover Bubble */}
+              {/* Interactive Pointer-Capture Scrub Bar with Chapter Ticks & Trickplay Hover */}
               {!player?.isLive && (
                 <div
+                  role="slider"
+                  aria-label="Seek timeline"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(dur)}
+                  aria-valuenow={Math.round(pos)}
+                  tabIndex={0}
                   className="relative py-2 cursor-pointer group"
+                  onPointerDown={(e) => {
+                    if (dur <= 0) return;
+                    scrubbingRef.current = true;
+                    e.currentTarget.setPointerCapture?.(e.pointerId);
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const p = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0;
+                    const targetSecs = p * dur;
+                    setScrubSecs(targetSecs);
+                    setHoverTime({ pct: p * 100, secs: targetSecs });
+                  }}
                   onPointerMove={(e) => {
                     if (dur <= 0) return;
                     const rect = e.currentTarget.getBoundingClientRect();
-                    const p = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                    setHoverTime({ pct: p * 100, secs: p * dur });
+                    const p = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0;
+                    const targetSecs = p * dur;
+                    setHoverTime({ pct: p * 100, secs: targetSecs });
+                    if (scrubbingRef.current) {
+                      setScrubSecs(targetSecs);
+                    }
                   }}
-                  onPointerLeave={() => setHoverTime(null)}
-                  onClick={(e) => {
-                    if (dur <= 0) return;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const p = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                    ipc.playerSeek(p * dur);
+                  onPointerUp={(e) => {
+                    if (!scrubbingRef.current) return;
+                    scrubbingRef.current = false;
+                    e.currentTarget.releasePointerCapture?.(e.pointerId);
+                    if (dur > 0) {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const p = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0;
+                      ipc.playerSeek(p * dur);
+                    }
+                    setScrubSecs(null);
+                  }}
+                  onPointerCancel={() => {
+                    scrubbingRef.current = false;
+                    setScrubSecs(null);
+                  }}
+                  onPointerLeave={() => {
+                    if (!scrubbingRef.current) setHoverTime(null);
                   }}
                 >
                   {hoverTime && player?.itemId && (
@@ -552,18 +908,22 @@ export function PlayerScreen({
                       className="absolute bottom-7 -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none"
                       style={{ left: `${hoverTime.pct}%` }}
                     >
-                      <img
-                        src={huefinTrickplayUrl(player.itemId, hoverTime.secs * 1000)}
-                        alt=""
-                        className="w-40 aspect-video rounded-[8px] border border-white/40 bg-black object-cover shadow-xl"
-                      />
-                      <span className="px-2 py-0.5 rounded-full bg-black/80 text-[11px] font-bold text-[#F4F5F7] tabular">
+                      {!trickplayFailed && (
+                        <img
+                          src={huefinTrickplayUrl(player.itemId, hoverTime.secs * 1000)}
+                          alt=""
+                          onError={() => setTrickplayFailed(true)}
+                          className="w-40 aspect-video rounded-[8px] border border-white/40 bg-black object-cover shadow-xl"
+                        />
+                      )}
+                      <div className="px-2.5 py-0.5 rounded-full bg-black/85 text-[11px] font-bold text-[#F4F5F7] tabular whitespace-nowrap">
                         {formatClock(hoverTime.secs)}
-                      </span>
+                        {hoverChapter ? ` · ${hoverChapter}` : ''}
+                      </div>
                     </div>
                   )}
 
-                  <div className="w-full h-1.5 rounded-full bg-white/20 relative overflow-hidden group-hover:h-2 transition-all">
+                  <div className="w-full h-1.5 rounded-full bg-white/20 relative group-hover:h-2 transition-all">
                     <div
                       className="absolute inset-y-0 left-0 bg-white/25 rounded-full"
                       style={{ width: `${bufPct}%` }}
@@ -571,6 +931,24 @@ export function PlayerScreen({
                     <div
                       className="absolute inset-y-0 left-0 rounded-full"
                       style={{ width: `${pct}%`, background: 'var(--hf-accent)' }}
+                    />
+                    {dur > 0 &&
+                      (player?.chapters ?? []).map((ch, idx) => {
+                        const cSecs = (ch.startPositionTicks ?? 0) / 10_000_000;
+                        if (cSecs <= 1 || cSecs >= dur) return null;
+                        const cpct = (cSecs / dur) * 100;
+                        return (
+                          <span
+                            key={`${ch.name ?? 'ch'}-${idx}`}
+                            title={ch.name ?? ''}
+                            className="absolute top-0 bottom-0 w-[2px] bg-black/75 pointer-events-none"
+                            style={{ left: `${cpct}%` }}
+                          />
+                        );
+                      })}
+                    <span
+                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white shadow opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"
+                      style={{ left: `${pct}%` }}
                     />
                   </div>
                 </div>

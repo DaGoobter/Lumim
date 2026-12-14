@@ -1,9 +1,111 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Info, Play, Users } from 'lucide-react';
 import { huefinBackdropUrl } from '../ipc/bridge';
 import type { BaseItem } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { LandscapeCard, PosterCard, formatTicks, itemBadges } from '../components/MediaCard';
+import { ArtworkImg } from '../components/ArtworkImg';
+
+function HorizontalShelf({
+  title,
+  sectionId,
+  action,
+  testId,
+  containerClass,
+  containerStyle,
+  children,
+}: {
+  title: string;
+  sectionId?: string;
+  action?: React.ReactNode;
+  testId?: string;
+  containerClass: string;
+  containerStyle?: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
+
+  const syncScrollState = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setCanLeft(el.scrollLeft > 4);
+    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    syncScrollState();
+    const el = scrollRef.current;
+    if (!el) return;
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncScrollState);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncScrollState);
+    return () => window.removeEventListener('resize', syncScrollState);
+  }, [syncScrollState, children]);
+
+  const scrollByPage = (dir: -1 | 1) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const step = Math.max(260, Math.round(el.clientWidth * 0.78));
+    if (typeof el.scrollBy === 'function') {
+      el.scrollBy({ left: dir * step, behavior: 'smooth' });
+    } else {
+      el.scrollLeft += dir * step;
+      syncScrollState();
+    }
+  };
+
+  return (
+    <section id={sectionId} className="space-y-3 relative group/shelf">
+      <div className="hf-page-pad flex items-center justify-between">
+        <h2 className="text-lg font-semibold text-[#F4F5F7]">{title}</h2>
+        {action}
+      </div>
+
+      <div className="relative">
+        <div
+          ref={scrollRef}
+          data-testid={testId}
+          onScroll={syncScrollState}
+          className={`hf-page-pad hf-shelf-scroll overflow-x-auto ${containerClass}`}
+          style={containerStyle}
+        >
+          {children}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => scrollByPage(-1)}
+          aria-label={`Scroll ${title} left`}
+          className={`absolute left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full liquid-glass flex items-center justify-center text-[#F4F5F7] hover:bg-white/[0.16] transition-opacity duration-200 ${
+            canLeft
+              ? 'opacity-0 group-hover/shelf:opacity-100 focus-visible:opacity-100'
+              : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => scrollByPage(1)}
+          aria-label={`Scroll ${title} right`}
+          className={`absolute right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full liquid-glass flex items-center justify-center text-[#F4F5F7] hover:bg-white/[0.16] transition-opacity duration-200 ${
+            canRight
+              ? 'opacity-0 group-hover/shelf:opacity-100 focus-visible:opacity-100'
+              : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </div>
+    </section>
+  );
+}
 
 export function HomeScreen() {
   const {
@@ -44,7 +146,7 @@ export function HomeScreen() {
   const baseUrl = session?.activeUrl ?? '';
   const hero = featured[heroIndex % Math.max(1, featured.length)];
 
-  // Organize Recently Added into two crisp rows flowing horizontally in columns (exact mockup parity)
+  // Organize Recently Added into two crisp rows flowing horizontally in columns
   const recentRaw = home?.recentlyAdded ?? [];
   const recentHalf = Math.ceil(recentRaw.length / 2);
   const recentTwoRow: BaseItem[] = [];
@@ -58,12 +160,12 @@ export function HomeScreen() {
       {/* Feathered Full-Bleed Hero Banner */}
       {hero && (
         <section className="relative w-full h-[60%] min-h-[410px] max-h-[540px] overflow-hidden bg-[#090A0D]">
-          <img
+          <ArtworkImg
             src={huefinBackdropUrl(baseUrl, hero, 1600)}
             alt={hero.name ?? 'Featured'}
+            kind={hero.type === 'Series' || hero.type === 'Episode' ? 'show' : 'movie'}
             className="absolute inset-0 w-full h-full object-cover object-center"
           />
-          {/* Smooth edge feathered gradients matching mockup */}
           <div
             className="absolute inset-0 pointer-events-none"
             style={{
@@ -189,37 +291,35 @@ export function HomeScreen() {
 
       {/* Continue Watching */}
       {home && home.resume.length > 0 && (
-        <section className="space-y-3">
-          <div className="hf-page-pad flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-[#F4F5F7]">Continue Watching</h2>
-          </div>
-          <div className="hf-page-pad flex gap-4 overflow-x-auto pb-2 hf-scroll">
-            {home.resume.map((it) => (
-              <LandscapeCard key={it.id} item={it} />
-            ))}
-          </div>
-        </section>
+        <HorizontalShelf title="Continue Watching" containerClass="flex gap-4 pb-2">
+          {home.resume.map((it) => (
+            <LandscapeCard key={it.id} item={it} />
+          ))}
+        </HorizontalShelf>
       )}
 
       {/* Up Next */}
       {home && home.nextUp.length > 0 && (
-        <section className="space-y-3">
-          <div className="hf-page-pad flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-[#F4F5F7]">Up Next</h2>
-          </div>
-          <div className="hf-page-pad flex gap-4 overflow-x-auto pb-2 hf-scroll">
-            {home.nextUp.map((it) => (
-              <LandscapeCard key={it.id} item={it} />
-            ))}
-          </div>
-        </section>
+        <HorizontalShelf title="Up Next" containerClass="flex gap-4 pb-2">
+          {home.nextUp.map((it) => (
+            <LandscapeCard key={it.id} item={it} />
+          ))}
+        </HorizontalShelf>
       )}
 
       {/* Two-Row Recently Added Section (explicit user requirement) */}
       {recentTwoRow.length > 0 && (
-        <section id="recently-added-section" className="space-y-3">
-          <div className="hf-page-pad flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-[#F4F5F7]">Recently Added</h2>
+        <HorizontalShelf
+          title="Recently Added"
+          sectionId="recently-added-section"
+          testId="recently-added-2row"
+          containerClass="grid gap-4 pb-3"
+          containerStyle={{
+            gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
+            gridAutoFlow: 'column',
+            gridAutoColumns: '164px',
+          }}
+          action={
             <button
               type="button"
               onClick={() =>
@@ -233,35 +333,21 @@ export function HomeScreen() {
             >
               See All
             </button>
-          </div>
-          <div
-            data-testid="recently-added-2row"
-            className="hf-page-pad grid gap-4 overflow-x-auto pb-3 hf-scroll"
-            style={{
-              gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
-              gridAutoFlow: 'column',
-              gridAutoColumns: '164px',
-            }}
-          >
-            {recentTwoRow.map((it) => (
-              <PosterCard key={it.id} item={it} compact />
-            ))}
-          </div>
-        </section>
+          }
+        >
+          {recentTwoRow.map((it) => (
+            <PosterCard key={it.id} item={it} compact />
+          ))}
+        </HorizontalShelf>
       )}
 
       {/* Collections */}
       {home && home.collections.length > 0 && (
-        <section className="space-y-3">
-          <div className="hf-page-pad flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-[#F4F5F7]">Collections</h2>
-          </div>
-          <div className="hf-page-pad flex gap-4 overflow-x-auto pb-2 hf-scroll">
-            {home.collections.map((c) => (
-              <PosterCard key={c.id} item={c} />
-            ))}
-          </div>
-        </section>
+        <HorizontalShelf title="Collections" containerClass="flex gap-4 pb-2">
+          {home.collections.map((c) => (
+            <PosterCard key={c.id} item={c} />
+          ))}
+        </HorizontalShelf>
       )}
     </div>
   );

@@ -57,6 +57,7 @@ interface AppStoreState {
   heroIndex: number;
   searchOpen: boolean;
   searchInitialChar: string;
+  activeVideoItem?: BaseItem;
   watchTogetherItem?: BaseItem;
   pinPromptAccount?: { key: string; name: string };
   notices: NoticeItem[];
@@ -234,13 +235,13 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   playItem: async (item, startTicks, mediaSourceId) => {
     const prevView = get().view === 'player' ? 'home' : get().view;
-    set({ view: 'player', searchOpen: false });
+    set({ view: 'player', searchOpen: false, activeVideoItem: item });
     try {
       const player = await ipc.playVideo(item, startTicks, mediaSourceId);
       set({ player });
     } catch (e) {
       get().pushNotice('Playback failed', e instanceof Error ? e.message : String(e));
-      set({ view: prevView });
+      set({ view: prevView, activeVideoItem: undefined });
     }
   },
 
@@ -248,6 +249,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     await ipc.playerStop();
     set((s) => ({
       player: s.player ? { ...s.player, active: false, isPlaying: false } : null,
+      activeVideoItem: undefined,
       view: s.view === 'player' ? 'home' : s.view,
     }));
   },
