@@ -105,7 +105,7 @@ struct ProfileTile: View {
                 Circle().fill(Theme.gradient)
                 Text(String(account.userName.prefix(1)).uppercased())
                     .font(.system(size: 44, weight: .heavy)).foregroundStyle(.white)
-                CachedImage(url: avatarURL) { phase in
+                AsyncImage(url: avatarURL) { phase in
                     if case .success(let img) = phase { img.resizable().scaledToFill() }
                 }
             }

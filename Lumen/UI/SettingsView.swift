@@ -24,6 +24,8 @@ struct SettingsView: View {
     @State private var kokoroVoice = DJVoice.shared.kokoroVoice
     @State private var kokoroRemoteURL = DJVoice.shared.kokoroRemoteURL
     @State private var kokoroSpeed = DJVoice.shared.kokoroSpeed
+    @State private var serverVoice = DJVoice.shared.serverVoice
+    @State private var serverDJState = DJVoice.shared.serverState
     @State private var openAIKey = DJVoice.shared.openAIKey
     @State private var openAIVoice = DJVoice.shared.openAIVoice
     @State private var elevenKey = DJVoice.shared.elevenKey
@@ -95,7 +97,14 @@ struct SettingsView: View {
                                                          startPoint: .topLeading, endPoint: .bottomTrailing)))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Server Dashboard").font(.sora(.headline))
-                                Text("Now playing, stats, libraries, users, logs").font(.sora(.caption)).foregroundStyle(.secondary)
+                                Text("Now playing, requests, stats, libraries, users, logs").font(.sora(.caption)).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            if RequestWatcher.shared.pending > 0 {
+                                Text("\(RequestWatcher.shared.pending)")
+                                    .font(.sora(.caption).weight(.heavy)).foregroundStyle(.black)
+                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background(Capsule().fill(AdminPalette.orange))
                             }
                         }
                         .padding(.vertical, 4)
@@ -179,6 +188,9 @@ struct SettingsView: View {
                               systemImage: "person.2.wave.2")
                     }
                     .sheet(isPresented: $showSyncPlay) { SyncPlaySheet(model: nil, client: client) }
+                    NavigationLink { FeedbackView(client: client) } label: {
+                        Label("Send Feedback", systemImage: "bubble.left.and.text.bubble.right")
+                    }
                 }
             } header: {
                 Text("Accounts")
@@ -294,6 +306,20 @@ struct SettingsView: View {
                     ForEach(DJVoice.Engine.allCases) { Text($0.label).tag($0) }
                 }
                 switch djEngine {
+                case .server:
+                    LabeledContent("On your server", value: serverStatusText)
+                    Picker("Voice", selection: $serverVoice) {
+                        Text("Server's choice").tag("default")
+                        ForEach(Self.kokoroVoices, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("Talking pace")
+                            Spacer()
+                            Text(String(format: "%.2f×", kokoroSpeed)).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        Slider(value: $kokoroSpeed, in: 0.9...1.3, step: 0.05)
+                    }
                 case .kokoro:
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Kokoro address").font(.sora(.caption)).foregroundStyle(.secondary)
@@ -306,17 +332,7 @@ struct SettingsView: View {
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                     Picker("Kokoro voice", selection: $kokoroVoice) {
-                        ForEach([("af_heart", "Heart (warm, female)"),
-                                 ("af_heart(2)+af_bella", "Heart + Bella (bright, female)"),
-                                 ("af_bella", "Bella (energetic, female)"),
-                                 ("af_nicole", "Nicole (soft, female)"),
-                                 ("af_nova", "Nova (crisp, female)"),
-                                 ("am_puck", "Puck (lively, male)"),
-                                 ("am_michael", "Michael (smooth, male)"),
-                                 ("am_michael+am_puck", "Michael + Puck (radio, male)"),
-                                 ("am_fenrir", "Fenrir (deep, male)"),
-                                 ("bm_george", "George (British, male)"),
-                                 ("bf_emma", "Emma (British, female)")], id: \.0) { Text($0.1).tag($0.0) }
+                        ForEach(Self.kokoroVoices, id: \.0) { Text($0.1).tag($0.0) }
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
@@ -460,10 +476,46 @@ struct SettingsView: View {
         .onDisappear { saveVoice() }
         .fullScreenCover(isPresented: $showAddAccount) { LoginView(adding: true) }
         .onChange(of: djEngine) { saveVoice() }
+        .task {
+            guard let client = app.client else { return }
+            await DJVoice.shared.connect(client, force: true)
+            serverDJState = DJVoice.shared.serverState
+            djEngine = DJVoice.shared.engine
+        }
+    }
+
+    static let kokoroVoices: [(String, String)] = [
+        ("af_heart", "Heart (warm, female)"),
+        ("af_heart(2)+af_bella", "Heart + Bella (bright, female)"),
+        ("af_bella", "Bella (energetic, female)"),
+        ("af_nicole", "Nicole (soft, female)"),
+        ("af_nova", "Nova (crisp, female)"),
+        ("am_puck", "Puck (lively, male)"),
+        ("am_michael", "Michael (smooth, male)"),
+        ("am_michael+am_puck", "Michael + Puck (radio, male)"),
+        ("am_fenrir", "Fenrir (deep, male)"),
+        ("bm_george", "George (British, male)"),
+        ("bf_emma", "Emma (British, female)"),
+    ]
+
+    private var serverStatusText: String {
+        switch serverDJState {
+        case "ready": return "Ready"
+        case "downloading": return "Getting ready… \(Int(DJVoice.shared.serverProgress * 100))%"
+        case "loading": return "Getting ready…"
+        case "error": return "Not working; check the server log"
+        case "not-installed": return "Not installed"
+        case "unreachable": return "Server not reachable"
+        default: return "Checking…"
+        }
     }
 
     private var voiceFooter: String {
         switch djEngine {
+        case .server:
+            return serverDJState == "not-installed"
+                ? "Your Jellyfin server doesn't have the Huefin DJ plugin yet. Whoever runs the server can add it in Dashboard → Plugins → Repositories with this address: https://github.com/DaGoobter/Lumim/releases/download/huefin-dj/manifest.json. Until then the DJ uses the iPhone voice."
+                : "Free and private: a natural voice made by your own Jellyfin server, with nothing to set up here. Works at home and away."
         case .kokoro:
             return "Free and private: a natural-sounding voice running on your own PC. Run the Kokoro installer on your PC once, then enter your PC's address above (port 8880). Try a few voices and paces; Michael + Puck or Heart + Bella sound most like radio. "
         case .openAI:
@@ -482,6 +534,7 @@ struct SettingsView: View {
         if v.kokoroVoice != kokoroVoice { v.kokoroVoice = kokoroVoice }
         if v.kokoroRemoteURL != kokoroRemoteURL { v.kokoroRemoteURL = kokoroRemoteURL }
         if v.kokoroSpeed != kokoroSpeed { v.kokoroSpeed = kokoroSpeed }
+        if v.serverVoice != serverVoice { v.serverVoice = serverVoice }
         if v.openAIKey != openAIKey { v.openAIKey = openAIKey }
         if v.openAIVoice != openAIVoice { v.openAIVoice = openAIVoice }
         if v.elevenKey != elevenKey { v.elevenKey = elevenKey }

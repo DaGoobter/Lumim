@@ -189,6 +189,7 @@ struct AdminDashboardView: View {
                     AdminCard { Text(error).foregroundStyle(.secondary) }
                 }
                 nowPlaying
+                AdminRequestsCard()
                 countsGrid
                 if let stats = model.stats { WatchStatsCard(stats: stats) }
                 else if model.loaded && model.statsUnavailable {

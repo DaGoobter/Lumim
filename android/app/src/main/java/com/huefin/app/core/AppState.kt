@@ -98,7 +98,10 @@ object AppState {
     fun init() {
         maxBitrate = Prefs.int(Prefs.Keys.maxBitrate, 200_000_000).takeIf { it > 0 } ?: 200_000_000
         preferLocal = Prefs.bool(Prefs.Keys.preferLocal, true)
-        autoQuality = Prefs.bool("huefin.autoQuality", true)
+        // On a TV (Shield, Google TV) quality starts at the full limit rather than following a speed test: TVs sit on
+        // the home network next to the server, and a 4K remux should go untouched (a test can read low and trigger
+        // needless conversion). Settings can still switch Automatic on.
+        autoQuality = Prefs.bool("huefin.autoQuality", !com.huefin.app.ui.isTvDevice(com.huefin.app.HuefinApp.instance))
         accounts = Prefs.string("accounts")?.let { runCatching { json.decodeFromString(ListSerializer(StoredSession.serializer()), it) }.getOrNull() } ?: emptyList()
         val s = Prefs.string("session")?.let { runCatching { json.decodeFromString(StoredSession.serializer(), it) }.getOrNull() }
         if (s != null) {

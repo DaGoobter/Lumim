@@ -601,7 +601,19 @@ final class NativeCore: NSObject, EngineCore {
         defer { demuxDone.signal() }
         // Opened ahead of time (Instant Play) when possible; otherwise open it now.
         let warmed = Self.takeWarm(url: url, start: start)
-        guard let w = warmed ?? Self.openFile(url: url, start: start), w.decodesOK else {
+        var opened = warmed ?? Self.openFile(url: url, start: start)
+        // Away from home the first connection to the server failed every time (an "Input/output error" after 5 s),
+        // while mpv, which connects more simply, got through. Try once more the way mpv does (one plain connection,
+        // no automatic reconnecting) before handing over: mpv would face the same network anyway.
+        if opened == nil, !url.isFileURL, running() {
+            Self.warmLock.lock(); let why = Self.lastOpenFailure ?? ""; Self.warmLock.unlock()
+            if why.hasPrefix("couldn't open the stream") || why.hasPrefix("couldn't read the file's tracks") {
+                trace("connection to the server failed (\(why)); trying a plain connection")
+                opened = Self.openFile(url: url, start: start, plain: true)
+                if opened != nil { trace("plain connection worked") }
+            }
+        }
+        guard let w = opened, w.decodesOK else {
             Self.warmLock.lock(); let why = Self.lastOpenFailure ?? "unknown"; Self.warmLock.unlock()
             trace("native core couldn't start: \(why)")
             fail("", fallback: true, at: start); return
@@ -963,15 +975,18 @@ final class NativeCore: NSObject, EngineCore {
     }
 
     /// Opens the file, reads its header and the first keyframe (at `start`), and test-decodes it.
-    fileprivate static func openFile(url: URL, start: Double) -> WarmOpen? {
+    fileprivate static func openFile(url: URL, start: Double, plain: Bool = false) -> WarmOpen? {
         var fmt: UnsafeMutablePointer<AVFormatContext>? = nil
         var opts: OpaquePointer? = nil
         // Keep one connection to the server open across seeks (no new handshake each time) and skip radio metadata.
-        for (k, v) in [("reconnect", "1"), ("reconnect_streamed", "1"), ("reconnect_on_network_error", "1"),
-                       ("reconnect_delay_max", "4"), ("rw_timeout", "30000000"), ("user_agent", "Huefin"),
-                       ("multiple_requests", "1"), ("icy", "0")] {
-            av_dict_set(&opts, k, v, 0)
-        }
+        // "Plain" is how mpv connects: one ordinary connection with a long wait, nothing else.
+        let settings: [(String, String)] = plain
+            ? [("rw_timeout", "30000000"), ("user_agent", "Huefin")]
+            : [("reconnect", "1"), ("reconnect_streamed", "1"), ("reconnect_on_network_error", "1"),
+               ("reconnect_delay_max", "4"), ("rw_timeout", "30000000"), ("user_agent", "Huefin"),
+               ("multiple_requests", "1"), ("icy", "0")]
+        for (k, v) in settings { av_dict_set(&opts, k, v, 0) }
+        Self.addTrustedRoots(&opts)
         let path = url.isFileURL ? url.path : url.absoluteString
         let t0 = CACurrentMediaTime()
         fmt = avformat_alloc_context()
@@ -979,10 +994,13 @@ final class NativeCore: NSObject, EngineCore {
         // 5 MB, which on a big 4K file is a noticeable wait before anything happens).
         fmt?.pointee.probesize = 2_000_000
         fmt?.pointee.max_analyze_duration = 1_500_000
+        if !url.isFileURL { FFmpegLogCapture.start() }
         let openResult = avformat_open_input(&fmt, path, nil, &opts)
+        let ffmpegSaid = url.isFileURL ? "" : FFmpegLogCapture.stop()
         av_dict_free(&opts)
         guard openResult >= 0, let ctx = fmt else {
-            noteOpenFailure(String(format: "couldn't open the stream after %.1f s: ", CACurrentMediaTime() - t0) + Self.errorText(openResult)); return nil
+            noteOpenFailure(String(format: "couldn't open the stream after %.1f s: ", CACurrentMediaTime() - t0) + Self.errorText(openResult)
+                            + (plain ? " [plain]" : "") + (ffmpegSaid.isEmpty ? "" : " · FFmpeg said: " + ffmpegSaid)); return nil
         }
         let infoResult = avformat_find_stream_info(ctx, nil)
         guard infoResult >= 0 else {
@@ -1007,6 +1025,16 @@ final class NativeCore: NSObject, EngineCore {
         if !ok { noteOpenFailure("Apple's decoder couldn't show the first picture") }
         return WarmOpen(url: url, start: start, ctx: ctx, videoIndex: videoIndex, config: prepared.config, stash: stash,
                         decodesOK: ok, openSeconds: tOpen - t0, readySeconds: CACurrentMediaTime() - t0)
+    }
+
+    /// Secure (https://) connections to the server: FFmpeg checks the server's certificate itself, but on iPhone,
+    /// iPad and Apple TV it has no list of trusted certificate authorities to check it against, so every https
+    /// server failed ("Peer certificate failed verification") and playback away from home always fell back to mpv.
+    /// The app carries the standard list (Mozilla's, as used by curl and Python) and hands it to FFmpeg, so the
+    /// check still happens, now with something to check against.
+    static let trustedRootsPath = Bundle.main.path(forResource: "TrustedRoots", ofType: "pem")
+    static func addTrustedRoots(_ opts: inout OpaquePointer?) {
+        if let path = trustedRootsPath { av_dict_set(&opts, "ca_file", path, 0) }
     }
 
     /// Why the last open didn't work (for the problem report when playback moves to mpv).
@@ -1762,7 +1790,11 @@ final class NativeCore: NSObject, EngineCore {
         lock.lock(); let id = Int32(1000 + externalSubs.count); externalSubs.append((id, title)); lock.unlock()
         subQueue.async { [weak self] in
             var fmt: UnsafeMutablePointer<AVFormatContext>? = nil
-            guard avformat_open_input(&fmt, url.absoluteString, nil, nil) >= 0, let ctx = fmt else { return }
+            var opts: OpaquePointer? = nil
+            NativeCore.addTrustedRoots(&opts)
+            let opened = avformat_open_input(&fmt, url.absoluteString, nil, &opts)
+            av_dict_free(&opts)
+            guard opened >= 0, let ctx = fmt else { return }
             defer { var c: UnsafeMutablePointer<AVFormatContext>? = ctx; avformat_close_input(&c) }
             avformat_find_stream_info(ctx, nil)
             guard ctx.pointee.nb_streams > 0, let st = ctx.pointee.streams[0], let dec = Self.openDecoder(st) else { return }
@@ -2412,6 +2444,46 @@ extension NativeCore {
             r.seekOK = duration <= 0
         }
         return r
+    }
+}
+/// Collects what FFmpeg itself reports while a stream from the server is being opened, so a failed connection says
+/// why (refused, TLS handshake, the server's answer) in the problem report instead of only "Input/output error".
+enum FFmpegLogCapture {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var lines: [String] = []
+    nonisolated(unsafe) private static var depth = 0
+
+    static func start() {
+        lock.lock(); defer { lock.unlock() }
+        if depth == 0 { lines = [] }
+        depth += 1
+        av_log_set_callback { _, level, fmt, args in
+            guard level <= AV_LOG_WARNING, let fmt, let args else { return }
+            var buf = [CChar](repeating: 0, count: 400)
+            _ = vsnprintf(&buf, buf.count, fmt, args)
+            let line = String(cString: buf).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { return }
+            FFmpegLogCapture.add(line)
+        }
+    }
+    private static func add(_ line: String) {
+        lock.lock(); defer { lock.unlock() }
+        if lines.last != line { lines.append(line) }
+        if lines.count > 12 { lines.removeFirst(lines.count - 12) }
+    }
+    /// Stops collecting and returns the last few distinct messages.
+    static func stop() -> String {
+        lock.lock(); defer { lock.unlock() }
+        depth = max(0, depth - 1)
+        // Back to FFmpeg's normal logging.
+        if depth == 0 {
+            av_log_set_callback { p, level, fmt, args in
+                guard let args else { return }
+                av_log_default_callback(p, level, fmt, args)
+            }
+        }
+        var seen = Set<String>()
+        return lines.filter { seen.insert($0).inserted }.suffix(5).joined(separator: " | ")
     }
 }
 #endif

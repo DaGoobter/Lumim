@@ -166,7 +166,7 @@ private fun MainScaffold(key: String) {
             Tab.entries.forEach { t ->
                 item(selected = t == tab,
                     onClick = { if (t == tab) navs[t]?.popBackStack(navs[t]!!.graph.startDestinationId, false) else tab = t },
-                    icon = { Icon(t.icon, t.label) }, label = { Text(t.label) }, colors = colors)
+                    icon = { Icon(t.icon, t.label) }, label = { TabLabel(t.label) }, colors = colors)
             }
         },
         navigationSuiteColors = NavigationSuiteDefaults.colors(navigationBarContainerColor = Hue.card, navigationRailContainerColor = Hue.night),
@@ -204,6 +204,7 @@ fun NavGraphBuilder.sharedRoutes(nav: NavHostController) {
     composable("studio/{id}") { StudioBrandScreen(it.arguments?.getString("id") ?: "", nav) }
     composable("settings") { SettingsScreen(nav) }
     composable("rewind") { RewindScreen(nav) }
+    composable("rewind/story/{year}") { RewindStoryScreen(it.arguments?.getString("year")?.toIntOrNull() ?: 0, nav) }
     composable("requests") { RequestsScreen(nav) }
     composable("family") { FamilyScreen(nav) }
     composable("quickconnect") { QuickConnectApproveScreen(nav) }
@@ -263,4 +264,17 @@ private fun NoticeOverlay() {
             }
         }
     }
+}
+
+/** A tab name on one line: shrinks a little when it doesn't fit (long names like "Downloads", large text
+ *  settings, narrow outer screens on foldables) instead of wrapping its last letters onto a second line. */
+@Composable
+private fun TabLabel(text: String) {
+    val base = androidx.compose.material3.LocalTextStyle.current
+    var style by remember(text, base) { mutableStateOf(base) }
+    Text(text, style = style, maxLines = 1, softWrap = false,
+        onTextLayout = { r ->
+            if (r.didOverflowWidth && style.fontSize.value > 8f)
+                style = style.copy(fontSize = style.fontSize * 0.92f, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)
+        })
 }

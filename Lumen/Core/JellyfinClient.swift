@@ -332,6 +332,15 @@ final class JellyfinClient {
             "parentId": albumId, "includeItemTypes": "Audio", "recursive": "true",
             "sortBy": "ParentIndexNumber,IndexNumber,SortName",
         ]).items
+        // Songs the server couldn't read tags for come first; put them back where their file name says.
+        .enumerated()
+        .sorted { a, b in
+            let da = a.element.parentIndexNumber ?? 1, db = b.element.parentIndexNumber ?? 1
+            if da != db { return da < db }
+            let ta = a.element.trackNumber ?? Int.max, tb = b.element.trackNumber ?? Int.max
+            return ta != tb ? ta < tb : a.offset < b.offset
+        }
+        .map(\.element)
     }
 
     func artistAlbums(_ artistId: String) async throws -> [BaseItem] {
@@ -614,7 +623,7 @@ final class JellyfinClient {
     // MARK: Images
 
     func imageURL(_ itemId: String, type: String = "Primary", maxWidth: Int = 400, tag: String? = nil) -> URL {
-        url("Items/\(itemId)/Images/\(type)", query: ["maxWidth": String(maxWidth), "quality": "90", "tag": tag])
+        url("Items/\(itemId)/Images/\(type)", query: ["maxWidth": String(maxWidth), "quality": "85", "tag": tag])
     }
 
     func posterURL(for item: BaseItem, width: Int = 400) -> URL {

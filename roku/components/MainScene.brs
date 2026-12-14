@@ -15,6 +15,12 @@ sub init()
         { name: "Live TV", comp: "LiveTvScreen" }, { name: "Search", comp: "SearchScreen" },
         { name: "Requests", comp: "RequestsScreen" }, { name: "Settings", comp: "SettingsScreen" }
     ]
+    ' December and January: Huefin Rewind gets its own spot on the menu, just above Settings.
+    if rewindFeaturedYear() > 0
+        settingsTab = m.tabs.Pop()
+        m.tabs.Push({ name: "Rewind " + rewindFeaturedYear().ToStr(), comp: "RewindHubScreen" })
+        m.tabs.Push(settingsTab)
+    end if
     root = CreateObject("roSGNode", "ContentNode")
     for each t in m.tabs
         c = root.createChild("ContentNode")
@@ -168,9 +174,16 @@ sub onAction(e as Object)
         m.global.token = ""
         m.global.seerrBase = ""
         m.global.seerrCookie = ""
+        m.global.seerrVia = false
         showLogin()
     else if a.kind = "play"
         play(a)
+    else if a.kind = "rewind"
+        r = CreateObject("roSGNode", "RewindScreen")
+        push(r, true)
+        r.params = { year: a.year }
+    else if a.kind = "rewindHub"
+        push(CreateObject("roSGNode", "RewindHubScreen"), false)
     else if a.kind = "licences"
         push(CreateObject("roSGNode", "LicencesScreen"), false)
     else if a.kind = "grid"
@@ -213,6 +226,7 @@ sub play(a as Object)
     p = CreateObject("roSGNode", "PlayerScreen")
     params = { item: a.item, startTicks: 0 }
     if a.startTicks <> invalid then params.startTicks = a.startTicks
+    if a.mediaSourceId <> invalid then params.mediaSourceId = a.mediaSourceId
     if a.queue <> invalid
         ' A playlist: played in order (next / previous in the player's options).
         params.queue = kept

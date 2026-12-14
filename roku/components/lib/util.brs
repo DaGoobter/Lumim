@@ -105,8 +105,16 @@ function jfPost(path as String, q as Object, body as Object, tag as String, hand
 end function
 
 ' Seerr (requests) keeps its sign-in in a cookie, which Roku lets an app send itself.
+' When the server's Huefin DJ plugin handles requests, calls go through Jellyfin with the normal sign-in.
 function seerrCall(method as String, path as String, body as Object, tag as String, handler as String) as Object
     h = { "Accept": "application/json" }
+    if m.global.seerrVia = true
+        h["Authorization"] = authHeader()
+        text = ""
+        if body <> invalid then text = FormatJson(body)
+        if method <> "GET" and text = "" then text = "{}"
+        return startRequest(m.global.server + "/HuefinDJ/Seerr/api/" + path, method, h, text, tag, handler)
+    end if
     if m.global.seerrCookie <> "" then h["Cookie"] = m.global.seerrCookie
     text = ""
     if body <> invalid then text = FormatJson(body)
@@ -302,3 +310,28 @@ sub closeDialog()
         m.openDialog = invalid
     end if
 end sub
+
+' ---- Huefin Rewind season: all of December (this year) and January (the year that just ended). ----
+
+function rewindFeaturedYear() as Integer
+    dt = CreateObject("roDateTime")
+    dt.ToLocalTime()
+    if dt.GetMonth() = 12 then return dt.GetYear()
+    if dt.GetMonth() = 1 and dt.GetYear() - 1 >= 2026 then return dt.GetYear() - 1
+    return 0
+end function
+
+' Years to offer, newest first: this year's Rewind (in season) and every finished one since 2026.
+function rewindYears() as Object
+    dt = CreateObject("roDateTime")
+    dt.ToLocalTime()
+    list = []
+    f = rewindFeaturedYear()
+    if f > 0 and f = dt.GetYear() then list.Push(f)
+    y = dt.GetYear() - 1
+    while y >= 2026
+        list.Push(y)
+        y = y - 1
+    end while
+    return list
+end function

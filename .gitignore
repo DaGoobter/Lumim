@@ -13,3 +13,9 @@ apps/desktop/dist/
 apps/desktop/src-tauri/resources/mpv/
 apps/desktop/src-tauri/tauri.*.override.json
 
+server-plugin/out/
+server-plugin/pkg/
+server-plugin/*.zip
+server-plugin/manifest.json
+server-plugin/**/bin/
+server-plugin/**/obj/

@@ -85,7 +85,7 @@ final class EnginePlayerModel {
     /// Hooks the model up to whichever core is playing.
     private func wire() {
         #if canImport(Libmpv)
-        (player as? MPVCore)?.view.onShapeChange = { [weak self] in self?.rebuildMPV() }
+        (player as? MPVCore)?.view.onShapeChange = { [weak self] in self?.refitMPV() }
         #endif
         player.onPlaybackRestart = { [weak self] in
             guard let self else { return }
@@ -140,7 +140,27 @@ final class EnginePlayerModel {
         if speed != 1 { m.speed = Double(speed) }
         for (u, title, lang) in externalSubs { m.addSubtitle(u, title: title, lang: lang) }
     }
-    /// The phone or iPad turned while mpv was playing: start a fresh mpv at the new shape, from the same moment
+    /// The phone or iPad turned while mpv was playing: move the picture onto a fresh surface at the new shape (the
+    /// sound, the stream and the position carry on). While a video is still starting, and whenever a moment later
+    /// there's no picture or it's still the wrong shape, it falls back to restarting the whole player.
+    @ObservationIgnored private var refitCheck: Task<Void, Never>?
+    private func refitMPV() {
+        guard let m = player as? MPVCore, !stopped else { return }
+        guard !isLoading, startedReport else { rebuildMPV(); return }
+        guard m.hasVideo else { return }   // nothing to show (or the picture is off in the background)
+        diary.note(String(format: "screen turned: picture refitted at %.0f s", currentTime))
+        m.refitPicture()
+        coreGeneration += 1   // shows the new surface in place of the old
+        refitCheck?.cancel()
+        refitCheck = Task { [weak self, weak m] in
+            try? await Task.sleep(for: .milliseconds(2000))
+            guard !Task.isCancelled, let self, let m, self.player === m, !self.stopped else { return }
+            guard !m.pictureFitsView else { return }
+            self.diary.note("screen turned: picture didn't refit, restarting the backup player")
+            self.rebuildMPV()
+        }
+    }
+    /// Fallback: start a fresh mpv at the new shape, from the same moment
     /// (mpv keeps the picture size it set up with, which left a portrait picture in a corner of a landscape screen).
     private func rebuildMPV() {
         guard player.engineName == "mpv", !stopped, let url = currentURL else { return }
@@ -374,7 +394,7 @@ final class EnginePlayerModel {
     /// (Audio & Subtitles), the same on every device.
     private func applyShowMemory() {
         guard (namesReady || request.localDownload != nil), !(memoryAudioDone && memorySubDone) else { return }
-        let memory = ShowTrackChoice.load(seriesId: item.seriesId)
+        let memory = ShowTrackChoice.load(seriesId: item.seriesId ?? item.id)
         let prefs = TrackPreferences.load()
         if !memoryAudioDone, !audioTracks.isEmpty {
             memoryAudioDone = true
@@ -450,12 +470,12 @@ final class EnginePlayerModel {
     func setAudio(_ index: Int32) {
         player.selectAudio(index); audioTrack = index
         memoryAudioDone = true
-        ShowTrackChoice.remember(seriesId: item.seriesId, audio: pick(for: index, in: audioTracks, streams: serverAudioStreams))
+        ShowTrackChoice.remember(seriesId: item.seriesId ?? item.id, audio: pick(for: index, in: audioTracks, streams: serverAudioStreams))
     }
     func setSubtitle(_ index: Int32) {
         player.selectSubtitle(index); subtitleTrack = index
         memorySubDone = true
-        ShowTrackChoice.remember(seriesId: item.seriesId, subtitle: index < 0 ? .init(off: true)
+        ShowTrackChoice.remember(seriesId: item.seriesId ?? item.id, subtitle: index < 0 ? .init(off: true)
             : pick(for: index, in: Array(subtitleTracks.dropFirst()), streams: serverSubStreams))
     }
 
@@ -641,6 +661,8 @@ struct EngineVideoSurface: UIViewRepresentable {
     /// Pins the picture to its own edges with constraints, and sets the frame on every layout as well. Relying on
     /// autoresizing alone left the picture at its portrait size (tucked into a corner) after turning the phone.
     final class Host: UIView {
+        /// The picture being shown; anything else in here is an old one waiting to be uncovered and removed.
+        weak var current: UIView?
         override func layoutSubviews() {
             super.layoutSubviews()
             CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -657,17 +679,27 @@ struct EngineVideoSurface: UIViewRepresentable {
         let outer = Host()
         outer.backgroundColor = .black
         outer.isUserInteractionEnabled = false
+        outer.current = video
         attach(video, to: outer)
         return outer
     }
     func updateUIView(_ uiView: Host, context: Context) {
-        if video.superview !== uiView { uiView.subviews.forEach { $0.removeFromSuperview() }; attach(video, to: uiView) }
+        if video.superview !== uiView {
+            // The new picture goes underneath and the old one stays on top for a moment, so the new one has drawn
+            // before it's uncovered (no black flash when the picture moves to a new surface after the screen turns).
+            uiView.current = video
+            attach(video, to: uiView)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak uiView] in
+                guard let uiView else { return }
+                for v in uiView.subviews where v !== uiView.current { v.removeFromSuperview() }
+            }
+        }
         uiView.setNeedsLayout()
     }
     private func attach(_ v: UIView, to outer: UIView) {
         v.removeFromSuperview()
         v.translatesAutoresizingMaskIntoConstraints = false
-        outer.addSubview(v)
+        outer.insertSubview(v, at: 0)
         NSLayoutConstraint.activate([
             v.leadingAnchor.constraint(equalTo: outer.leadingAnchor), v.trailingAnchor.constraint(equalTo: outer.trailingAnchor),
             v.topAnchor.constraint(equalTo: outer.topAnchor), v.bottomAnchor.constraint(equalTo: outer.bottomAnchor),
@@ -1108,13 +1140,16 @@ struct EnginePlayerScreen: View {
             s.player.isMuted = true
             var ready = false
             for _ in 0..<80 {   // up to 20 seconds for the server to get it going
-                if s.isPlaying, !s.isLoading, let pip = standbyHandle.pip, pip.isPictureInPicturePossible { ready = true; break }
+                // Float as soon as Apple's player can show a picture (waiting for it to be fully under way added seconds).
+                if !s.isLoading, s.errorMessage == nil, let pip = standbyHandle.pip, pip.isPictureInPicturePossible { ready = true; break }
                 try? await Task.sleep(for: .milliseconds(250))
             }
             guard ready else { await giveUp(s); return }
-            // Line the two up exactly, then swap the sound and float.
+            // Line the two up to within half a second (exact to the frame meant another trip to the server), then
+            // swap the sound and float.
+            let half = CMTime(seconds: 0.5, preferredTimescale: 600)
             _ = await s.player.seek(to: CMTime(seconds: m.currentTime, preferredTimescale: 600),
-                                    toleranceBefore: .zero, toleranceAfter: .zero)
+                                    toleranceBefore: half, toleranceAfter: half)
             m.player.pause()
             s.player.isMuted = false
             PiPSession.shared.register(model: s, request: req, handle: standbyHandle, dismiss: { dismiss() })

@@ -1,8 +1,8 @@
 # Third-party notices: Huefin for Windows and Linux
 
-Huefin © 2026 DaGoobter. All rights reserved.
+Huefin © 2026 DaGoobter · PolyForm Noncommercial 1.0.0 (see [LICENSE](../../LICENSE)).
 
-Huefin's own code is not open source. It is built with the open-source parts below, each under its own licence. Nothing in Huefin's licence limits the rights these licences give you. For the LGPL libraries (mpv, FFmpeg and the others marked LGPL) you may modify them and use your modified version with Huefin (they are separate DLLs in resources\mpv inside the app folder you can replace), and reverse-engineer Huefin as far as needed to debug such changes. Their exact source code is attached to every Windows download (Huefin-Engine-LGPL-sources.zip).
+Huefin's own code may be read, built and used for any noncommercial purpose (PolyForm Noncommercial 1.0.0); it may not be sold, and the Huefin name and logo are reserved. It is built with the open-source parts below, each under its own licence. Nothing in Huefin's licence limits the rights these licences give you. For the LGPL libraries (mpv, FFmpeg and the others marked LGPL) you may modify them and use your modified version with Huefin (on Windows they are separate DLLs in resources\mpv inside the app folder you can replace), and reverse-engineer Huefin as far as needed to debug such changes. Their exact source code is attached to every Windows download (Huefin-Engine-LGPL-sources.zip).
 
 The app shows this list, with the full licence texts, in **Settings → About → Open-source licences**. The same texts
 are in [src-tauri/resources/licenses](src-tauri/resources/licenses) (this list is generated from `components.json` there).

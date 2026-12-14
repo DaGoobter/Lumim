@@ -37,12 +37,31 @@ final class Seerr {
         let mediaStatus: Int?
         var title: String?
         var posterPath: String?
+        var createdAt: Date? = nil
+        /// TV: which seasons were asked for (empty = all, or a movie).
+        var seasons: [Int] = []
+        var posterURL: URL? { posterPath.flatMap { URL(string: "https://image.tmdb.org/t/p/w185\($0)") } }
+        /// Where a request stands, in a few words.
+        var stateText: String {
+            switch status {
+            case 1: return "Waiting for approval"
+            case 3: return "Declined"
+            default:
+                switch mediaStatus {
+                case 5: return "Ready to watch"
+                case 4: return "Partly available"
+                default: return "Approved · downloading"
+                }
+            }
+        }
     }
 
     private(set) var baseURL: URL?
     private(set) var signedIn = false
     private(set) var canManage = false
     private(set) var userName: String?
+    /// True when the Huefin DJ plugin on the Jellyfin server handles Seerr: nobody signs in to Seerr at all.
+    private(set) var viaServer = false
     /// How sharing the requests sign-in with your other devices went (shown under the sign-in form).
     private(set) var shareStatus: String?
 
@@ -60,7 +79,7 @@ final class Seerr {
 
     var isConfigured: Bool { baseURL != nil && signedIn }
     /// Found Seerr, but this profile hasn't signed in to it yet.
-    var needsSignIn: Bool { baseURL != nil && !signedIn }
+    var needsSignIn: Bool { baseURL != nil && !signedIn && !viaServer }
 
     /// The Jellyfin account this profile belongs to: where the requests sign-in is shared between your devices.
     @ObservationIgnored private var jellyfin: JellyfinClient?
@@ -78,6 +97,15 @@ final class Seerr {
         self.accountKey = accountKey
         signedIn = false
         canManage = false
+        viaServer = false
+        // First choice: the server's Huefin DJ plugin connects everyone with their Jellyfin sign-in.
+        if let jf = jellyfin, await Self.serverHandlesRequests(jf) {
+            viaServer = true
+            baseURL = jf.baseURL
+            await refreshMe()
+            if signedIn { return }
+            viaServer = false
+        }
         cookie = accountKey.flatMap { Keychain.load("seerr.\($0)") }.flatMap { String(data: $0, encoding: .utf8) }
         if let key = accountKey, let raw = UserDefaults.standard.string(forKey: "prism.seerr.\(key)"), let url = URL(string: raw) {
             baseURL = url
@@ -100,6 +128,12 @@ final class Seerr {
             }
         }
         if baseURL == nil { baseURL = await Self.discover(near: jellyfinURL) }
+    }
+
+    private static func serverHandlesRequests(_ jf: JellyfinClient) async -> Bool {
+        guard let data = try? await jf.send("HuefinDJ/Seerr/Status", method: "GET"),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return obj["Enabled"] as? Bool == true
     }
 
     // MARK: Shared through your Jellyfin account
@@ -184,7 +218,7 @@ final class Seerr {
     func autoConnect(accountKey: String, jellyfinURL: String, username: String, password: String, client: JellyfinClient? = nil) async {
         self.accountKey = nil
         await activate(accountKey: accountKey, jellyfinURL: jellyfinURL, client: client)
-        guard let base = baseURL, !signedIn else { return }
+        guard let base = baseURL, !signedIn, !viaServer else { return }
         try? await signIn(address: base.absoluteString, username: username, password: password)
     }
 
@@ -242,16 +276,29 @@ final class Seerr {
         _ = try await call("POST", "request", body: body)
     }
 
-    func requests() async -> [Request] {
-        guard let obj = try? await call("GET", "request?take=40&skip=0&sort=added&filter=all") as? [String: Any],
+    func requests() async -> [Request] { await requests(filter: "all", take: 40) }
+
+    /// Requests by state: "pending" (waiting for approval), "processing", "approved", "available", "all".
+    func requests(filter: String, take: Int) async -> [Request] {
+        guard let obj = try? await call("GET", "request?take=\(take)&skip=0&sort=added&filter=\(filter)") as? [String: Any],
               let list = obj["results"] as? [[String: Any]] else { return [] }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return list.compactMap { r in
             guard let id = r["id"] as? Int, let media = r["media"] as? [String: Any],
                   let tmdb = media["tmdbId"] as? Int else { return nil }
-            let by = (r["requestedBy"] as? [String: Any])?["displayName"] as? String ?? ""
+            let by = (r["requestedBy"] as? [String: Any]).flatMap { ($0["displayName"] ?? $0["jellyfinUsername"] ?? $0["username"]) as? String } ?? ""
+            let seasons = (r["seasons"] as? [[String: Any]] ?? []).compactMap { $0["seasonNumber"] as? Int }.sorted()
             return Request(id: id, status: r["status"] as? Int ?? 1, mediaType: media["mediaType"] as? String ?? "movie",
-                           tmdbId: tmdb, requestedBy: by, mediaStatus: media["status"] as? Int)
+                           tmdbId: tmdb, requestedBy: by, mediaStatus: media["status"] as? Int,
+                           createdAt: (r["createdAt"] as? String).flatMap { iso.date(from: $0) }, seasons: seasons)
         }
+    }
+
+    /// How many requests are waiting for approval (needs permission to manage requests).
+    func pendingCount() async -> Int? {
+        guard canManage, let obj = try? await call("GET", "request/count") as? [String: Any] else { return nil }
+        return obj["pending"] as? Int
     }
 
     func details(_ r: Request) async -> (title: String?, poster: String?) {
@@ -275,12 +322,23 @@ final class Seerr {
     }
 
     private func call(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> Any? {
-        guard let base = baseURL, let url = URL(string: base.absoluteString + "/api/v1/" + path) else { throw JellyfinError.badURL }
+        let viaJellyfin = viaServer ? jellyfin : nil
+        let root: String
+        if let jf = viaJellyfin {
+            var b = jf.baseURL.absoluteString
+            while b.hasSuffix("/") { b.removeLast() }
+            root = b + "/HuefinDJ/Seerr/api/"
+        } else {
+            guard let base = baseURL else { throw JellyfinError.badURL }
+            root = base.absoluteString + "/api/v1/"
+        }
+        guard let url = URL(string: root + path) else { throw JellyfinError.badURL }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 15
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let cookie { req.setValue(cookie, forHTTPHeaderField: "Cookie") }
+        if let jf = viaJellyfin { req.setValue(jf.authorizationHeader, forHTTPHeaderField: "Authorization") }
+        else if let cookie { req.setValue(cookie, forHTTPHeaderField: "Cookie") }
         if let body {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -290,7 +348,7 @@ final class Seerr {
             // Keep the session cookie Seerr hands out at sign-in, per profile.
             let fields = http.allHeaderFields.reduce(into: [String: String]()) { $0["\($1.key)"] = "\($1.value)" }
             let found = HTTPCookie.cookies(withResponseHeaderFields: fields, for: url).filter { $0.name == "connect.sid" }
-            if let c = found.first {
+            if viaJellyfin == nil, let c = found.first {
                 cookie = "\(c.name)=\(c.value)"
                 if let key = accountKey, let d = cookie?.data(using: .utf8) { Keychain.save(d, key: "seerr.\(key)") }
             }

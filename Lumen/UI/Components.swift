@@ -165,12 +165,7 @@ struct RemoteImage: View {
     let url: URL?
 
     var body: some View {
-        CachedImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
-            switch phase {
-            case .success(let image): image.resizable().scaledToFill()
-            default: Rectangle().fill(Theme.card)
-            }
-        }
+        CachedImage(url: url, contentMode: .fill) { Rectangle().fill(Theme.card) }
     }
 }
 
@@ -179,13 +174,7 @@ struct FitImage: View {
     let url: URL?
 
     var body: some View {
-        CachedImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.3))) { phase in
-            if case .success(let image) = phase {
-                image.resizable().scaledToFit()
-            } else {
-                Color.clear
-            }
-        }
+        CachedImage(url: url, contentMode: .fit)
     }
 }
 
@@ -237,7 +226,7 @@ struct LogoOrTitle: View {
 
     var body: some View {
         if let url {
-            CachedImage(url: url) { phase in
+            AsyncImage(url: url) { phase in
                 if case .success(let image) = phase {
                     image.resizable().scaledToFit()
                         .frame(maxWidth: 300, maxHeight: maxHeight, alignment: .leading)

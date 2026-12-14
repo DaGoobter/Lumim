@@ -9,7 +9,38 @@ sub init()
     m.episodes.observeField("rowItemSelected", "onEpisode")
     m.top.observeField("visible", "onVisible")
     m.actions = []
+    m.versionIndex = 0
 end sub
+
+' "4K · 58.2 GB": a version's name on the server, else its resolution, and its size.
+function versionLabel(src as Object) as String
+    parts = []
+    if src.Name <> invalid and src.Name <> "" then parts.Push(src.Name)
+    if parts.Count() = 0 and src.MediaStreams <> invalid
+        for each s in src.MediaStreams
+            if s.Type = "Video" and s.Height <> invalid
+                if s.Height >= 2000
+                    parts.Push("4K")
+                else if s.Height >= 1000
+                    parts.Push("1080p")
+                else
+                    parts.Push(s.Height.ToStr() + "p")
+                end if
+                exit for
+            end if
+        end for
+    end if
+    if src.Size <> invalid and src.Size > 0 then parts.Push(Left(Str(src.Size / 1073741824#).Trim(), 4) + " GB")
+    if parts.Count() = 0 then return "Version"
+    return parts.Join(" · ")
+end function
+
+' The version Play uses (4K, 1080p, ...), when the server has more than one.
+function chosenVersion(it as Object) as Dynamic
+    if it.MediaSources = invalid or it.MediaSources.Count() < 2 then return invalid
+    if m.versionIndex >= it.MediaSources.Count() then m.versionIndex = 0
+    return it.MediaSources[m.versionIndex]
+end function
 
 sub onParams()
     m.item = m.top.params.item
@@ -73,14 +104,22 @@ sub setPlayButtons(it as Object)
     m.actions = []
     ticks = 0
     if it.UserData <> invalid and it.UserData.PlaybackPositionTicks <> invalid then ticks = it.UserData.PlaybackPositionTicks
+    v = chosenVersion(it)
+    sid = invalid
+    if v <> invalid then sid = v.Id
     if ticks > 600000000
         labels.Push("Resume from " + formatTime(Int(ticks / 10000000)))
-        m.actions.Push({ play: it, ticks: ticks })
+        m.actions.Push({ play: it, ticks: ticks, source: sid })
         labels.Push("Play from the beginning")
-        m.actions.Push({ play: it, ticks: 0 })
+        m.actions.Push({ play: it, ticks: 0, source: sid })
     else
         labels.Push("Play")
-        m.actions.Push({ play: it, ticks: 0 })
+        m.actions.Push({ play: it, ticks: 0, source: sid })
+    end if
+    ' OK on this button switches to the next version; Play then uses it.
+    if v <> invalid
+        labels.Push("Version: " + versionLabel(v))
+        m.actions.Push({ version: true })
     end if
     played = it.UserData <> invalid and it.UserData.Played = true
     if played then labels.Push("Mark unwatched") else labels.Push("Mark watched")
@@ -140,8 +179,13 @@ end sub
 sub onButton()
     a = m.actions[m.buttons.buttonSelected]
     if a = invalid then return
-    if a.play <> invalid
-        m.top.action = { kind: "play", item: a.play, startTicks: a.ticks }
+    if a.version <> invalid
+        m.versionIndex = m.versionIndex + 1
+        sel = m.buttons.buttonSelected
+        setPlayButtons(m.item)
+        m.buttons.focusButton = sel
+    else if a.play <> invalid
+        m.top.action = { kind: "play", item: a.play, startTicks: a.ticks, mediaSourceId: a.source }
     else if a.watched <> invalid
         path = "Users/" + m.global.userId + "/PlayedItems/" + m.item.Id
         if a.watched

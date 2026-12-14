@@ -62,6 +62,7 @@ struct LumenApp: App {
                 guard let s = app.session, let c = app.client else { return }
                 await app.syncTrackPrefs()   // audio & subtitle languages chosen on any of your devices
                 await Seerr.shared.activate(accountKey: s.key, jellyfinURL: s.serverURL, client: c)
+                await RequestWatcher.shared.check()   // new requests waiting for your approval
             }
                 .tint(Color.accentColor)
         }
@@ -98,6 +99,7 @@ struct RootView: View {
             if phase == .active {
                 app.scheduleRouteCheck()
                 if let c = app.client { Task { await socket.connect(c) } }
+                if app.client != nil { Task { await RequestWatcher.shared.check() } }
             }
         }
         .task(id: app.client.map { ObjectIdentifier($0) }) {
@@ -148,7 +150,7 @@ struct RootView: View {
 }
 
 struct MainTabView: View {
-    enum TabID: Hashable { case home, library, live, downloads, search }
+    enum TabID: Hashable { case home, library, music, live, search }
     @State private var selection: TabID = .home
 
     /// The tab bar takes the color of the section you're in.
@@ -156,15 +158,16 @@ struct MainTabView: View {
         switch selection {
         case .home: return Theme.home
         case .library: return Theme.library
+        case .music: return Theme.music
         case .live: return Theme.live
-        case .downloads: return Theme.downloads
         case .search: return Theme.search
         }
     }
 
     var body: some View {
         if #available(iOS 18.0, *) {
-            // Tab bar on iPhone; on iPad it can expand into a sidebar.
+            // Tab bar on iPhone; on iPad it can expand into a sidebar. Four sections and Search: an iPhone tab bar
+            // holds five, and a sixth pushed the last ones into a "More" menu. Downloads is a button on Home and Library.
             TabView(selection: $selection) {
                 Tab("Home", systemImage: "house.fill", value: TabID.home) {
                     NavigationStack { HomeView() }.withMiniPlayer().sectionHue(Theme.home)
@@ -172,11 +175,11 @@ struct MainTabView: View {
                 Tab("Library", systemImage: "square.grid.2x2.fill", value: TabID.library) {
                     NavigationStack { LibrariesView() }.withMiniPlayer().sectionHue(Theme.library)
                 }
+                Tab("Music", systemImage: "music.note", value: TabID.music) {
+                    NavigationStack { MusicTabView() }.withMiniPlayer().sectionHue(Theme.music)
+                }
                 Tab("Live TV", systemImage: "tv", value: TabID.live) {
                     NavigationStack { LiveTVView() }.withMiniPlayer().sectionHue(Theme.live)
-                }
-                Tab("Downloads", systemImage: "arrow.down.circle.fill", value: TabID.downloads) {
-                    NavigationStack { DownloadsView() }.withMiniPlayer().sectionHue(Theme.downloads)
                 }
                 Tab(value: TabID.search, role: .search) {
                     NavigationStack { SearchView() }.withMiniPlayer().sectionHue(Theme.search)
@@ -191,10 +194,10 @@ struct MainTabView: View {
                     .tabItem { Label("Home", systemImage: "house.fill") }.tag(TabID.home)
                 NavigationStack { LibrariesView() }.withMiniPlayer().sectionHue(Theme.library)
                     .tabItem { Label("Library", systemImage: "square.grid.2x2.fill") }.tag(TabID.library)
+                NavigationStack { MusicTabView() }.withMiniPlayer().sectionHue(Theme.music)
+                    .tabItem { Label("Music", systemImage: "music.note") }.tag(TabID.music)
                 NavigationStack { LiveTVView() }.withMiniPlayer().sectionHue(Theme.live)
                     .tabItem { Label("Live TV", systemImage: "tv") }.tag(TabID.live)
-                NavigationStack { DownloadsView() }.withMiniPlayer().sectionHue(Theme.downloads)
-                    .tabItem { Label("Downloads", systemImage: "arrow.down.circle.fill") }.tag(TabID.downloads)
                 NavigationStack { SearchView() }.withMiniPlayer().sectionHue(Theme.search)
                     .tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(TabID.search)
             }
@@ -204,17 +207,33 @@ struct MainTabView: View {
     }
 }
 
+/// Downloads, from the top of Home and Library (it no longer has its own tab, so Search can).
+struct DownloadsButton: View {
+    var size: CGFloat = 34
+    var body: some View {
+        NavigationLink { DownloadsView().sectionHue(Theme.downloads) } label: {
+            Image(systemName: "arrow.down.circle")
+                .font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background(Circle().fill(Theme.card))
+                .outlined(size / 2, line: 1.25)
+        }
+        .accessibilityLabel("Downloads")
+    }
+}
+
 /// Your account bubble: tap for Settings, long-press to switch user or server.
 struct AccountButton: View {
     @Environment(AppState.self) private var app
+    var size: CGFloat = 34
 
     var body: some View {
         NavigationLink { SettingsView() } label: {
             Text(String(app.session?.userName.prefix(1) ?? "?").uppercased())
-                .font(.sora(.headline).weight(.heavy)).foregroundStyle(.white)
-                .frame(width: 34, height: 34)
+                .font(.custom("Sora", size: size * 0.47).weight(.heavy)).foregroundStyle(.white)
+                .frame(width: size, height: size)
                 .background(Circle().fill(Theme.gradient))
-                .outlined(17, line: 1.25)
+                .outlined(size / 2, line: 1.25)
         }
         .contextMenu {
             Button { AppRouter.shared.showProfiles = true } label: { Label("Who's watching?", systemImage: "person.2.crop.square.stack") }
@@ -226,5 +245,33 @@ struct AccountButton: View {
             }
         }
         .accessibilityLabel("Account and settings")
+    }
+}
+
+/// The Music tab: straight into your music library (Home with the DJ, Albums, Artists, Songs, Playlists).
+/// With more than one music library, the first one; with none, a short note.
+struct MusicTabView: View {
+    @Environment(AppState.self) private var app
+    @State private var library: BaseItem?
+    @State private var checked = false
+
+    var body: some View {
+        Group {
+            if let library {
+                MusicLibraryView(library: library)
+            } else if checked {
+                ContentUnavailableView("No music library", systemImage: "music.note",
+                                       description: Text("Add a Music library on your Jellyfin server and it shows up here."))
+            } else {
+                ProgressView()
+            }
+        }
+        // The Music tab is its own navigation stack, so it needs its own route for albums, artists and playlists
+        // (without this, tapping an album on Music Home did nothing).
+        .navigationDestination(for: BaseItem.self) { ItemRouter(item: $0) }
+        .task(id: app.session?.key) {
+            library = try? await app.client?.userViews().first { $0.collectionType == "music" }
+            checked = true
+        }
     }
 }

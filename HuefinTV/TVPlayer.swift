@@ -34,6 +34,8 @@ final class PlayerModel {
     @ObservationIgnored private var pictureWaitTicks = 0
     @ObservationIgnored private var forceServerStream = false
     @ObservationIgnored private var mediaSourceId: String?
+    /// The version picked on the title's page (4K, 1080p, ...); only for that title, not the episodes after it.
+    @ObservationIgnored private var preferredSource: (itemId: String, sourceId: String)?
     @ObservationIgnored private var liveStreamId: String?
     @ObservationIgnored private var method = "DirectPlay"
     @ObservationIgnored private var audioIndex: Int?
@@ -71,9 +73,9 @@ final class PlayerModel {
         drawnIndex = index
         // Remember for the rest of this show.
         if let s = source?.subtitleStreams.first(where: { $0.index == index }) {
-            ShowTrackChoice.remember(seriesId: item.seriesId, subtitle: ShowTrackChoice.pick(of: s))
+            ShowTrackChoice.remember(seriesId: item.seriesId ?? item.id, subtitle: ShowTrackChoice.pick(of: s))
         } else if index < 0 {
-            ShowTrackChoice.remember(seriesId: item.seriesId, subtitle: .init(off: true))
+            ShowTrackChoice.remember(seriesId: item.seriesId ?? item.id, subtitle: .init(off: true))
         }
         Task { await loadDrawnSubtitles() }
         onActionsChanged?()
@@ -118,6 +120,7 @@ final class PlayerModel {
         self.app = app
         diary = PlaybackDiary(player: "Apple's player", title: request.item.name ?? "")
         pendingSeek = request.startTicks
+        if let s = request.mediaSourceId { preferredSource = (request.item.id, s) }
         PlayerModel.active = self
         stillWatching.onNote = { [weak self] in self?.trace($0) }
         // Nobody answered: stop properly (server told, live tuner closed) and leave the player.
@@ -176,7 +179,8 @@ final class PlayerModel {
         item = target; pendingSeek = startTicks
         do {
             trace("load \(target.name ?? "") live=\(target.isLiveChannel)")
-            var info = try await client.playbackInfo(itemId: target.id, maxBitrate: app.playbackBitrate, startTicks: startTicks)
+            let version = preferredSource?.itemId == target.id ? preferredSource?.sourceId : nil
+            var info = try await client.playbackInfo(itemId: target.id, maxBitrate: app.playbackBitrate, startTicks: startTicks, mediaSourceId: version)
             if closed {
                 // The player was closed while the server was still tuning (a channel can take several seconds):
                 // let that tuning go, or the server keeps the channel open for hours.
@@ -185,10 +189,10 @@ final class PlayerModel {
                 if let ps = info.playSessionId { await client.stopEncoding(playSessionId: ps) }
                 return
             }
-            guard var src = info.mediaSources.first else { throw URLError(.fileDoesNotExist) }
+            guard var src = info.mediaSources.first(where: { $0.id == version }) ?? info.mediaSources.first else { throw URLError(.fileDoesNotExist) }
             trace("playbackInfo ok: sources=\(info.mediaSources.count) direct=\(src.supportsDirectPlay == true) transcodingUrl=\(src.transcodingUrl ?? "nil") liveStreamId=\(src.liveStreamId ?? "nil")")
             // The person's default audio and subtitle languages (Settings).
-            let choice = app.trackPrefs.choose(for: src, seriesId: target.seriesId)
+            let choice = app.trackPrefs.choose(for: src, seriesId: target.seriesId ?? target.id)
             audioIndex = choice.audio; subtitleIndex = choice.subtitle
             // Text subtitles are drawn by Huefin (in sync, adjustable); only picture subtitles need the server's stream.
             textSubtitles = target.isLiveChannel ? [] : src.subtitleStreams.filter(AppSubtitles.isText)
@@ -212,8 +216,8 @@ final class PlayerModel {
             if repackaged {
                 info = try await client.playbackInfo(itemId: target.id, maxBitrate: app.playbackBitrate, startTicks: startTicks,
                                                      audioStreamIndex: audioIndex, subtitleStreamIndex: subtitleIndex,
-                                                     allowAudioCopy: false)
-                src = info.mediaSources.first ?? src
+                                                     mediaSourceId: src.id, allowAudioCopy: false)
+                src = info.mediaSources.first(where: { $0.id == src.id }) ?? info.mediaSources.first ?? src
             }
             playSessionId = info.playSessionId; mediaSourceId = src.id; liveStreamId = src.liveStreamId
             source = src
@@ -300,7 +304,17 @@ final class PlayerModel {
             NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: playerItem)
                 .sink { [weak self, weak playerItem] _ in
                     Task { @MainActor in
-                        guard let self, let playerItem, let ev = playerItem.errorLog()?.events.last, self.errorLogNotes < 12 else { return }
+                        guard let self, let playerItem, let ev = playerItem.errorLog()?.events.last else { return }
+                        // The server let go of the channel (it does that the moment this device's connection to
+                        // it blips): the playlist now answers 404. Apple's player often just freezes on that
+                        // instead of failing, so reopen the channel right away rather than leave a frozen picture.
+                        if self.isLive, ev.errorStatusCode == 404, ev.uri?.contains("live.m3u8") == true,
+                           playerItem === self.player.currentItem, !self.reconnecting, !self.closed {
+                            self.diary.stalled("live channel closed on the server (playlist 404)")
+                            _ = await self.reconnectLive()
+                            return
+                        }
+                        guard self.errorLogNotes < 12 else { return }
                         self.errorLogNotes += 1
                         self.trace("player error log: \(ev.errorStatusCode) \(ev.errorDomain) \(ev.errorComment ?? "") \(ev.uri.map { String($0.prefix(200)) } ?? "")")
                     }

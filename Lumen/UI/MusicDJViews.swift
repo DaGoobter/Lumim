@@ -85,66 +85,55 @@ struct QueueRow: View {
 
 // MARK: - For You (DJ + stations)
 
+/// Music's home page: one place to start. The DJ (or, while something plays, what you were listening to),
+/// your recent albums and playlists, stations, mixes made for you, downloads, what's new, top artists and genres.
 struct ForYouView: View {
     @Environment(AppState.self) private var app
     @Environment(AudioPlayer.self) private var audio
     let library: BaseItem
-    @State private var genres: [BaseItem] = []
-    @State private var topArtists: [NameId] = []
+    @State private var home = MusicHome()
+    @State private var loaded = false
     @State private var starting: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            DJCard(playing: audio.station?.name == "Huefin DJ", busy: starting == "Huefin DJ") {
-                start(Stations.dj(libraryId: library.id))
+        VStack(alignment: .leading, spacing: 30) {
+            if let cur = audio.current {
+                NowPlayingCard(item: cur, station: audio.station?.name, playing: audio.isPlaying) { audio.showNowPlaying = true }
+                jumpBackIn
+                DJCard(playing: audio.station?.name == "Huefin DJ", busy: starting == "Huefin DJ") { start(Stations.dj(libraryId: library.id)) }
+            } else {
+                DJCard(playing: false, busy: starting == "Huefin DJ") { start(Stations.dj(libraryId: library.id)) }
+                jumpBackIn
             }
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Stations").font(.sora(.title2).weight(.bold))
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                    StationTile(title: "Heavy Rotation", subtitle: "Your most played", symbol: "flame.fill",
-                                colors: [Theme.orange, Theme.red], busy: starting == "Heavy Rotation") {
-                        start(Stations.heavyRotation(libraryId: library.id))
-                    }
-                    StationTile(title: "Favorites Mix", subtitle: "Songs you've hearted", symbol: "heart.fill",
-                                colors: [Theme.red, Theme.violet], busy: starting == "Favorites Mix") {
-                        start(Stations.favorites(libraryId: library.id))
-                    }
-                    StationTile(title: "Throwbacks", subtitle: "Not played in a while", symbol: "clock.arrow.circlepath",
-                                colors: [Theme.green, Theme.blue], busy: starting == "Throwbacks") {
-                        start(Stations.throwbacks(libraryId: library.id))
-                    }
-                    StationTile(title: "Discover", subtitle: "Never played yet", symbol: "sparkles",
-                                colors: [Theme.yellow, Theme.green], busy: starting == "Discover") {
-                        start(Stations.discover(libraryId: library.id))
+            section("Your stations") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        station("Heavy Rotation", "Your most played", "flame.fill", [Theme.orange, Theme.red]) { Stations.heavyRotation(libraryId: library.id) }
+                        station("Favorites Mix", "Songs you've hearted", "heart.fill", [Theme.red, Theme.violet]) { Stations.favorites(libraryId: library.id) }
+                        station("Throwbacks", "Not played in a while", "clock.arrow.circlepath", [Theme.green, Theme.blue]) { Stations.throwbacks(libraryId: library.id) }
+                        station("Discover", "Never played yet", "sparkles", [Theme.yellow, Theme.green]) { Stations.discover(libraryId: library.id) }
+                        station("Shuffle All", "Your whole library", "shuffle", [Theme.blue, Theme.violet]) { Stations.shuffleAll(libraryId: library.id) }
                     }
                 }
-                StationTile(title: "Shuffle Everything", subtitle: "Your whole music library", symbol: "shuffle",
-                            colors: [Theme.blue, Theme.violet], busy: starting == "Shuffle All") {
-                    start(Stations.shuffleAll(libraryId: library.id))
-                }
             }
-
-            if !topArtists.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Artist Radio").font(.sora(.title2).weight(.bold))
+            if !home.mixes.isEmpty {
+                section("Made for you") {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 16) {
-                            ForEach(topArtists, id: \.id) { artist in
-                                Button { start(Stations.radio(name: "\(artist.name ?? "Artist") Radio", seedId: artist.id)) } label: {
-                                    VStack(spacing: 8) {
-                                        RemoteImage(url: app.client?.imageURL(artist.id, maxWidth: 240))
-                                            .frame(width: 96, height: 96)
-                                            .clipped()
-                                            .clipShape(Circle())
-                                            .overlay(alignment: .bottomTrailing) {
-                                                Image(systemName: "dot.radiowaves.left.and.right")
-                                                    .font(.sora(.caption).bold()).padding(6)
-                                                    .background(Theme.gradient, in: Circle())
-                                                    .foregroundStyle(.white)
-                                            }
-                                        Text(artist.name ?? "").font(.sora(.caption).weight(.semibold)).lineLimit(1).frame(width: 96)
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(Array(home.mixes.enumerated()), id: \.element.id) { i, mix in
+                                Button { start(Stations.radio(name: mix.title, seedId: mix.seed.id)) } label: {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        ZStack(alignment: .bottomLeading) {
+                                            RemoteImage(url: app.client?.imageURL(mix.seed.id, maxWidth: 400)).opacity(0.55)
+                                            LinearGradient(colors: [mixColors(i).0.opacity(0.85), mixColors(i).1.opacity(0.95)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                            Text(mix.title).font(.sora(.headline).weight(.heavy)).lineLimit(2).padding(12)
+                                            if starting == mix.title { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                                        }
+                                        .frame(width: 160, height: 160)
+                                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                        Text(mix.subtitle).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(2).frame(width: 160, alignment: .leading)
                                     }
+                                    .foregroundStyle(.white)
                                 }
                                 .buttonStyle(CardPressStyle())
                             }
@@ -152,19 +141,23 @@ struct ForYouView: View {
                     }
                 }
             }
-
-            if !genres.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Genre Radio").font(.sora(.title2).weight(.bold))
+            if !downloaded.isEmpty {
+                section("Downloaded", action: ("Shuffle", { AudioPlayer.shared.play(downloaded.flatMap(\.songs), shuffle: true, client: app.client) })) {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(genres) { genre in
-                                Button { start(Stations.radio(name: "\(genre.name ?? "Genre") Radio", seedId: genre.id)) } label: {
-                                    Text(genre.name ?? "")
-                                        .font(.sora(.subheadline).weight(.bold))
-                                        .padding(.horizontal, 16).padding(.vertical, 12)
-                                        .background(genreGradient(genre.name ?? ""), in: RoundedRectangle(cornerRadius: 14))
-                                        .foregroundStyle(.white)
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(downloaded, id: \.id) { album in
+                                Button { AudioPlayer.shared.play(album.songs, client: app.client) } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        RemoteImage(url: album.art)
+                                            .frame(width: 130, height: 130)
+                                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                            .overlay(alignment: .bottomTrailing) {
+                                                Image(systemName: "arrow.down.circle.fill").font(.sora(.title3)).foregroundStyle(.white, Theme.green).padding(6)
+                                            }
+                                        Text(album.title).font(.sora(.subheadline).weight(.semibold)).lineLimit(1)
+                                        Text("\(album.songs.count) songs").font(.sora(.caption)).foregroundStyle(.secondary)
+                                    }
+                                    .frame(width: 130, alignment: .leading)
                                 }
                                 .buttonStyle(CardPressStyle())
                             }
@@ -172,14 +165,128 @@ struct ForYouView: View {
                     }
                 }
             }
+            if !home.recentlyAdded.isEmpty {
+                section("Recently added") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(home.recentlyAdded) { album in
+                                NavigationLink(value: album) { AlbumCard(album: album).frame(width: 140) }.buttonStyle(CardPressStyle())
+                            }
+                        }
+                    }
+                }
+            }
+            if !home.topArtistItems.isEmpty {
+                section("Your top artists") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(home.topArtistItems) { artist in
+                                NavigationLink(value: artist) { ArtistCard(artist: artist).frame(width: 104) }.buttonStyle(CardPressStyle())
+                            }
+                        }
+                    }
+                }
+            }
+            if !home.genres.isEmpty {
+                section("Genres") {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        ForEach(home.genres) { genre in
+                            Button { start(Stations.radio(name: "\(genre.name ?? "Genre") Radio", seedId: genre.id)) } label: {
+                                HStack {
+                                    Text(genre.name ?? "").font(.sora(.headline).weight(.heavy)).lineLimit(1)
+                                    Spacer()
+                                    if starting == "\(genre.name ?? "Genre") Radio" { ProgressView().tint(.white) }
+                                }
+                                .padding(14).frame(height: 68)
+                                .background(genreGradient(genre.name ?? ""), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .foregroundStyle(.white)
+                            }
+                            .buttonStyle(CardPressStyle())
+                        }
+                    }
+                }
+            }
+            if !loaded { ProgressView().frame(maxWidth: .infinity) }
         }
         .foregroundStyle(.primary)
         .padding()
         .task { await load() }
     }
 
+    /// "Jump back in": Liked Songs, then the albums and playlists you played last, as quick tiles.
+    @ViewBuilder private var jumpBackIn: some View {
+        section("Jump back in") {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                Button { start(Stations.favorites(libraryId: library.id)) } label: {
+                    quickTile(title: "Liked Songs", art: nil, colors: [Theme.red, Theme.violet], symbol: "heart.fill")
+                }.buttonStyle(CardPressStyle())
+                ForEach(home.recent.prefix(5)) { item in
+                    NavigationLink(value: item) { quickTile(title: item.name ?? "", art: app.client?.albumArtURL(for: item, width: 200), colors: [], symbol: nil) }
+                        .buttonStyle(CardPressStyle())
+                }
+            }
+        }
+    }
+
+    private func quickTile(title: String, art: URL?, colors: [Color], symbol: String?) -> some View {
+        HStack(spacing: 10) {
+            ZStack {
+                if let art { RemoteImage(url: art) } else { LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing) }
+                if let symbol { Image(systemName: symbol).font(.sora(.headline)).foregroundStyle(.white) }
+            }
+            .frame(width: 56, height: 56).clipped()
+            Text(title).font(.sora(.footnote).weight(.bold)).lineLimit(2).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .frame(height: 56)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .foregroundStyle(.white)
+    }
+
+    private func section<Content: View>(_ title: String, action: (String, () -> Void)? = nil, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(title).font(.sora(.title2).weight(.bold))
+                Spacer()
+                if let action { Button(action.0, action: action.1).font(.sora(.subheadline).weight(.semibold)).tint(Theme.violet) }
+            }
+            content()
+        }
+    }
+
+    private func station(_ title: String, _ subtitle: String, _ symbol: String, _ colors: [Color], make: @escaping () -> Station) -> some View {
+        StationTile(title: title, subtitle: subtitle, symbol: symbol, colors: colors, busy: starting == make().name) { start(make()) }
+            .frame(width: 160)
+    }
+
+    private func mixColors(_ i: Int) -> (Color, Color) {
+        [(Theme.blue, Theme.violet), (Theme.green, Theme.blue), (Theme.red, Theme.violet), (Theme.orange, Theme.red)][i % 4]
+    }
+
+    /// Downloaded songs, grouped by album, newest download first.
+    private struct DownloadedAlbum { let id: String; let title: String; let art: URL?; let songs: [BaseItem] }
+    private var downloaded: [DownloadedAlbum] {
+        let songs = DownloadManager.shared.records.values
+            .filter { $0.state == .completed && $0.item.type == "Audio" }
+            .sorted { ($0.queuedAt ?? .distantPast) > ($1.queuedAt ?? .distantPast) }
+        var order: [String] = []
+        var groups: [String: [DownloadRecord]] = [:]
+        for r in songs {
+            let key = r.item.albumId ?? r.item.id
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(r)
+        }
+        return order.prefix(12).compactMap { key in
+            guard let recs = groups[key], let first = recs.first else { return nil }
+            let tracks = recs.map(\.item).sorted { ($0.indexNumber ?? 0) < ($1.indexNumber ?? 0) }
+            return DownloadedAlbum(id: key, title: first.item.album ?? first.item.name ?? "Downloaded",
+                                   art: first.posterURL ?? app.client?.albumArtURL(for: first.item, width: 300), songs: tracks)
+        }
+    }
+
     private func genreGradient(_ name: String) -> LinearGradient {
-        let hue = Double(abs(name.hashValue % 360)) / 360
+        let hue = Double(abs(name.unicodeScalars.reduce(0) { $0 &* 31 &+ Int($1.value) } % 360)) / 360
         return LinearGradient(colors: [Color(hue: hue, saturation: 0.75, brightness: 0.75),
                                        Color(hue: (hue + 0.08).truncatingRemainder(dividingBy: 1), saturation: 0.8, brightness: 0.5)],
                               startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -196,11 +303,42 @@ struct ForYouView: View {
     }
 
     private func load() async {
-        guard let client = app.client, genres.isEmpty else { return }
-        genres = (try? await client.musicGenres(parentId: library.id)) ?? []
-        let top = await client.songs(parentId: library.id, sortBy: "PlayCount", filters: "IsPlayed", limit: 80)
-        var seen = Set<String>()
-        topArtists = top.compactMap { $0.artistItems?.first }.filter { seen.insert($0.id).inserted }.prefix(12).map { $0 }
+        guard let client = app.client, !loaded else { return }
+        home = await MusicHome.load(client: client, libraryId: library.id)
+        loaded = true
+    }
+}
+
+/// While something plays, the home page leads with it: artwork, song and where it's playing from.
+struct NowPlayingCard: View {
+    @Environment(AppState.self) private var app
+    let item: BaseItem
+    let station: String?
+    let playing: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                RemoteImage(url: app.client?.albumArtURL(for: item, width: 400))
+                    .frame(width: 110, height: 110)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(station.map { "PLAYING FROM \($0.uppercased())" } ?? "NOW PLAYING")
+                        .font(.sora(.caption2).weight(.heavy)).foregroundStyle(Theme.violet).lineLimit(1)
+                    Text(item.name ?? "").font(.sora(.title3).weight(.heavy)).lineLimit(2)
+                    Text(item.artistLine ?? "").font(.sora(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: playing ? "waveform" : "play.fill").font(.sora(.title2).weight(.bold))
+                    .symbolEffect(.variableColor.iterative, isActive: playing)
+            }
+            .padding(14)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .foregroundStyle(.white)
+        }
+        .buttonStyle(CardPressStyle())
+        .accessibilityLabel("Now playing: \(item.name ?? ""). Open the player.")
     }
 }
 

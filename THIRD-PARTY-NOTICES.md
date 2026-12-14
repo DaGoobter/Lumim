@@ -1,8 +1,8 @@
 # Third-party notices
 
-Huefin © 2026 DaGoobter. All rights reserved (see [LICENSE](LICENSE)).
+Huefin © 2026 DaGoobter, licensed under PolyForm Noncommercial 1.0.0 (see [LICENSE](LICENSE)).
 
-Huefin's own code is not open source, but the apps are built with open-source parts made by other people. Each part
+Huefin's own code is source-available for noncommercial use (not open source), and the apps are built with open-source parts made by other people. Each part
 keeps its own licence, listed below. **Nothing in Huefin's licence limits the rights these licences give you.** In
 particular, for the libraries under the GNU LGPL (mpv, FFmpeg and the others marked LGPL) you may modify the library,
 use your modified version with Huefin, and reverse-engineer Huefin as far as needed to debug such changes.

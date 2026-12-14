@@ -1,143 +1,122 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
-/// Loads server artwork (posters, backdrops, logos, avatars) once and keeps it decoded and ready to draw.
-///
-/// SwiftUI's own `AsyncImage` keeps nothing in memory: every time a poster scrolls back into view it fetches
-/// and decodes the picture again, which is what made rows of posters stutter (most of all on Apple TV).
-/// Here a picture is downloaded once (two posters asking for the same picture share one download), decoded off
-/// the main thread, and kept in a memory cache that the system empties by itself when memory runs low.
-/// The 512 MB `URLCache` set up at launch still keeps the downloaded files on disk between launches.
+/// Pictures from the server, kept ready in memory (already unpacked) so shelves don't reload or flicker when you scroll
+/// back, with the same picture never fetched twice at once. Unpacking happens off the main thread, so scrolling stays
+/// smooth. Files stay in the app's disk cache too (URLCache), so they survive a relaunch.
 final class ImagePipeline: @unchecked Sendable {
     static let shared = ImagePipeline()
 
-    /// Pictures are never kept bigger than this many pixels on their longest side.
-    private let maxPixels: CGFloat = 2560
-
-    private let memory: NSCache<NSURL, UIImage> = {
-        let cache = NSCache<NSURL, UIImage>()
-        #if os(tvOS)
-        cache.totalCostLimit = 220 * 1024 * 1024
-        #else
-        cache.totalCostLimit = 140 * 1024 * 1024
-        #endif
-        return cache
-    }()
-
-    private let lock = NSLock()
+    private let memory = NSCache<NSURL, UIImage>()
     private var inFlight: [URL: Task<UIImage?, Never>] = [:]
+    private let lock = NSLock()
 
-    private let session: URLSession = {
-        let config = URLSessionConfiguration.default
-        config.urlCache = URLCache.shared
-        config.httpMaximumConnectionsPerHost = 8
-        config.timeoutIntervalForRequest = 30
-        return URLSession(configuration: config)
-    }()
-
-    /// The picture, if it's already decoded in memory. Cheap enough to call while building a view.
-    func cached(_ url: URL) -> UIImage? {
-        memory.object(forKey: url as NSURL)
+    private init() {
+        #if os(tvOS)
+        memory.totalCostLimit = 220 * 1024 * 1024
+        #else
+        memory.totalCostLimit = 140 * 1024 * 1024
+        #endif
     }
 
-    /// The picture, downloading and decoding it if needed. If the poster asking for it scrolls away, the download
-    /// still finishes and the picture is kept, so it's ready the moment it scrolls back.
-    func image(for url: URL) async -> UIImage? {
+    /// Already unpacked and in memory (instant, no flicker).
+    func cached(_ url: URL?) -> UIImage? {
+        guard let url else { return nil }
+        return memory.object(forKey: url as NSURL)
+    }
+
+    func load(_ url: URL) async -> UIImage? {
         if let hit = cached(url) { return hit }
-        let task: Task<UIImage?, Never> = lock.withLock {
-            if let running = inFlight[url] { return running }
-            let started = Task.detached(priority: .userInitiated) { [weak self] () -> UIImage? in
-                guard let self else { return nil }
-                let image = await self.fetch(url)
-                self.lock.withLock { self.inFlight[url] = nil }
-                return image
-            }
-            inFlight[url] = started
-            return started
+        lock.lock()
+        if let running = inFlight[url] { lock.unlock(); return await running.value }
+        let task = Task.detached(priority: .userInitiated) { [memory] () -> UIImage? in
+            guard let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
+                  let raw = UIImage(data: data) else { return nil }
+            let img = await raw.byPreparingForDisplay() ?? raw
+            let cost = Int(img.size.width * img.scale * img.size.height * img.scale * 4)
+            memory.setObject(img, forKey: url as NSURL, cost: cost)
+            return img
         }
-        return await task.value
+        inFlight[url] = task
+        lock.unlock()
+        let img = await task.value
+        lock.lock(); inFlight[url] = nil; lock.unlock()
+        return img
     }
 
-    private func fetch(_ url: URL) async -> UIImage? {
-        guard let result = try? await session.data(from: url) else { return nil }
-        if let http = result.1 as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-        guard let decoded = UIImage(data: result.0) else { return nil }
-
-        // Decode now, off the main thread, so drawing it later costs nothing. Very large pictures are shrunk.
-        let longest = max(decoded.size.width, decoded.size.height) * decoded.scale
-        let ready: UIImage
-        if longest > maxPixels {
-            let factor = maxPixels / longest
-            let size = CGSize(width: (decoded.size.width * factor).rounded(), height: (decoded.size.height * factor).rounded())
-            ready = await decoded.byPreparingThumbnail(ofSize: size) ?? decoded
-        } else {
-            ready = await decoded.byPreparingForDisplay() ?? decoded
+    /// Starts fetching pictures that are about to be needed (the next shelf, the page you're about to open).
+    func prefetch(_ urls: [URL?]) {
+        for case let url? in urls where cached(url) == nil {
+            Task.detached(priority: .utility) { _ = await self.load(url) }
         }
-
-        let cost = Int(ready.size.width * ready.scale * ready.size.height * ready.scale * 4)
-        memory.setObject(ready, forKey: url as NSURL, cost: cost)
-        return ready
     }
 }
 
-private struct ImageLoadFailed: Error {}
-
-/// A drop-in replacement for `AsyncImage(url:transaction:content:)` that uses `ImagePipeline`.
-/// A picture that's already in memory shows on the very first frame, with no placeholder flash.
-struct CachedImage<Content: View>: View {
+/// An image from the server through the pipeline above: shows straight away if it's been seen before.
+struct CachedImage<Placeholder: View>: View {
     let url: URL?
-    let transaction: Transaction
-    let content: (AsyncImagePhase) -> Content
+    var contentMode: ContentMode = .fill
+    @ViewBuilder var placeholder: () -> Placeholder
+    @State private var image: UIImage?
 
-    @State private var phase: AsyncImagePhase
-    @State private var shownURL: URL?
-
-    init(url: URL?,
-         transaction: Transaction = Transaction(),
-         @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) {
+    init(url: URL?, contentMode: ContentMode = .fill, @ViewBuilder placeholder: @escaping () -> Placeholder) {
         self.url = url
-        self.transaction = transaction
-        self.content = content
-        if let url, let hit = ImagePipeline.shared.cached(url) {
-            _phase = State(initialValue: .success(Image(uiImage: hit)))
-            _shownURL = State(initialValue: url)
-        } else {
-            _phase = State(initialValue: .empty)
-            _shownURL = State(initialValue: nil)
-        }
+        self.contentMode = contentMode
+        self.placeholder = placeholder
+        _image = State(initialValue: ImagePipeline.shared.cached(url))
     }
 
     var body: some View {
         ZStack {
-            // Always present (even when `content` draws nothing yet) so the load below always starts.
-            Color.clear.frame(width: 0, height: 0)
-                .task(id: url) { await load() }
-            content(phase)
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
+                    .transition(.opacity)
+            } else {
+                placeholder()
+            }
+        }
+        .task(id: url) {
+            guard let url else { image = nil; return }
+            if let hit = ImagePipeline.shared.cached(url) { image = hit; return }
+            let loaded = await ImagePipeline.shared.load(url)
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { image = loaded } }
         }
     }
+}
 
-    @MainActor private func load() async {
-        guard let url else {
-            phase = .empty
-            shownURL = nil
-            return
-        }
-        if shownURL == url, case .success = phase { return }
-        if let hit = ImagePipeline.shared.cached(url) {
-            phase = .success(Image(uiImage: hit))
-            shownURL = url
-            return
-        }
-        if shownURL != url { phase = .empty }
-        let image = await ImagePipeline.shared.image(for: url)
-        guard !Task.isCancelled else { return }
-        withTransaction(transaction) {
-            if let image {
-                phase = .success(Image(uiImage: image))
-            } else {
-                phase = .failure(ImageLoadFailed())
-            }
-            shownURL = url
-        }
+extension CachedImage where Placeholder == Color {
+    init(url: URL?, contentMode: ContentMode = .fill) {
+        self.init(url: url, contentMode: contentMode) { Color.clear }
+    }
+}
+
+/// Saved copies of screens (Home, a show's page) so they appear instantly next time, then refresh quietly.
+enum ScreenCache {
+    private static var dir: URL {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("screens", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    private static let memory = NSCache<NSString, NSData>()
+
+    private static func file(_ key: String) -> URL {
+        let safe = key.map { $0.isLetter || $0.isNumber ? $0 : "_" }
+        return dir.appendingPathComponent(String(safe)).appendingPathExtension("json")
+    }
+
+    static func load<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
+        let data = (memory.object(forKey: key as NSString) as Data?) ?? (try? Data(contentsOf: file(key)))
+        guard let data else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
+    }
+
+    static func save<T: Encodable>(_ value: T, _ key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        memory.setObject(data as NSData, forKey: key as NSString)
+        let url = file(key)
+        DispatchQueue.global(qos: .utility).async { try? data.write(to: url, options: .atomic) }
     }
 }

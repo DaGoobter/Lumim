@@ -40,6 +40,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import com.huefin.app.core.AppState
 import com.huefin.app.core.BaseItem
 
@@ -76,12 +86,44 @@ fun WatchedBadge(item: BaseItem, modifier: Modifier = Modifier) {
         modifier = modifier.padding(6.dp).background(hue, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp))
 }
 
+/** Running on a TV (Android TV / Google TV, e.g. an Nvidia Shield). */
+fun isTvDevice(ctx: android.content.Context): Boolean =
+    (ctx.getSystemService(android.content.Context.UI_MODE_SERVICE) as? android.app.UiModeManager)?.currentModeType ==
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+        ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+
+@Composable
+fun isTv(): Boolean { val ctx = LocalContext.current; return remember { isTvDevice(ctx) } }
+
+/**
+ * A clear highlight on whatever the TV remote is on: a white ring and a slight lift. Put it before the clickable
+ * part (it watches the focus of what follows); touch screens never focus these, so phones look the same as before.
+ */
+fun Modifier.tvFocusRing(shape: Shape = RoundedCornerShape(16.dp)): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    val lift by animateFloatAsState(if (focused) 1.07f else 1f, label = "focus")
+    this.onFocusChanged { focused = it.hasFocus }
+        .graphicsLayer { scaleX = lift; scaleY = lift }
+        .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
+}
+
+/** For cards: the remote's highlight on the picture only (lifted with a white ring), not around the title too. */
+@Composable
+private fun cardFocus(): Pair<Modifier, (Shape) -> Modifier> {
+    var focused by remember { mutableStateOf(false) }
+    val lift by animateFloatAsState(if (focused) 1.06f else 1f, label = "focus")
+    return Modifier.onFocusChanged { focused = it.hasFocus } to { shape: Shape ->
+        Modifier.graphicsLayer { scaleX = lift; scaleY = lift }.then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
+    }
+}
+
 @Composable
 fun PosterCard(item: BaseItem, onClick: () -> Unit, width: Dp = 120.dp) {
     val c = AppState.client
     val w = width * cardScale()
-    Column(Modifier.width(w).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).outlined(16.dp)) {
+    val (watch, ring) = cardFocus()
+    Column(Modifier.width(w).then(watch).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).then(ring(RoundedCornerShape(16.dp))).outlined(16.dp)) {
             RemoteImage(c?.posterURL(item, 400), Modifier.fillMaxSize())
             WatchedBadge(item, Modifier.align(Alignment.TopEnd))
             item.progress?.let { ProgressBar(it, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)) }
@@ -95,8 +137,9 @@ fun PosterCard(item: BaseItem, onClick: () -> Unit, width: Dp = 120.dp) {
 fun LandscapeCard(item: BaseItem, onClick: () -> Unit, width: Dp = 240.dp, subtitle: String? = null) {
     val c = AppState.client
     val w = width * cardScale()
-    Column(Modifier.width(w).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).outlined(16.dp)) {
+    val (watch, ring) = cardFocus()
+    Column(Modifier.width(w).then(watch).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(ring(RoundedCornerShape(16.dp))).outlined(16.dp)) {
             RemoteImage(c?.landscapeURL(item), Modifier.fillMaxSize())
             item.progress?.let { ProgressBar(it, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp)) }
         }
@@ -112,8 +155,9 @@ fun SquareCard(item: BaseItem, onClick: () -> Unit, width: Dp = 130.dp, circle: 
     val c = AppState.client
     val w = width * cardScale()
     val shape = if (circle) CircleShape else CardShape
-    Column(Modifier.width(w).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).border(1.dp, Hue.hairline, shape)) {
+    val (watch, ring) = cardFocus()
+    Column(Modifier.width(w).then(watch).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).then(ring(shape)).clip(shape).border(1.dp, Hue.hairline, shape)) {
             if (item.isLiveChannel) RemoteImage(c?.imageURL(item.id, maxWidth = 300, tag = item.imageTag("Primary")),
                 Modifier.fillMaxSize().padding(14.dp), ContentScale.Fit)
             else RemoteImage(c?.albumArtURL(item, 300), Modifier.fillMaxSize())

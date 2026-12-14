@@ -3,7 +3,7 @@ name: Build iOS app
 on:
   push:
     branches: [main]
-    paths-ignore: ['android/**', '.github/workflows/android.yml', 'HuefinTV/**', '.github/workflows/tvos.yml', 'apps/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'deny.toml', '.github/workflows/desktop-tauri.yml']
+    paths-ignore: ['*.md', 'android/**', '.github/workflows/android.yml', 'HuefinTV/**', '.github/workflows/tvos.yml', 'apps/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'deny.toml', '.github/workflows/desktop-tauri.yml', 'server-plugin/**', '.github/workflows/dj-plugin.yml']
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-26-intel]
+        os: [macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -70,8 +70,11 @@ jobs:
           # for the widget / Top Shelf when they re-sign. Nested code first, then extensions, then the app.
           APP=Payload/Lumen.app
           find "$APP/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - {} \; 2>/dev/null || true
-          [ -d "$APP/PlugIns/PrismActivity.appex" ] && codesign --force --sign - --entitlements PrismActivity/PrismActivity.entitlements "$APP/PlugIns/PrismActivity.appex"
-          codesign --force --sign - --entitlements Lumen/Lumen.entitlements "$APP"
+          # The real entitlements use the team prefix variable; the sideload build uses a placeholder that sideloading tools fill in.
+          sed 's/$(AppIdentifierPrefix)/HUEFINTEAM./' PrismActivity/PrismActivity.entitlements > /tmp/PrismActivity.entitlements
+          sed 's/$(AppIdentifierPrefix)/HUEFINTEAM./' Lumen/Lumen.entitlements > /tmp/Lumen.entitlements
+          [ -d "$APP/PlugIns/PrismActivity.appex" ] && codesign --force --sign - --entitlements /tmp/PrismActivity.entitlements "$APP/PlugIns/PrismActivity.appex"
+          codesign --force --sign - --entitlements /tmp/Lumen.entitlements "$APP"
           codesign -d --entitlements - "$APP" 2>/dev/null | grep -A3 -E "application-groups|keychain-access-groups" || true
           zip -qry Lumen.ipa Payload
           # Make sure the Huefin Engine (mpv) really made it into the app.
@@ -87,7 +90,7 @@ jobs:
           retention-days: 14
 
       - name: Publish to the "ios-latest" release (direct download link)
-        if: matrix.os == 'macos-latest' || matrix.os == 'macos-15-intel'
+        if: matrix.os == 'macos-15' || matrix.os == 'macos-15-intel'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

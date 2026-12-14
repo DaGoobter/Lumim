@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct LatestRow: Identifiable {
+struct LatestRow: Identifiable, Codable {
     let library: BaseItem
     let items: [BaseItem]
     var id: String { library.id }
@@ -57,6 +57,14 @@ struct HomeView: View {
 
                     if let error {
                         ErrorBanner(message: error) { Task { await load() } }
+                        NavigationLink { DownloadsView().sectionHue(Theme.downloads) } label: {
+                            Label("Open Downloads", systemImage: "arrow.down.circle")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    }
+
+                    if let y = RewindSeason.featuredYear() {
+                        RewindBanner(year: y).padding(.horizontal, 18)
                     }
 
                     if !resume.isEmpty {
@@ -128,7 +136,16 @@ struct HomeView: View {
             }
         }
         .background(Theme.background)
-        .overlay(alignment: .topTrailing) { AccountButton().padding(.trailing, 18).padding(.top, 6) }
+        .overlay(alignment: .topTrailing) {
+            // iPad: bigger, and up in the corner level with the floating tab bar (iPhone keeps them small under the clock).
+            if sizeClass == .regular {
+                HStack(spacing: 12) { DownloadsButton(size: 48); AccountButton(size: 48) }
+                    .padding(.trailing, 24).padding(.top, 20)
+                    .ignoresSafeArea(edges: .top)
+            } else {
+                HStack(spacing: 10) { DownloadsButton(); AccountButton() }.padding(.trailing, 18).padding(.top, 6)
+            }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await load() }
         .task { if !loaded { await load() } }
@@ -166,28 +183,42 @@ struct HomeView: View {
         }
     }
 
+    /// What Home showed last time, saved so it appears instantly on launch (then refreshes).
+    private struct SavedHome: Codable { var resume, nextUp, myList, collections: [BaseItem]; var latest: [LatestRow] }
+    private var savedKey: String { "home-ios-" + (app.client?.userId ?? "") }
+
     private func load() async {
         guard let client = app.client else { return }
+        if !loaded, let saved = ScreenCache.load(SavedHome.self, savedKey) {
+            resume = saved.resume; nextUp = saved.nextUp; myList = saved.myList; collections = saved.collections; latest = saved.latest
+            loaded = true
+        }
         do {
             async let r = client.resume()
             async let n = client.nextUp()
             async let v = client.userViews()
+            async let fav = client.favorites()
+            async let col = client.collections()
             let (resumeItems, nextItems, views) = try await (r, n, v)
             resume = resumeItems
             nextUp = nextItems.filter { next in !resumeItems.contains { $0.id == next.id } }
             Task.detached(priority: .utility) { await ShelfPublisher.publish(resume: resumeItems, nextUp: nextItems, client: client) }
 
+            // Every library's "Latest" at the same time (it used to fetch them one after another), kept in library order.
             let skip: Set<String> = ["music", "books", "playlists", "livetv", "photos", "boxsets"]
-            var rows: [LatestRow] = []
-            for lib in views where !skip.contains(lib.collectionType ?? "") {
-                if let items = try? await client.latest(parentId: lib.id), !items.isEmpty {
-                    rows.append(LatestRow(library: lib, items: items))
-                }
+            let libs = views.filter { !skip.contains($0.collectionType ?? "") }
+            let fetched = await withTaskGroup(of: (Int, [BaseItem]).self) { group in
+                for (i, lib) in libs.enumerated() { group.addTask { (i, (try? await client.latest(parentId: lib.id)) ?? []) } }
+                var all: [Int: [BaseItem]] = [:]
+                for await (i, items) in group { all[i] = items }
+                return all
             }
-            latest = rows
-            async let fav = client.favorites()
-            async let col = client.collections()
+            latest = libs.enumerated().compactMap { i, lib in
+                guard let items = fetched[i], !items.isEmpty else { return nil }
+                return LatestRow(library: lib, items: items)
+            }
             (myList, collections) = await (fav, col)
+            ScreenCache.save(SavedHome(resume: resume, nextUp: nextUp, myList: myList, collections: collections, latest: latest), savedKey)
             await studios.load(client)
             error = nil
         } catch {

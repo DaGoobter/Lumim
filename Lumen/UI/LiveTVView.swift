@@ -119,7 +119,7 @@ struct ChannelRow: View {
             // Channel logo
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.wash)
-                CachedImage(url: app.client?.imageURL(channel.id, maxWidth: 240, tag: channel.imageTag("primary"))) { phase in
+                AsyncImage(url: app.client?.imageURL(channel.id, maxWidth: 240, tag: channel.imageTag("primary"))) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFit().padding(8)
                     } else {

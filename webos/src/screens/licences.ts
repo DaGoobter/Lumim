@@ -26,8 +26,8 @@ function licencesScreen(): Page {
 
     // Every paragraph can take focus, so ▲ ▼ move through a long licence (the page scrolls with the focus).
     const para = (text: string, cls?: string) => body.appendChild(h('div', { class: 'lic f' + (cls ? ' ' + cls : '') }, text));
-    para('Huefin © 2026 DaGoobter. All rights reserved.', 'lic-head');
-    para('Huefin\'s own code is not open source. Huefin for LG TVs includes the open-source parts below, each under its own licence. The video player, the web engine and the rest of what Huefin uses on the TV are part of webOS itself.');
+    para('Huefin © 2026 DaGoobter · PolyForm Noncommercial 1.0.0', 'lic-head');
+    para('Huefin\'s own code may be read, built and used for any noncommercial purpose (PolyForm Noncommercial 1.0.0); it may not be sold, and the Huefin name and logo are reserved. Huefin for LG TVs includes the open-source parts below, each under its own licence. The video player, the web engine and the rest of what Huefin uses on the TV are part of webOS itself.');
     for (const p of LICENCE_PARTS) {
         para(p.name + ' ' + p.version + '\nLicence: ' + p.licence + '\n' + p.copyright + '\n' + p.url + '\n' + p.note, 'lic-part');
     }

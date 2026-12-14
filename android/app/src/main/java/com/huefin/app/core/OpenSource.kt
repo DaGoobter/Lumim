@@ -7,8 +7,8 @@ data class OpenSourceComponent(val group: String, val name: String, val version:
                                val url: String, val licenceFiles: List<String>, val source: String? = null)
 
 object OpenSource {
-    const val COPYRIGHT = "Huefin © 2026 DaGoobter. All rights reserved."
-    const val INTRO = "Huefin's own code is not open source. It is built with the open-source parts below, made by other people; each keeps its own licence, and nothing in Huefin's licence limits the rights those licences give you. For the parts under the GNU LGPL you may modify them, use your modified version with Huefin, and reverse-engineer Huefin as far as needed to debug such changes. Tap a part for its full licence."
+    const val COPYRIGHT = "Huefin © 2026 DaGoobter · PolyForm Noncommercial 1.0.0"
+    const val INTRO = "Huefin's own code may be read, built and used for any noncommercial purpose (PolyForm Noncommercial 1.0.0); it may not be sold, and the Huefin name and logo are reserved. It is built with the open-source parts below, made by other people; each keeps its own licence, and nothing in Huefin's licence limits the rights those licences give you. For the parts under the GNU LGPL you may modify them, use your modified version with Huefin, and reverse-engineer Huefin as far as needed to debug such changes. Tap a part for its full licence."
     val groups: List<Pair<String, String?>> = listOf(
         "Huefin Engine (video player)" to "mpv and FFmpeg with the libraries they use, built without any GPL parts. They are separate libraries inside the app (libmpv.so, libav*.so, libsw*.so), so you may replace them with your own modified versions.",
         "Android player: FFmpeg audio decoder" to "Media3's FFmpeg extension, built from source against an FFmpeg with only audio decoders and no GPL parts (libffmpegJNI.so).",

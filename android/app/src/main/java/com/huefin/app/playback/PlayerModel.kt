@@ -121,6 +121,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         if (stopped) { src.liveStreamId?.let { c.closeLiveStream(it) }; return }
         mediaSourceId = src.id; playSessionId = info.playSessionId; liveStreamId = src.liveStreamId
         src.videoStream?.let { v -> backend.setVideoHint(v.videoRangeType ?: v.videoRange, v.codec, v.width, v.height) }
+        contentFrameRate = src.videoStream?.realFrameRate ?: 0f
         val subs = mutableListOf<SubtitleSource>()
         val url: String
         var hls = false
@@ -213,7 +214,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         val audio = backend.audioTracks()
         if (audio.isEmpty()) return
         tracksApplied = true
-        val (a, sub) = com.huefin.app.core.TrackPrefs.choose(audio, subtitleTracks(), item.seriesId)
+        val (a, sub) = com.huefin.app.core.TrackPrefs.choose(audio, subtitleTracks(), item.seriesId ?: item.id)
         a?.let { if (!audio.first { t -> t.id == it }.selected) backend.selectAudio(it) }
         selectSubtitle(sub)
     }
@@ -319,7 +320,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     private suspend fun autoNext() {
         if (advancing || nextEpisode == null || stopped) return
         autoplayedInARow++
-        if (autoplayedInARow >= STILL_WATCHING_EPISODES) askWhenReady = true
+        if (autoplayedInARow >= STILL_WATCHING_EPISODES && System.currentTimeMillis() - lastInputAt >= STILL_WATCHING_IDLE_MS) askWhenReady = true
         playNext()
     }
 
@@ -330,6 +331,8 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     private var lastInputAt = System.currentTimeMillis()
     private var askWhenReady = false
     private var stillWatchingJob: Job? = null
+    /** The video's own frame rate (from the server), for switching a TV to match it. 0 = unknown / not video. */
+    var contentFrameRate by mutableStateOf(0f); private set
     /** Seconds left to answer "Are you still watching?" (null when not asking). */
     var stillWatchingIn by mutableStateOf<Int?>(null); private set
 
@@ -548,6 +551,8 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         @Volatile var active: PlayerModel? = null
         /** Ask after this many episodes in a row start by themselves, or after this long on a live channel, with no input. */
         const val STILL_WATCHING_EPISODES = 3
+        /** …and at least this long with no input, so short sitcoms don't trigger it after an hour. */
+        const val STILL_WATCHING_IDLE_MS = 2 * 60 * 60 * 1000L
         const val STILL_WATCHING_LIVE_MS = 3 * 60 * 60 * 1000L
         const val STILL_WATCHING_SECONDS = 60
     }

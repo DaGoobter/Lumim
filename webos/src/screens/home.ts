@@ -43,6 +43,8 @@ function homeScreen(): Page {
                 const tag = (els: HTMLElement[], items: Item[]) => { els.forEach((e, k) => e.setAttribute('data-id', items[k].Id)); return els; };
                 if (resume.length) body.appendChild(shelf('Continue Watching', tag(resume.map(i => landCard(i, () => play(i))), resume)));
                 if (nextUp.length) body.appendChild(shelf('Up Next', tag(nextUp.map(i => landCard(i, () => play(i))), nextUp)));
+                const rwb = rewindBanner();
+                if (rwb) body.appendChild(rwb);
                 if (favs.length) body.appendChild(shelf('My List', tag(favs.map(i => posterCard(i)), favs)));
                 for (const l of latest) body.appendChild(shelf('New in ' + (l.lib.Name || 'Library'), tag(l.items.map(i => posterCard(i)), l.items)));
                 if (!featured && !resume.length && !latest.length) body.appendChild(h('div', { class: 'center-msg' }, 'Nothing here yet. Add some movies or shows to your server.'));

@@ -121,6 +121,9 @@ sub onParams()
     p = m.top.params
     m.startTicks = p.startTicks
     if m.startTicks = invalid then m.startTicks = 0
+    ' The version picked on the title's page, for that title only (not the episodes after it).
+    m.versionFor = invalid
+    if p.mediaSourceId <> invalid and p.item <> invalid then m.versionFor = { itemId: p.item.Id, sourceId: p.mediaSourceId }
     if p.queue <> invalid and p.queue.Count() > 0
         m.queue = p.queue
         m.queueIndex = 0
@@ -347,6 +350,7 @@ sub load()
         EnableDirectPlay: not m.isLive and not m.forceConvert, EnableDirectStream: not m.isLive and not m.forceConvert, EnableTranscoding: true,
         AllowVideoStreamCopy: true, AllowAudioStreamCopy: true
     }
+    if m.versionFor <> invalid and m.versionFor.itemId = m.item.Id then body.MediaSourceId = m.versionFor.sourceId
     jfPost("Items/" + m.item.Id + "/PlaybackInfo", { userId: m.global.userId }, body, "info:" + m.item.Id, "onInfo")
 end sub
 
@@ -358,6 +362,11 @@ sub onInfo(e as Object)
         return
     end if
     src = r.json.MediaSources[0]
+    if m.versionFor <> invalid and m.versionFor.itemId = m.item.Id
+        for each s in r.json.MediaSources
+            if s.Id = m.versionFor.sourceId then src = s
+        end for
+    end if
     m.src = src
     m.playSessionId = r.json.PlaySessionId
     m.liveStreamId = src.LiveStreamId
@@ -421,6 +430,7 @@ sub onState()
         m.status.visible = false
         if not m.started
             m.started = true
+            applyRememberedTracks()
             report("Sessions/Playing")
             m.progress.control = "start"
             showChrome()
@@ -476,7 +486,8 @@ end sub
 
 sub autoNext()
     if m.asking or m.closing then return
-    if m.autoInRow >= 3
+    ' Ask only after 3 episodes in a row AND 2 hours with no button press (short sitcoms would trigger it after an hour).
+    if m.autoInRow >= 3 and nowSecs() - m.lastInput >= 2 * 3600
         askStillWatching("next")
         return
     end if
@@ -1035,6 +1046,7 @@ sub onOption()
         playPrevious()
     else if a = "sub:off"
         m.video.globalCaptionMode = "Off"
+        rememberTrack("sub", invalid)
         closeOptions()
     else if Left(a, 4) = "sub:"
         k = Mid(a, 5).ToInt()
@@ -1042,12 +1054,16 @@ sub onOption()
         if tracks <> invalid and k < tracks.Count()
             m.video.subtitleTrack = tracks[k].TrackName
             m.video.globalCaptionMode = "On"
+            rememberTrack("sub", { lang: tracks[k].Language, name: tracks[k].Description })
         end if
         closeOptions()
     else if Left(a, 4) = "aud:"
         k = Mid(a, 5).ToInt()
         tracks = m.video.availableAudioTracks
-        if tracks <> invalid and k < tracks.Count() then m.video.audioTrack = tracks[k].Track
+        if tracks <> invalid and k < tracks.Count()
+            m.video.audioTrack = tracks[k].Track
+            rememberTrack("aud", { lang: tracks[k].Language, name: tracks[k].Name })
+        end if
         closeOptions()
     end if
 end sub
@@ -1178,4 +1194,63 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         openOptions()
     end if
     return true
+end function
+
+' ---- Track choices remembered per show (every episode) or per movie ----
+' What you pick under Sound or Subtitles is used again next time for the same show or movie; the general defaults
+' in Settings don't change (one foreign film or anime doesn't switch everything else).
+
+function trackMemoryKey() as String
+    id = m.item.SeriesId
+    if id = invalid or id = "" then id = m.item.Id
+    return "trk_" + id
+end function
+
+sub rememberTrack(kind as String, t as Dynamic)
+    if m.item = invalid then return
+    saved = ParseJson(regRead(trackMemoryKey(), "{}"))
+    if saved = invalid then saved = {}
+    if t = invalid then saved[kind] = { off: true } else saved[kind] = { lang: strOrEmpty(t.lang), name: strOrEmpty(t.name) }
+    regWrite(trackMemoryKey(), FormatJson(saved))
+end sub
+
+function strOrEmpty(v as Dynamic) as String
+    if v = invalid then return ""
+    return v
+end function
+
+' Called once the video is playing (Roku only lists its tracks by then).
+sub applyRememberedTracks()
+    if m.item = invalid or m.isLive then return
+    saved = ParseJson(regRead(trackMemoryKey(), ""))
+    if saved = invalid then return
+    a = saved.aud
+    if a <> invalid
+        k = matchTrack(m.video.availableAudioTracks, a, "Name")
+        if k >= 0 then m.video.audioTrack = m.video.availableAudioTracks[k].Track
+    end if
+    s = saved.sub
+    if s <> invalid
+        if s.off = true
+            m.video.globalCaptionMode = "Off"
+        else
+            k = matchTrack(m.video.availableSubtitleTracks, s, "Description")
+            if k >= 0
+                m.video.subtitleTrack = m.video.availableSubtitleTracks[k].TrackName
+                m.video.globalCaptionMode = "On"
+            end if
+        end if
+    end if
+end sub
+
+' Same name first, then the same language.
+function matchTrack(tracks as Dynamic, want as Object, nameField as String) as Integer
+    if tracks = invalid then return -1
+    for k = 0 to tracks.Count() - 1
+        if want.name <> "" and tracks[k][nameField] = want.name then return k
+    end for
+    for k = 0 to tracks.Count() - 1
+        if want.lang <> "" and tracks[k].Language = want.lang then return k
+    end for
+    return -1
 end function

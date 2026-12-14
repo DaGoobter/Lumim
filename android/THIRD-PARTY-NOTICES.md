@@ -1,8 +1,8 @@
 # Third-party notices: Huefin for Android
 
-Huefin © 2026 DaGoobter. All rights reserved (see [LICENSE](../LICENSE)).
+Huefin © 2026 DaGoobter, licensed under PolyForm Noncommercial 1.0.0 (see [LICENSE](../LICENSE)).
 
-Huefin's own code is not open source. It is built with the open-source parts below, made by other people; each keeps its own licence, and nothing in Huefin's licence limits the rights those licences give you. For the parts under the GNU LGPL you may modify them, use your modified version with Huefin, and reverse-engineer Huefin as far as needed to debug such changes. The app shows the same list, with the full licence texts, in **Settings → About → Open-source licences**; the texts are also in [app/src/main/assets/licences](app/src/main/assets/licences).
+Huefin's own code is source-available for noncommercial use (not open source). It is built with the open-source parts below, made by other people; each keeps its own licence, and nothing in Huefin's licence limits the rights those licences give you. For the parts under the GNU LGPL you may modify them, use your modified version with Huefin, and reverse-engineer Huefin as far as needed to debug such changes. The app shows the same list, with the full licence texts, in **Settings → About → Open-source licences**; the texts are also in [app/src/main/assets/licences](app/src/main/assets/licences).
 
 No part of the Android app is under the GPL. The two libraries that came with GPL builds are now built from source without their GPL parts:
 

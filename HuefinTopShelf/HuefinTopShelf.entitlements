@@ -8,7 +8,7 @@
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>HUEFINTEAM.com.huefin.shelf</string>
+		<string>$(AppIdentifierPrefix)com.huefin.shelf</string>
 	</array>
 </dict>
 </plist>

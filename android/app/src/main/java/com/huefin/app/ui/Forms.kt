@@ -24,9 +24,11 @@ import androidx.navigation.NavHostController
 /** A settings-style page: a tinted background and a centered column that stays readable on unfolded screens. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FormScreen(title: String, nav: NavHostController?, actions: @Composable RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) {
+fun FormScreen(title: String, nav: NavHostController?, actions: @Composable RowScope.() -> Unit = {},
+               state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+               content: LazyListScope.() -> Unit) {
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar(title, nav, actions) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(LocalHue.current.copy(alpha = 0.16f), Hue.night, Hue.night))),
+        LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(LocalHue.current.copy(alpha = 0.16f), Hue.night, Hue.night))), state = state,
             contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }

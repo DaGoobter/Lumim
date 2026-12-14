@@ -174,7 +174,7 @@ struct StudioArt: View {
 
     var body: some View {
         if let art = brand.art, let client = app.client {
-            CachedImage(url: art.url(client, width: width), transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
+            AsyncImage(url: art.url(client, width: width), transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
                 if case .success(let image) = phase {
                     if art.isLogo {
                         image.resizable().scaledToFit()

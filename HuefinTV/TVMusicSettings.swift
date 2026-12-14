@@ -2,80 +2,365 @@ import SwiftUI
 
 // MARK: Music
 
+/// Music on Apple TV: a Home page to start from (the DJ, or what's playing, plus everything you'd reach for),
+/// then the whole library by Albums, Artists, Songs, Playlists and Genres.
 struct TVMusicView: View {
     var library: BaseItem? = nil
     @Environment(AppState.self) private var app
     @Environment(AudioPlayer.self) private var audio
     @State private var lib: BaseItem?
-    @State private var albums: [BaseItem] = []
+    @State private var tab: TVMusicTab = .home
+    @State private var home = MusicHome()
+    @State private var loaded = false
+    @State private var starting: String?
     @State private var nowPlaying = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 50) {
-                if let cur = audio.current {
-                    Button { nowPlaying = true } label: {
-                        HStack(spacing: 30) {
-                            TVImage(url: app.client?.albumArtURL(for: cur, width: 300)).frame(width: 110, height: 110).clipShape(RoundedRectangle(cornerRadius: 12))
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(audio.station.map { "Playing from \($0.name)" } ?? "Now playing").font(.sora(.caption)).foregroundStyle(Theme.violet)
-                                Text(cur.name ?? "").font(.sora(.headline))
-                                Text(cur.artistLine ?? "").foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill").font(.sora(.title))
-                        }.padding(26)
-                    }.buttonStyle(.card).padding(.horizontal, 80)
+            VStack(alignment: .leading, spacing: 56) {
+                Picker("Music", selection: $tab) {
+                    ForEach(TVMusicTab.allCases) { Text($0.rawValue).tag($0) }
                 }
-                // The DJ and stations.
-                ScrollView(.horizontal) {
-                    HStack(spacing: 40) {
-                        station("Huefin DJ", "Your music with a voice between sets", "waveform", [Theme.violet, Theme.red, Theme.orange]) { Stations.dj(libraryId: lib?.id) }
-                        station("Heavy Rotation", "Your most played", "flame.fill", [Theme.orange, Theme.red]) { Stations.heavyRotation(libraryId: lib?.id) }
-                        station("Favorites Mix", "Songs you've hearted", "heart.fill", [Theme.red, Theme.violet]) { Stations.favorites(libraryId: lib?.id) }
-                        station("Throwbacks", "Not played in a while", "clock.arrow.circlepath", [Theme.green, Theme.blue]) { Stations.throwbacks(libraryId: lib?.id) }
-                        station("Discover", "Never played yet", "sparkles", [Theme.yellow, Theme.green]) { Stations.discover(libraryId: lib?.id) }
-                    }.padding(.horizontal, 80).padding(.vertical, 30)
-                }.scrollClipDisabled()
-                if !albums.isEmpty {
-                    Text("Recently added albums").font(.sora(.headline)).padding(.horizontal, 80)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 200), spacing: 40)], spacing: 44) {
-                        ForEach(albums) { a in
-                            VStack(alignment: .leading, spacing: 8) {
-                                NavigationLink(value: a) { TVImage(url: app.client?.albumArtURL(for: a, width: 400)).frame(width: 200, height: 200) }.buttonStyle(.card)
-                                Text(a.name ?? "").font(.sora(.caption).bold()).lineLimit(1)
-                                Text(a.artistLine ?? "").font(.sora(.caption2)).foregroundStyle(.secondary).lineLimit(1)
-                            }.frame(width: 200)
-                        }
-                    }.padding(.horizontal, 80)
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 80)
+
+                if tab == .home {
+                    homeBody
+                } else if let lib {
+                    TVMusicLibraryGrid(library: lib, tab: tab) { start($0) }
                 }
-            }.padding(.vertical, 40)
+            }
+            .padding(.vertical, 40)
         }
         .itemDestinations()
         .fullScreenCover(isPresented: $nowPlaying) { TVNowPlaying().environment(\.colorScheme, .dark) }
         .task {
-            guard let c = app.client, albums.isEmpty else { return }
+            guard let c = app.client, !loaded else { return }
             let views = (try? await c.userViews()) ?? []
             lib = library ?? views.first { $0.collectionType == "music" }
-            guard let lib else { return }
-            albums = (try? await c.items(parentId: lib.id, types: "MusicAlbum", recursive: true, sortBy: "DateCreated", sortOrder: "Descending", start: 0, limit: 60).items) ?? []
+            home = await MusicHome.load(client: c, libraryId: lib?.id)
+            loaded = true
         }
     }
 
+    // MARK: Home
+
+    @ViewBuilder private var homeBody: some View {
+        // Hero: what's playing (so you can jump straight back in) or, on a fresh open, the DJ. Recents beside it.
+        HStack(alignment: .top, spacing: 50) {
+            VStack(spacing: 30) {
+                if let cur = audio.current {
+                    nowPlayingHero(cur)
+                    djButton(compact: true)
+                } else {
+                    djButton(compact: false)
+                }
+            }
+            .frame(width: 820)
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Jump back in").font(.sora(.title3).weight(.bold))
+                LazyVGrid(columns: [GridItem(.fixed(420), spacing: 30), GridItem(.fixed(420), spacing: 30)], spacing: 30) {
+                    Button { start(Stations.favorites(libraryId: lib?.id)) } label: {
+                        quickTile("Liked Songs", art: nil, colors: [Theme.red, Theme.violet], symbol: "heart.fill")
+                    }.buttonStyle(.card)
+                    ForEach(home.recent.prefix(5)) { item in
+                        NavigationLink(value: item) {
+                            quickTile(item.name ?? "", art: app.client?.albumArtURL(for: item, width: 240), colors: [], symbol: nil)
+                        }.buttonStyle(.card)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 80)
+
+        row("Your stations") {
+            station("Heavy Rotation", "Your most played", "flame.fill", [Theme.orange, Theme.red]) { Stations.heavyRotation(libraryId: lib?.id) }
+            station("Favorites Mix", "Songs you've hearted", "heart.fill", [Theme.red, Theme.violet]) { Stations.favorites(libraryId: lib?.id) }
+            station("Throwbacks", "Not played in a while", "clock.arrow.circlepath", [Theme.green, Theme.blue]) { Stations.throwbacks(libraryId: lib?.id) }
+            station("Discover", "Never played yet", "sparkles", [Theme.yellow, Theme.green]) { Stations.discover(libraryId: lib?.id) }
+            station("Shuffle All", "Your whole library", "shuffle", [Theme.blue, Theme.violet]) { Stations.shuffleAll(libraryId: lib?.id) }
+        }
+
+        if !home.mixes.isEmpty {
+            row("Made for you") {
+                ForEach(Array(home.mixes.enumerated()), id: \.element.id) { i, mix in
+                    VStack(alignment: .leading, spacing: 14) {
+                        Button { start(Stations.radio(name: mix.title, seedId: mix.seed.id)) } label: {
+                            ZStack(alignment: .bottomLeading) {
+                                TVImage(url: app.client?.imageURL(mix.seed.id, maxWidth: 600)).opacity(0.6)
+                                LinearGradient(colors: [mixColors(i).0.opacity(0.85), mixColors(i).1.opacity(0.95)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                Text(mix.title).font(.sora(.title3).weight(.heavy)).foregroundStyle(.white).lineLimit(2).padding(24)
+                                if starting == mix.title { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                            }
+                            .frame(width: 300, height: 300)
+                        }.buttonStyle(.card)
+                        Text(mix.subtitle).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(2).frame(width: 300, alignment: .leading)
+                    }
+                }
+            }
+        }
+
+        if !home.recentlyAdded.isEmpty {
+            row("Recently added") {
+                ForEach(home.recentlyAdded) { album in albumCard(album) }
+            }
+        }
+
+        if !home.topArtistItems.isEmpty {
+            row("Your top artists") {
+                ForEach(home.topArtistItems) { artist in
+                    VStack(spacing: 14) {
+                        NavigationLink(value: artist) {
+                            TVImage(url: app.client?.imageURL(artist.id, maxWidth: 400)).frame(width: 220, height: 220)
+                        }
+                        .buttonStyle(.card).clipShape(Circle())
+                        Text(artist.name ?? "").font(.sora(.caption).bold()).lineLimit(1).frame(width: 220)
+                    }
+                }
+            }
+        }
+
+        if !home.genres.isEmpty {
+            row("Genres") {
+                ForEach(home.genres) { genre in
+                    let name = "\(genre.name ?? "Genre") Radio"
+                    Button { start(Stations.radio(name: name, seedId: genre.id)) } label: {
+                        HStack {
+                            Text(genre.name ?? "").font(.sora(.headline).weight(.heavy)).lineLimit(1)
+                            Spacer()
+                            if starting == name { ProgressView() } else { Image(systemName: "dot.radiowaves.left.and.right") }
+                        }
+                        .foregroundStyle(.white).padding(28).frame(width: 360, height: 130)
+                        .background(TVMusicLibraryGrid.genreGradient(genre.name ?? ""))
+                    }.buttonStyle(.card)
+                }
+            }
+        }
+
+        if !loaded { ProgressView().frame(maxWidth: .infinity) }
+    }
+
+    private func nowPlayingHero(_ cur: BaseItem) -> some View {
+        Button { nowPlaying = true } label: {
+            HStack(spacing: 36) {
+                TVImage(url: app.client?.albumArtURL(for: cur, width: 500)).frame(width: 240, height: 240)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(audio.station.map { "PLAYING FROM \($0.name.uppercased())" } ?? "NOW PLAYING")
+                        .font(.sora(.caption).weight(.heavy)).foregroundStyle(Theme.violet).lineLimit(1)
+                    Text(cur.name ?? "").font(.sora(.title2).weight(.heavy)).lineLimit(2)
+                    Text(cur.artistLine ?? "").font(.sora(.headline)).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Label(audio.isPlaying ? "Jump back in" : "Resume", systemImage: audio.isPlaying ? "waveform" : "play.fill")
+                        .font(.sora(.headline).weight(.bold))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(30).frame(width: 820, height: 300, alignment: .leading)
+            .background(LinearGradient(colors: [Theme.card, Theme.violet.opacity(0.35)], startPoint: .leading, endPoint: .trailing))
+        }.buttonStyle(.card)
+    }
+
+    /// The Huefin DJ card: big on a fresh open, a slim bar once something's already playing.
+    private func djButton(compact: Bool) -> some View {
+        let busy = starting == "Huefin DJ"
+        let live = audio.station?.name == "Huefin DJ"
+        return Button { start(Stations.dj(libraryId: lib?.id)) } label: {
+            ZStack(alignment: .bottomLeading) {
+                LinearGradient(colors: [Theme.violet, Theme.red, Theme.orange], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Image(systemName: "waveform").font(.system(size: compact ? 90 : 260, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.18)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).padding(.trailing, 40)
+                VStack(alignment: .leading, spacing: compact ? 4 : 12) {
+                    Text("HUEFIN DJ").font(.sora(.caption).weight(.heavy)).opacity(0.85)
+                    Text(live ? "The DJ is on" : (compact ? "Switch to the DJ" : "Your music, with a voice between sets"))
+                        .font(.sora(compact ? .headline : .title2).weight(.heavy)).lineLimit(2)
+                    if !compact {
+                        Label(busy ? "Starting…" : "Start the DJ", systemImage: "play.fill")
+                            .font(.sora(.headline).weight(.bold)).padding(.horizontal, 28).padding(.vertical, 14)
+                            .background(.white.opacity(0.22), in: Capsule()).padding(.top, 16)
+                    }
+                }
+                .foregroundStyle(.white).padding(compact ? 26 : 44)
+                if busy && compact { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            }
+            .frame(width: 820, height: compact ? 130 : 460)
+        }.buttonStyle(.card)
+    }
+
+    private func quickTile(_ title: String, art: URL?, colors: [Color], symbol: String?) -> some View {
+        HStack(spacing: 20) {
+            ZStack {
+                if let art { TVImage(url: art) } else { LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing) }
+                if let symbol { Image(systemName: symbol).font(.sora(.title3)).foregroundStyle(.white) }
+            }
+            .frame(width: 110, height: 110).clipped()
+            Text(title).font(.sora(.callout).weight(.bold)).lineLimit(2).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .frame(width: 420, height: 110)
+        .background(Theme.card)
+    }
+
+    private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.sora(.title3).weight(.bold)).padding(.horizontal, 80)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 40) { content() }
+                    .padding(.horizontal, 80).padding(.vertical, 30)
+            }
+            .scrollClipDisabled()
+        }
+    }
+
+    private func albumCard(_ a: BaseItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            NavigationLink(value: a) { TVImage(url: app.client?.albumArtURL(for: a, width: 400)).frame(width: 240, height: 240) }.buttonStyle(.card)
+            Text(a.name ?? "").font(.sora(.caption).bold()).lineLimit(1)
+            Text(a.artistLine ?? "").font(.sora(.caption2)).foregroundStyle(.secondary).lineLimit(1)
+        }.frame(width: 240)
+    }
+
     private func station(_ title: String, _ sub: String, _ icon: String, _ colors: [Color], make: @escaping () -> Station) -> some View {
-        Button {
-            guard let c = app.client else { return }
-            Task { await audio.play(station: make(), client: c); nowPlaying = true }
-        } label: {
+        Button { start(make()) } label: {
             VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: icon).font(.sora(.title2))
+                HStack {
+                    Image(systemName: icon).font(.sora(.title2))
+                    Spacer()
+                    if starting == title { ProgressView() }
+                }
                 Spacer()
                 Text(title).font(.sora(.headline).weight(.heavy))
                 Text(sub).font(.sora(.caption)).opacity(0.8)
             }
-            .foregroundStyle(Theme.ink).padding(22).frame(width: 320, height: 180, alignment: .leading)
+            .foregroundStyle(Theme.ink).padding(26).frame(width: 340, height: 200, alignment: .leading)
             .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
         }.buttonStyle(.card)
+    }
+
+    private func mixColors(_ i: Int) -> (Color, Color) {
+        [(Theme.blue, Theme.violet), (Theme.green, Theme.blue), (Theme.red, Theme.violet), (Theme.orange, Theme.red)][i % 4]
+    }
+
+    private func start(_ station: Station) {
+        guard let c = app.client, starting == nil else { return }
+        starting = station.name
+        Task {
+            await audio.play(station: station, client: c)
+            starting = nil
+            if audio.current != nil { nowPlaying = true }
+        }
+    }
+}
+
+enum TVMusicTab: String, CaseIterable, Identifiable {
+    case home = "Home", albums = "Albums", artists = "Artists", songs = "Songs", playlists = "Playlists", genres = "Genres"
+    var id: String { rawValue }
+}
+
+/// One library tab on Apple TV: a big poster grid (or a song list), loading more as you scroll.
+struct TVMusicLibraryGrid: View {
+    let library: BaseItem
+    let tab: TVMusicTab
+    let startStation: (Station) -> Void
+    @Environment(AppState.self) private var app
+    @State private var items: [BaseItem] = []
+    @State private var total = Int.max
+    @State private var loading = false
+
+    var body: some View {
+        Group {
+            switch tab {
+            case .songs:
+                VStack(alignment: .leading, spacing: 30) {
+                    HStack(spacing: 30) {
+                        Button { startStation(Stations.shuffleAll(libraryId: library.id)) } label: { Label("Shuffle all", systemImage: "shuffle").padding(.horizontal, 20) }
+                    }
+                    LazyVStack(spacing: 8) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { i, song in
+                            Button { AudioPlayer.shared.play(items, startAt: i, client: app.client) } label: {
+                                HStack(spacing: 24) {
+                                    TVImage(url: app.client?.albumArtURL(for: song, width: 120)).frame(width: 70, height: 70).clipShape(RoundedRectangle(cornerRadius: 8))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(song.name ?? "").font(.sora(.callout).weight(.semibold)).lineLimit(1)
+                                        Text([song.artistLine, song.album].compactMap { $0 }.joined(separator: " · ")).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    Spacer()
+                                }
+                            }
+                            .onAppear { if song.id == items.last?.id { Task { await loadMore() } } }
+                        }
+                    }
+                }
+                .padding(.horizontal, 80)
+            case .genres:
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 360, maximum: 360), spacing: 40)], spacing: 40) {
+                    ForEach(items) { genre in
+                        Button { startStation(Stations.radio(name: "\(genre.name ?? "Genre") Radio", seedId: genre.id)) } label: {
+                            Text(genre.name ?? "").font(.sora(.headline).weight(.heavy)).lineLimit(1).foregroundStyle(.white)
+                                .padding(28).frame(width: 360, height: 160, alignment: .bottomLeading)
+                                .background(Self.genreGradient(genre.name ?? ""))
+                        }.buttonStyle(.card)
+                    }
+                }
+                .padding(.horizontal, 80)
+            default:
+                let round = tab == .artists
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 240, maximum: 240), spacing: 40)], spacing: 50) {
+                    ForEach(items) { item in
+                        VStack(alignment: round ? .center : .leading, spacing: 10) {
+                            NavigationLink(value: item) {
+                                TVImage(url: round ? app.client?.imageURL(item.id, maxWidth: 400) : app.client?.albumArtURL(for: item, width: 400))
+                                    .frame(width: 240, height: 240)
+                            }
+                            .buttonStyle(.card)
+                            .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 12)))
+                            Text(item.name ?? "").font(.sora(.caption).bold()).lineLimit(1)
+                            if !round { Text(item.artistLine ?? "").font(.sora(.caption2)).foregroundStyle(.secondary).lineLimit(1) }
+                        }
+                        .frame(width: 240)
+                        .onAppear { if item.id == items.last?.id { Task { await loadMore() } } }
+                    }
+                }
+                .padding(.horizontal, 80)
+            }
+            if loading { ProgressView().frame(maxWidth: .infinity) }
+        }
+        .task(id: tab) { items = []; total = .max; await loadMore() }
+    }
+
+    private func loadMore() async {
+        guard let client = app.client, !loading, items.count < total else { return }
+        loading = true
+        defer { loading = false }
+        let start = String(items.count)
+        var r: ItemsResult?
+        switch tab {
+        case .albums:
+            r = try? await client.browse(["parentId": library.id, "includeItemTypes": "MusicAlbum", "recursive": "true", "sortBy": "SortName", "startIndex": start, "limit": "100"])
+        case .artists:
+            r = try? await client.get("Artists/AlbumArtists", query: ["userId": client.userId, "parentId": library.id, "sortBy": "SortName",
+                                                                      "startIndex": start, "limit": "100", "fields": "PrimaryImageAspectRatio"])
+        case .songs:
+            r = try? await client.browse(["parentId": library.id, "includeItemTypes": "Audio", "recursive": "true",
+                                          "sortBy": "Album,ParentIndexNumber,IndexNumber,SortName", "startIndex": start, "limit": "200"])
+        case .playlists:
+            r = try? await client.browse(["includeItemTypes": "Playlist", "recursive": "true", "mediaTypes": "Audio", "sortBy": "SortName", "startIndex": start, "limit": "100"])
+        case .genres:
+            if items.isEmpty { let g = (try? await client.musicGenres(parentId: library.id)) ?? []; items = g; total = g.count }
+            return
+        case .home:
+            return
+        }
+        guard let r else { total = items.count; return }
+        items += r.items
+        total = r.totalRecordCount ?? items.count
+    }
+
+    static func genreGradient(_ name: String) -> LinearGradient {
+        let hue = Double(abs(name.unicodeScalars.reduce(0) { $0 &* 31 &+ Int($1.value) } % 360)) / 360
+        return LinearGradient(colors: [Color(hue: hue, saturation: 0.75, brightness: 0.75),
+                                       Color(hue: (hue + 0.08).truncatingRemainder(dividingBy: 1), saturation: 0.8, brightness: 0.5)],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 
@@ -95,13 +380,13 @@ struct TVAlbumView: View {
                     Button { audio.play(tracks, shuffle: true, client: app.client) } label: { Label("Shuffle", systemImage: "shuffle") }.hueAction()
                     Button { if let c = app.client { Task { await audio.play(station: Stations.radio(name: "\(album.name ?? "Album") Radio", seedId: album.id), client: c) } } } label: { Image(systemName: "dot.radiowaves.left.and.right") }.hueAction()
                 }
-            }.frame(width: 420)
+            }.frame(width: 540, alignment: .leading)   // room for Play, Shuffle and Radio side by side under the cover
             List {
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { n, t in
                     Button { audio.play(tracks, startAt: n, client: app.client) } label: {
                         HStack {
-                            Text(t.indexNumber.map(String.init) ?? "").foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
-                            Text(t.name ?? "")
+                            Text(t.trackNumber.map(String.init) ?? "").foregroundStyle(.secondary).frame(width: 50, alignment: .leading)
+                            Text(t.trackTitle)
                             Spacer()
                             Text(t.runtimeText ?? "").foregroundStyle(.secondary)
                         }
@@ -147,94 +432,167 @@ struct TVArtistView: View {
 struct TVNowPlaying: View {
     @Environment(AppState.self) private var app
     @Environment(AudioPlayer.self) private var audio
+    @Environment(\.dismiss) private var dismiss
     @State private var lyrics: Lyrics?
+    @State private var showLyrics = true
+    @State private var showQueue = false
+    @State private var quality: AudioQuality?
     @FocusState private var focused: Control?
-    private enum Control: Hashable { case previous, playPause, next, stop }
+    private enum Control: Hashable { case shuffle, previous, playPause, next, repeatMode, heart, lyrics, queue }
 
     var body: some View {
         ZStack {
             if let cur = audio.current {
-                TVImage(url: app.client?.albumArtURL(for: cur, width: 600)).blur(radius: 80).opacity(0.5).ignoresSafeArea()
-                LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-                if let lyrics {
-                    HStack(alignment: .center, spacing: 90) {
-                        VStack(alignment: .leading, spacing: 26) {
-                            artwork(cur, size: 440)
-                            details(cur)
+                // The artwork's colours, blurred, behind everything.
+                TVImage(url: app.client?.albumArtURL(for: cur, width: 600))
+                    .scaleEffect(1.4).blur(radius: 90).opacity(0.75).ignoresSafeArea()
+                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.55), .black.opacity(0.92)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    if showLyrics, let lyrics {
+                        HStack(alignment: .top, spacing: 90) {
+                            VStack(alignment: .leading, spacing: 22) {
+                                artwork(cur, size: 420)
+                                Text(cur.trackTitle).font(.system(size: 42, weight: .heavy)).lineLimit(2)
+                                Text(cur.artistLine ?? "").font(.sora(.title3)).foregroundStyle(.secondary).lineLimit(1)
+                                if let quality { badges(quality) }
+                            }
+                            .frame(width: 520, alignment: .leading)
+                            LyricsView(lyrics: lyrics, time: audio.currentTime, duration: audio.duration, fontSize: 52, lineSpacing: 28)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                        .frame(width: 640, alignment: .leading)
-                        LyricsView(lyrics: lyrics, time: audio.currentTime, duration: audio.duration, fontSize: 40, lineSpacing: 26)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 100).padding(.top, 70)
+                    } else {
+                        HStack(alignment: .center, spacing: 90) {
+                            artwork(cur, size: 580)
+                            details(cur).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, 110).padding(.top, 80)
+                        .frame(maxHeight: .infinity)
                     }
-                    .padding(.horizontal, 100).padding(.vertical, 60)
-                } else {
-                    HStack(spacing: 90) {
-                        artwork(cur, size: 560)
-                        details(cur).frame(maxWidth: 900, alignment: .leading)
-                    }
-                    .padding(.horizontal, 100)
+                    progress.padding(.horizontal, 110).padding(.top, 20)
+                    transport.padding(.top, 26).padding(.bottom, 50)
                 }
+
+                if showQueue { queuePanel.transition(.move(edge: .trailing)) }
             } else {
                 Text("Nothing playing").font(.sora(.title2)).foregroundStyle(.secondary)
             }
         }
+        .animation(.easeInOut(duration: 0.35), value: showQueue)
+        .animation(.easeInOut(duration: 0.35), value: showLyrics)
+        .animation(.easeInOut(duration: 0.4), value: audio.djLine)
         .background(Theme.background.ignoresSafeArea())
         .onPlayPauseCommand { audio.togglePlay() }
-        .task(id: audio.current?.id) { await loadLyrics() }
+        // Menu/Back closes the queue panel first; otherwise it leaves Now Playing. The music keeps going —
+        // AudioPlayer lives for the whole app, so you can browse Music, the rest of Huefin, or the Apple TV Home screen.
+        .onExitCommand {
+            if showQueue { showQueue = false; focused = .queue } else { dismiss() }
+        }
+        .task(id: audio.current?.id) { await loadDetails() }
         .onAppear { focused = .playPause }
     }
 
     private func artwork(_ cur: BaseItem, size: CGFloat) -> some View {
         TVImage(url: app.client?.albumArtURL(for: cur, width: 1000))
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 26))
-            .shadow(color: .black.opacity(0.45), radius: 30, y: 14)
+            .clipShape(RoundedRectangle(cornerRadius: 28))
+            .shadow(color: .black.opacity(0.55), radius: 40, y: 20)
             .scaleEffect(audio.isPlaying ? 1 : 0.94)
             .animation(.spring(response: 0.5, dampingFraction: 0.75), value: audio.isPlaying)
     }
 
     private func details(_ cur: BaseItem) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if let s = audio.station { Text("Playing from \(s.name)").font(.sora(.callout).weight(.semibold)).foregroundStyle(Theme.violet) }
-            Text(cur.name ?? "").font(.system(size: 46, weight: .heavy)).lineLimit(2)
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 16) {
+                if let s = audio.station {
+                    Label("PLAYING FROM \(s.name.uppercased())", systemImage: "waveform")
+                        .font(.sora(.caption).weight(.heavy))
+                        .padding(.horizontal, 20).padding(.vertical, 10)
+                        .background(Theme.violet.opacity(0.32), in: Capsule())
+                }
+                if let quality { badges(quality) }
+            }
+            Text(cur.trackTitle).font(.system(size: 72, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.7)
             if let artist = cur.artistLine, !artist.isEmpty {
-                Text(artist).font(.sora(.title3)).foregroundStyle(.secondary).lineLimit(1)
+                Text(artist).font(.sora(.title2).weight(.semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
             }
-            if let album = cur.album, !album.isEmpty {
-                Text(album).font(.sora(.headline)).foregroundStyle(.tertiary).lineLimit(1)
+            let albumLine = [cur.album, cur.productionYear.map(String.init)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            if !albumLine.isEmpty {
+                Text(albumLine).font(.sora(.headline)).foregroundStyle(.secondary).lineLimit(1)
             }
+            // What the DJ just said; it fades away once it's been said.
             if let line = audio.djLine {
-                HStack(alignment: .top, spacing: 14) { Image(systemName: "mic.fill").foregroundStyle(Theme.violet); Text(line).lineLimit(3) }
-                    .font(.sora(.callout))
-                    .padding(22).background(Theme.card, in: RoundedRectangle(cornerRadius: 20))
+                HStack(alignment: .top, spacing: 18) {
+                    Image(systemName: "mic.fill").font(.system(size: 22, weight: .bold))
+                        .frame(width: 52, height: 52)
+                        .background(LinearGradient(colors: [Theme.violet, Theme.red], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                    Text(line).font(.sora(.callout)).lineLimit(3)
+                }
+                .padding(24)
+                .background(Theme.card.opacity(0.8), in: RoundedRectangle(cornerRadius: 24))
+                .transition(.opacity)
+                .padding(.top, 8)
             }
-            progress.padding(.top, 8)
-            HStack(spacing: 36) {
-                Button { audio.previous() } label: { Image(systemName: "backward.fill") }.hueAction()
-                    .focused($focused, equals: .previous)
-                Button { audio.togglePlay() } label: { Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill") }
-                    .hueAction(primary: true, hue: Theme.violet)
-                    .focused($focused, equals: .playPause)
-                Button { audio.next() } label: { Image(systemName: "forward.fill") }.hueAction()
-                    .disabled(!audio.hasNext)
-                    .focused($focused, equals: .next)
-                Button { audio.stop() } label: { Image(systemName: "stop.fill") }.hueAction()
-                    .focused($focused, equals: .stop)
+        }
+    }
+
+    private func badges(_ q: AudioQuality) -> some View {
+        HStack(spacing: 12) {
+            if let b = q.badge {
+                Text(b).font(.sora(.caption).weight(.heavy))
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .overlay(Capsule().stroke(.white.opacity(0.45), lineWidth: 2))
             }
+            if let d = q.detail {
+                Text(d).font(.sora(.caption).weight(.bold))
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(.white.opacity(0.12), in: Capsule())
+            }
+        }
+    }
+
+    private var transport: some View {
+        let fav = audio.current.map { audio.isFavorite($0) } ?? false
+        return HStack(spacing: 30) {
+            Button { audio.toggleShuffle() } label: { Image(systemName: "shuffle").foregroundStyle(audio.isShuffled ? Theme.green : .white) }
+                .hueAction().focused($focused, equals: .shuffle)
+            Button { audio.previous() } label: { Image(systemName: "backward.fill") }
+                .hueAction().focused($focused, equals: .previous)
+            Button { audio.togglePlay() } label: { Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill") }
+                .hueAction(primary: true, hue: Theme.violet).focused($focused, equals: .playPause)
+            Button { audio.next() } label: { Image(systemName: "forward.fill") }
+                .hueAction().disabled(!audio.hasNext).focused($focused, equals: .next)
+            Button { audio.cycleRepeat() } label: {
+                Image(systemName: audio.repeatMode == .one ? "repeat.1" : "repeat").foregroundStyle(audio.repeatMode == .off ? .white : Theme.green)
+            }
+            .hueAction().focused($focused, equals: .repeatMode)
+            Spacer().frame(width: 40)
+            Button { if let c = audio.current { audio.toggleFavorite(c) } } label: {
+                Image(systemName: fav ? "heart.fill" : "heart").foregroundStyle(fav ? Theme.red : .white)
+            }
+            .hueAction().focused($focused, equals: .heart)
+            if lyrics != nil {
+                Button { showLyrics.toggle() } label: { Label("Lyrics", systemImage: "quote.bubble") }
+                    .hueAction(primary: showLyrics, hue: Theme.violet).focused($focused, equals: .lyrics)
+            }
+            Button { showQueue = true } label: { Label("Up Next", systemImage: "list.bullet") }
+                .hueAction().focused($focused, equals: .queue)
         }
     }
 
     private var progress: some View {
         let total = max(audio.duration, 0)
         let now = min(max(0, audio.currentTime), total > 0 ? total : max(0, audio.currentTime))
-        return VStack(spacing: 10) {
+        return VStack(spacing: 12) {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.22))
-                    Capsule().fill(Theme.violet).frame(width: total > 0 ? max(8, g.size.width * CGFloat(now / total)) : 0)
+                    Capsule().fill(Color.white).frame(width: total > 0 ? max(10, g.size.width * CGFloat(now / total)) : 0)
                 }
             }
-            .frame(height: 8)
+            .frame(height: 10)
             HStack {
                 Text(Self.clock(now))
                 Spacer()
@@ -245,17 +603,62 @@ struct TVNowPlaying: View {
         }
     }
 
+    /// Up Next slides in from the right; pick a song to jump to it.
+    private var queuePanel: some View {
+        HStack {
+            Spacer()
+            VStack(alignment: .leading, spacing: 24) {
+                Text("Up Next").font(.sora(.title2).weight(.heavy))
+                if let s = audio.station {
+                    Text("Playing from \(s.name). Keeps going with more music.").font(.sora(.callout)).foregroundStyle(.secondary)
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(audio.upcoming) { entry in
+                            Button { audio.jump(to: entry); showQueue = false } label: {
+                                HStack(spacing: 22) {
+                                    TVImage(url: app.client?.albumArtURL(for: entry.item, width: 160)).frame(width: 80, height: 80)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(entry.item.trackTitle).font(.sora(.callout).weight(.semibold)).lineLimit(1)
+                                        Text(entry.item.artistLine ?? "").font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    Spacer()
+                                }
+                            }
+                        }
+                        if audio.upcoming.isEmpty {
+                            Text("Nothing queued after this song.").foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 20)
+                }
+                Button(role: .destructive) { audio.stop() } label: { Label("Stop music", systemImage: "stop.fill") }
+            }
+            .padding(60)
+            .frame(width: 820)
+            .frame(maxHeight: .infinity)
+            .background(.ultraThinMaterial)
+        }
+        .ignoresSafeArea()
+    }
+
     private static func clock(_ s: Double) -> String {
         let t = Int(max(0, s))
         return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
     }
 
-    private func loadLyrics() async {
+    private func loadDetails() async {
         lyrics = nil
-        guard let cur = audio.current, !cur.isAudiobook, let client = app.client else { return }
-        let found = await client.lyrics(itemId: cur.id)
+        guard let cur = audio.current else { return }
+        quality = AudioQuality(item: cur)
+        guard !cur.isAudiobook, let client = app.client else { return }
+        async let foundLyrics = client.lyrics(itemId: cur.id)
+        async let full = try? await client.item(cur.id)
+        let (l, f) = await (foundLyrics, full)
         guard !Task.isCancelled, audio.current?.id == cur.id else { return }
-        withAnimation(.easeInOut(duration: 0.3)) { lyrics = found }
+        withAnimation(.easeInOut(duration: 0.3)) { lyrics = l }
+        if let f, let q = AudioQuality(item: f) { quality = q }
     }
 }
 
@@ -415,6 +818,11 @@ struct TVSettingsView: View {
                 Button("Check connection") { Task { await app.recheckConnection() } }
             }
             Section("About") {
+                if let c = app.client {
+                    NavigationLink { FeedbackView(client: c) } label: {
+                        Label("Send feedback", systemImage: "bubble.left.and.text.bubble.right")
+                    }
+                }
                 NavigationLink { TVLicensesView() } label: {
                     Label("Open-source licences", systemImage: "doc.text")
                 }

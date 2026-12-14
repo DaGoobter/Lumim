@@ -1,4 +1,4 @@
-> **Licence:** Huefin is © 2026 DaGoobter, all rights reserved: you may read the code here, but not copy, build, share or sell it without permission (see [LICENSE](LICENSE)). The open-source parts it uses keep their own licences (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
+> **Licence:** Huefin is © 2026 DaGoobter under the PolyForm Noncommercial 1.0.0 licence: anyone may read, build and use it for noncommercial purposes, nobody may sell it, and the Huefin name and logo are reserved (see [LICENSE](LICENSE)). The open-source parts it uses keep their own licences (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
 
 # Lumen: a Jellyfin client (v0.1 test build)
 

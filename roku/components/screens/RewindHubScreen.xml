@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Huefin Rewind: this year's Rewind (December and January), past years, and the sharing switch. -->
+<component name="RewindHubScreen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" />
+    <field id="action" type="assocarray" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/lib/util.brs" />
+  <script type="text/brightscript" uri="RewindHubScreen.brs" />
+  <children>
+    <Label text="Huefin Rewind" translation="[60,60]" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="44" /></Label>
+    <ButtonGroup id="buttons" translation="[60,160]" minWidth="900" buttonHeight="72" textColor="0xF6F4FFFF" focusedTextColor="0x07060FFF" focusBitmapUri="pkg:/images/fill.9.png" focusFootprintBitmapUri="pkg:/images/focus.9.png" iconUri="" focusedIconUri=""><Font role="textFont" uri="pkg:/fonts/Sora-SemiBold.ttf" size="24" /><Font role="focusedTextFont" uri="pkg:/fonts/Sora-Bold.ttf" size="24" /></ButtonGroup>
+    <Label id="note" translation="[60,760]" width="1400" wrap="true" color="0x8D88A3FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="22" /></Label>
+  </children>
+</component>

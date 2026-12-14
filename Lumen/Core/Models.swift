@@ -92,6 +92,7 @@ struct MediaStream: Codable {
     let height: Int?
     let bitRate: Int?
     let bitDepth: Int?
+    var sampleRate: Int? = nil
     let videoRange: String?
     let videoRangeType: String?
     let dvProfile: Int?
@@ -251,6 +252,16 @@ extension BaseItem {
     var isPlayable: Bool { ["Movie", "Episode", "Video", "MusicVideo", "TvChannel"].contains(type ?? "") }
     var isLiveChannel: Bool { type == "TvChannel" }
     var isAudio: Bool { type == "Audio" || type == "AudioBook" }
+
+    /// "13. Company Pt. 4" style names (what the server shows when it couldn't read a file's tags).
+    private var numberedName: (Int, String)? {
+        guard let name, let m = name.firstMatch(of: #/^(\d{1,3})\s*[.\-_)]\s*(.+)$/#) else { return nil }
+        return Int(m.1).map { ($0, String(m.2)) }
+    }
+    /// Track number, falling back to the number at the start of the file name when the tags weren't read.
+    var trackNumber: Int? { indexNumber ?? numberedName?.0 }
+    /// Song title without a leading "13. " when the server only had the file name.
+    var trackTitle: String { indexNumber == nil ? (numberedName?.1 ?? name ?? "") : (name ?? "") }
     var isAudiobook: Bool { type == "AudioBook" }
     var isBook: Bool { type == "Book" }
     var artistLine: String? { albumArtist ?? artists?.first }

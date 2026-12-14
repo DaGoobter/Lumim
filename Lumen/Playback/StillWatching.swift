@@ -2,12 +2,14 @@ import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-/// "Are you still watching?": after 3 episodes have started by themselves in a row, or 3 hours of live TV, with
-/// nobody touching the screen or the remote, Huefin asks. With no answer in 60 seconds playback stops properly
+/// "Are you still watching?": after 3 episodes have started by themselves in a row AND at least 2 hours with nobody
+/// touching the screen or the remote (or 3 hours of live TV), Huefin asks, as the next episode starts. With no answer in 60 seconds playback stops properly
 /// (the server is told, a live tuner is let go) instead of streaming to an empty room all night.
 @MainActor @Observable
 final class StillWatching {
     static let episodesInARow = 3
+    /// …and this long without any input, so a run of short sitcoms doesn't trigger it after an hour.
+    static let idleLimit: TimeInterval = 2 * 60 * 60
     static let liveLimit: TimeInterval = 3 * 60 * 60
     static let answerSeconds = 60
 
@@ -24,6 +26,10 @@ final class StillWatching {
     @ObservationIgnored var onAsk: (() -> Void)?
     /// For the playback diary.
     @ObservationIgnored var onNote: ((String) -> Void)?
+    /// Takes the question box off screen, then calls back (Apple TV's alert). It has to be gone before the player
+    /// closes: on tvOS a close aimed at the player while a box is showing only closes the box, which left the player
+    /// stopped on a frozen frame that Back could no longer leave.
+    @ObservationIgnored var dismissQuestion: ((@escaping () -> Void) -> Void)?
 
     /// Someone touched the screen or pressed the remote: they're here.
     func userActed() {
@@ -34,7 +40,9 @@ final class StillWatching {
     /// The next episode started by itself (Up Next countdown, credits skipped, or the end of the last one).
     func episodeAutoplayed() {
         autoEpisodes += 1
-        if autoEpisodes >= Self.episodesInARow { ask("\(autoEpisodes) episodes in a row started by themselves") }
+        if autoEpisodes >= Self.episodesInARow, Date().timeIntervalSince(lastInput) >= Self.idleLimit {
+            ask("\(autoEpisodes) episodes in a row started by themselves, no input for 2 hours")
+        }
     }
 
     /// Called regularly during playback; asks after 3 hours of live TV with no input.
@@ -59,7 +67,12 @@ final class StillWatching {
                 self.onNote?("no answer within \(Self.answerSeconds) s: stopping playback")
                 self.secondsLeft = nil
                 self.countdown = nil
-                self.onTimeout?()
+                if let dismiss = self.dismissQuestion {
+                    self.dismissQuestion = nil
+                    dismiss { [weak self] in self?.onTimeout?() }
+                } else {
+                    self.onTimeout?()
+                }
                 return
             }
         }
@@ -69,6 +82,7 @@ final class StillWatching {
     func keepWatching() {
         countdown?.cancel()
         countdown = nil
+        dismissQuestion = nil
         if isAsking { onNote?("still watching: continue") }
         secondsLeft = nil
         userActed()
@@ -78,6 +92,7 @@ final class StillWatching {
     func stopNow() {
         countdown?.cancel()
         countdown = nil
+        dismissQuestion = nil
         secondsLeft = nil
         onNote?("still watching: stop chosen")
         onTimeout?()
@@ -87,6 +102,7 @@ final class StillWatching {
     func cancel() {
         countdown?.cancel()
         countdown = nil
+        dismissQuestion = nil
         secondsLeft = nil
     }
 }
@@ -230,6 +246,9 @@ enum StillWatchingAlert {
             Task { @MainActor in watching.stopNow() }
         })
         alert.preferredAction = alert.actions.first
+        watching.dismissQuestion = { [weak alert] done in
+            if let alert, alert.presentingViewController != nil { alert.dismiss(animated: false, completion: done) } else { done() }
+        }
         top.present(alert, animated: true)
         // Count down in the alert; take it away if the question ends some other way (timed out, player closed).
         Task { @MainActor [weak alert] in
