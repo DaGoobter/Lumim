@@ -13,7 +13,7 @@ Each app also lists these, with the full licence texts, in **Settings → Open-s
 - [Roku](#roku)
 - [LG TVs (webOS)](#lg-tvs-webos)
 - Android: [android/THIRD-PARTY-NOTICES.md](android/THIRD-PARTY-NOTICES.md)
-- Windows (desktop): [desktop/THIRD-PARTY-NOTICES.md](desktop/THIRD-PARTY-NOTICES.md)
+- Windows and Linux: [apps/desktop/THIRD-PARTY-NOTICES.md](apps/desktop/THIRD-PARTY-NOTICES.md)
 
 The full licence texts bundled in the iPhone, iPad and Apple TV apps are in [Lumen/Licenses](Lumen/Licenses).
 

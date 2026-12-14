@@ -76,7 +76,7 @@ done
 # --- Record what's inside: versions, licences and where each part's source is ---
 {
     echo "Huefin Engine for Windows (libmpv), LGPL build"
-    echo "Built $(date -u +%Y-%m-%dT%H:%MZ) by desktop/packaging/build-libmpv.sh in MSYS2 UCRT64."
+    echo "Built $(date -u +%Y-%m-%dT%H:%MZ) by apps/desktop/packaging/build-libmpv.sh in MSYS2 UCRT64."
     echo
     echo "mpv $MPV_VERSION   source: https://github.com/mpv-player/mpv/archive/refs/tags/v$MPV_VERSION.tar.gz"
     echo "  meson options: ${MPV_FLAGS[*]}"

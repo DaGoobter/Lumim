@@ -153,9 +153,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            desktop/libmpv-out
-            desktop/libmpv-sources
-          key: libmpv-lgpl-${{ hashFiles('desktop/packaging/build-libmpv.sh') }}
+            apps/desktop/libmpv-out
+            apps/desktop/libmpv-sources
+          key: libmpv-lgpl-${{ hashFiles('apps/desktop/packaging/build-libmpv.sh') }}
 
       - name: Set up MSYS2 (to build the Huefin Engine)
         if: steps.mpvcache.outputs.cache-hit != 'true'
@@ -172,18 +172,18 @@ jobs:
         if: steps.mpvcache.outputs.cache-hit != 'true'
         shell: msys2 {0}
         run: |
-          rm -rf desktop/libmpv-out desktop/libmpv-sources
-          (cd desktop && bash packaging/build-libmpv.sh libmpv-out)
+          rm -rf apps/desktop/libmpv-out apps/desktop/libmpv-sources
+          (cd apps/desktop && bash packaging/build-libmpv.sh libmpv-out)
 
       - name: Verify LGPL Huefin Engine & stage resources/mpv
         shell: bash
         run: |
-          python desktop/packaging/verify-libmpv.py desktop/libmpv-out
+          python apps/desktop/packaging/verify-libmpv.py apps/desktop/libmpv-out
           rm -rf apps/desktop/src-tauri/resources/mpv
           mkdir -p apps/desktop/src-tauri/resources/mpv
-          cp desktop/libmpv-out/*.dll desktop/libmpv-out/LIBMPV-BUILD-INFO.txt apps/desktop/src-tauri/resources/mpv/
-          cp -r desktop/libmpv-out/licenses apps/desktop/src-tauri/resources/mpv/
-          (cd desktop/libmpv-sources && 7z a -tzip ../../Huefin-Engine-LGPL-sources.zip . > /dev/null)
+          cp apps/desktop/libmpv-out/*.dll apps/desktop/libmpv-out/LIBMPV-BUILD-INFO.txt apps/desktop/src-tauri/resources/mpv/
+          cp -r apps/desktop/libmpv-out/licenses apps/desktop/src-tauri/resources/mpv/
+          (cd apps/desktop/libmpv-sources && 7z a -tzip ../../../Huefin-Engine-LGPL-sources.zip . > /dev/null)
           cat > apps/desktop/src-tauri/tauri.windows.override.json <<EOF
           {
             "version": "${HUEFIN_VERSION}",
@@ -224,14 +224,6 @@ jobs:
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
           MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
         run: ./apps/desktop/packaging/make-msix.ps1 -AppDir dist-portable/Huefin -Version $env:HUEFIN_VERSION -Out Huefin.msix -IconPath apps/desktop/src-tauri/icons/icon.png
-
-      - name: Publish the preview installer (the "windows-tauri-preview" release)
-        if: github.ref == 'refs/heads/alex-tauri'
-        shell: bash
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          gh release view windows-tauri-preview >/dev/null 2>&1 || gh release create windows-tauri-preview --prerelease --title "Huefin for Windows (new app, preview)" --notes "Preview of the new Windows app (Rust + Tauri), from the alex-tauri branch."
-          gh release upload windows-tauri-preview target/release/bundle/nsis/*.exe Huefin.msix --clobber
 
       # main: this is the Windows app everyone downloads (the "windows-latest" release), with the Huefin Engine's
       # exact source code next to it (its LGPL licence asks for that).
@@ -314,6 +306,20 @@ jobs:
         run: |
           (cd apps/desktop && npx --yes @tauri-apps/cli@^2 build --bundles deb,appimage --config src-tauri/tauri.linux.override.json)
           ls -la target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage
+
+      # main: this is the Linux app everyone downloads (the "linux-latest" release).
+      - name: Publish to the linux-latest release
+        if: github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp target/release/bundle/deb/*.deb Huefin.deb
+          cp target/release/bundle/appimage/*.AppImage Huefin-x86_64.AppImage
+          gh release view linux-latest >/dev/null 2>&1 || gh release create linux-latest --prerelease --title "Huefin for Linux" --notes "The latest Huefin for Linux."
+          for old in $(gh release view linux-latest --json assets -q '.assets[].name'); do
+            case "$old" in Huefin.deb|Huefin-x86_64.AppImage) ;; *) gh release delete-asset linux-latest "$old" -y ;; esac
+          done
+          gh release upload linux-latest Huefin.deb Huefin-x86_64.AppImage --clobber
+          gh release edit linux-latest --title "Huefin for Linux ${HUEFIN_VERSION}" --notes "Ubuntu, Debian, Mint, Pop!_OS: download **Huefin.deb** and open it (or: sudo apt install ./Huefin.deb). Any other Linux (Fedora, Arch, Bazzite, SteamOS): download **Huefin-x86_64.AppImage**, make it executable and run it. Video and music need the mpv library: sudo apt install libmpv2 (Fedora/Bazzite: mpv-libs, Arch: mpv). On a Wayland desktop the app runs through XWayland; HDR and Dolby Vision videos open full screen in their own window so the screen can switch into HDR."
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4

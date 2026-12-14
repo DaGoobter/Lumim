@@ -23,11 +23,14 @@ pub fn configure_surface(
         .inner_size()
         .map(|s| (s.width.max(1), s.height.max(1)))
         .unwrap_or((1280, 720));
+    let native_wayland = super::display::app_is_native_wayland();
     VideoSurfaceConfig {
-        wid,
+        wid: if native_wayland { None } else { wid },
         use_child_hwnd_fallback,
         width,
         height,
+        hdr_own_window: super::display::wayland_session(),
+        own_window: native_wayland,
     }
 }
 

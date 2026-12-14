@@ -8,7 +8,7 @@ struct TVImage: View {
     var body: some View {
         Rectangle().fill(contentMode == .fill ? Theme.wash : .clear)
             .overlay {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
+                CachedImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
                     if let img = phase.image { img.resizable().aspectRatio(contentMode: contentMode) }
                 }
             }

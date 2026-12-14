@@ -17,7 +17,7 @@ repository ("the Software"), except the third-party components described below.
    example libraries, fonts and media software). Each of them is licensed under
    its own licence, not under this one. They are listed, with their licences,
    in THIRD-PARTY-NOTICES.md, in android/THIRD-PARTY-NOTICES.md and
-   desktop/THIRD-PARTY-NOTICES.md, and on the "Open-source licences" screen in
+   apps/desktop/THIRD-PARTY-NOTICES.md, and on the "Open-source licences" screen in
    each app's Settings.
 
    Nothing in this licence limits or restricts any right that those licences

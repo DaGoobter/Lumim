@@ -3,7 +3,7 @@ name: Build iOS app
 on:
   push:
     branches: [main]
-    paths-ignore: ['android/**', '.github/workflows/android.yml', 'desktop/**', '.github/workflows/windows.yml', 'HuefinTV/**', '.github/workflows/tvos.yml', 'apps/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'deny.toml', '.github/workflows/desktop-tauri.yml']
+    paths-ignore: ['android/**', '.github/workflows/android.yml', 'HuefinTV/**', '.github/workflows/tvos.yml', 'apps/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'deny.toml', '.github/workflows/desktop-tauri.yml']
   workflow_dispatch:
 
 permissions:

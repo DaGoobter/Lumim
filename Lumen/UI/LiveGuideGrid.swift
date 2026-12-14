@@ -141,7 +141,7 @@ struct LiveGuideGrid: View {
     private func logo(_ ch: BaseItem) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.wash)
-            AsyncImage(url: app.client?.imageURL(ch.id, maxWidth: 200, tag: ch.imageTag("primary"))) { phase in
+            CachedImage(url: app.client?.imageURL(ch.id, maxWidth: 200, tag: ch.imageTag("primary"))) { phase in
                 if case .success(let image) = phase {
                     image.resizable().scaledToFit().padding(8)
                 } else {

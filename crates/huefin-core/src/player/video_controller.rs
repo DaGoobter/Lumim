@@ -56,6 +56,24 @@ pub struct VideoSurfaceConfig {
     pub use_child_hwnd_fallback: bool,
     pub width: u32,
     pub height: u32,
+    /// Linux on a Wayland desktop: HDR and Dolby Vision videos play in mpv's own full-screen window, drawn
+    /// natively on Wayland, so the screen can switch into HDR. (A window embedded in the app goes through
+    /// XWayland, which has no HDR.) SDR videos still play inside the app.
+    pub hdr_own_window: bool,
+    /// Play in mpv's own window: set for every video when the app itself runs natively on Wayland, and
+    /// worked out per video from `hdr_own_window` otherwise.
+    pub own_window: bool,
+}
+
+/// True for HDR10, HDR10+, HLG and Dolby Vision (Jellyfin's VideoRange / VideoRangeType values).
+pub fn is_hdr_range(range: Option<&str>) -> bool {
+    match range {
+        Some(r) => {
+            let r = r.trim();
+            !r.is_empty() && !r.eq_ignore_ascii_case("SDR") && !r.eq_ignore_ascii_case("Unknown")
+        }
+        None => false,
+    }
 }
 
 #[derive(Default)]
@@ -128,6 +146,8 @@ pub struct VideoController {
     surface_host: std::sync::RwLock<Arc<dyn VideoSurfaceHost>>,
     attached_swapchain: AtomicUsize,
     active_fallback_mode: AtomicBool,
+    /// Whether the current mpv instance plays in its own window (see `VideoSurfaceConfig::own_window`).
+    active_own_window: AtomicBool,
     mpv_log_path: std::sync::Mutex<Option<PathBuf>>,
     shader_cache_dir: std::sync::Mutex<Option<PathBuf>>,
     mpv: Arc<std::sync::Mutex<Option<MpvInstance>>>,
@@ -166,10 +186,13 @@ impl VideoController {
                 use_child_hwnd_fallback: fallback,
                 width: 0,
                 height: 0,
+                hdr_own_window: false,
+                own_window: false,
             }),
             surface_host: std::sync::RwLock::new(Arc::new(NoopVideoSurfaceHost)),
             attached_swapchain: AtomicUsize::new(0),
             active_fallback_mode: AtomicBool::new(fallback),
+            active_own_window: AtomicBool::new(false),
             mpv_log_path: std::sync::Mutex::new(None),
             shader_cache_dir: std::sync::Mutex::new(None),
             mpv: Arc::new(std::sync::Mutex::new(None)),
@@ -251,6 +274,10 @@ impl VideoController {
 
     pub async fn set_surface(&self, cfg: VideoSurfaceConfig) {
         *self.surface.write().await = cfg.clone();
+        if self.active_own_window.load(Ordering::Relaxed) {
+            // mpv is in its own window: never pull it into the app's window mid-video.
+            return;
+        }
         if let Some(w) = cfg.wid
             && let Ok(guard) = self.mpv.lock()
             && let Some(mpv) = guard.as_ref()
@@ -662,8 +689,8 @@ impl VideoController {
         audio_id: Option<i32>,
         sub_id: Option<i32>,
     ) -> HuefinResult<()> {
-        let surface = self.surface.read().await.clone();
-        let (night, pass, vol, muted, rate, deint, quality_preset, deband) = {
+        let mut surface = self.surface.read().await.clone();
+        let (night, pass, vol, muted, rate, deint, quality_preset, deband, hdr) = {
             let st = self.state.read().await;
             (
                 st.night_mode,
@@ -674,8 +701,14 @@ impl VideoController {
                 st.deinterlace,
                 st.quality_preset.clone(),
                 st.deband,
+                is_hdr_range(st.video_range.as_deref()),
             )
         };
+        // `own_window` already set means every video plays in its own window (the app has no X11 window).
+        surface.own_window = surface.own_window || (surface.hdr_own_window && hdr);
+        if surface.own_window {
+            surface.wid = None;
+        }
         let sub_style = SubtitleStyleSettings::load(&self.prefs);
         let shader_dir = self.shader_cache_dir.lock().ok().and_then(|g| g.clone());
         let opts = build_video_mpv_options(
@@ -690,7 +723,9 @@ impl VideoController {
         let log_path = self.mpv_log_path.lock().ok().and_then(|g| g.clone());
 
         let prev_fallback = self.active_fallback_mode.load(Ordering::Relaxed);
-        let mode_changed = prev_fallback != surface.use_child_hwnd_fallback;
+        let prev_own_window = self.active_own_window.load(Ordering::Relaxed);
+        let mode_changed = prev_fallback != surface.use_child_hwnd_fallback
+            || prev_own_window != surface.own_window;
         if mode_changed {
             // Release DComp COM reference before dropping/recreating mpv.
             self.detach_active_swapchain();
@@ -717,6 +752,14 @@ impl VideoController {
                 inst.initialize()?;
                 self.active_fallback_mode
                     .store(surface.use_child_hwnd_fallback, Ordering::Relaxed);
+                self.active_own_window
+                    .store(surface.own_window, Ordering::Relaxed);
+                if surface.own_window {
+                    // mpv's own keys work in its window, but q and Esc stop the video instead of closing mpv.
+                    for key in ["q", "Q", "ESC"] {
+                        let _ = inst.command(&["keybind", key, "stop"]);
+                    }
+                }
                 inst.set_double("volume", vol as f64);
                 inst.set_flag("mute", muted);
                 inst.set_double("speed", rate);
@@ -1653,6 +1696,23 @@ pub fn build_video_mpv_options(
                 opts.push(("wid".into(), wid.to_string()));
             }
         }
+    } else if surface.own_window {
+        // HDR on a Wayland desktop: mpv opens its own full-screen window and draws it with Vulkan straight on
+        // Wayland, telling the compositor the video is HDR (target-colorspace-hint) so the screen switches mode.
+        // The app's controls can't sit on top of another window, so mpv's own on-screen controls are used.
+        opts.push(("hwdec".into(), "auto-safe".into()));
+        opts.push(("gpu-api".into(), "vulkan".into()));
+        opts.push(("gpu-context".into(), "waylandvk".into()));
+        opts.push(("force-window".into(), "no".into()));
+        opts.push(("fullscreen".into(), "yes".into()));
+        opts.push(("title".into(), "Huefin".into()));
+        opts.push(("wayland-app-id".into(), "huefin".into()));
+        opts.push(("osc".into(), "yes".into()));
+        opts.push(("input-default-bindings".into(), "yes".into()));
+        opts.push(("input-vo-keyboard".into(), "yes".into()));
+        opts.push(("input-cursor".into(), "yes".into()));
+        opts.push(("input-cursor-passthrough".into(), "no".into()));
+        opts.push(("cursor-autohide".into(), "1000".into()));
     } else {
         opts.push(("hwdec".into(), "auto-safe".into()));
         if let Some(wid) = surface.wid {
@@ -1776,6 +1836,7 @@ mod tests {
             use_child_hwnd_fallback: false,
             width: 1920,
             height: 1080,
+            ..Default::default()
         };
         let style = SubtitleStyleSettings::default();
         let cache = std::path::PathBuf::from("/tmp/huefin-shaders");
@@ -1823,6 +1884,48 @@ mod tests {
         assert_eq!(find_std("scale"), Some("bilinear"));
         assert_eq!(find_std("deband"), Some("no"));
         assert_eq!(find_std("gpu-shader-cache"), None);
+    }
+
+    #[test]
+    fn hdr_ranges_are_recognised() {
+        for r in ["HDR10", "HDR10Plus", "HLG", "DOVI", "DOVIWithHDR10", "HDR"] {
+            assert!(is_hdr_range(Some(r)), "{r}");
+        }
+        for r in [None, Some(""), Some("SDR"), Some("sdr"), Some("Unknown")] {
+            assert!(!is_hdr_range(r), "{r:?}");
+        }
+    }
+
+    #[test]
+    fn hdr_own_window_plays_natively_on_wayland() {
+        let surf = VideoSurfaceConfig {
+            wid: None,
+            width: 1920,
+            height: 1080,
+            hdr_own_window: true,
+            own_window: true,
+            ..Default::default()
+        };
+        let style = SubtitleStyleSettings::default();
+        let opts = build_video_mpv_options(&surf, false, false, &style, "high", false, None);
+        // Later entries win (mpv applies them in order), so read the last value for each key.
+        let last = |k: &str| {
+            opts.iter()
+                .rev()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
+        if cfg!(windows) {
+            assert_eq!(last("gpu-context"), Some("d3d11"));
+        } else {
+            assert_eq!(last("gpu-context"), Some("waylandvk"));
+            assert_eq!(last("vo"), Some("gpu-next"));
+            assert_eq!(last("target-colorspace-hint"), Some("yes"));
+            assert_eq!(last("fullscreen"), Some("yes"));
+            assert_eq!(last("force-window"), Some("no"));
+            assert_eq!(last("osc"), Some("yes"));
+            assert_eq!(last("wid"), None);
+        }
     }
 
     #[test]

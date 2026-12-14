@@ -479,6 +479,7 @@ pub fn configure_surface(
             use_child_hwnd_fallback: false,
             width,
             height,
+            ..Default::default()
         };
     }
 
@@ -497,6 +498,7 @@ pub fn configure_surface(
         use_child_hwnd_fallback: true,
         width,
         height,
+        ..Default::default()
     }
 }
 

@@ -10,6 +10,14 @@ pub mod windows;
 #[cfg(not(windows))]
 pub mod linux;
 
+/// Call first thing at startup, before any other threads start and before the window opens.
+pub fn prepare_display() {
+    #[cfg(not(windows))]
+    {
+        linux::display::prepare();
+    }
+}
+
 pub fn create_awake_guard() -> Arc<dyn AwakeGuard> {
     #[cfg(windows)]
     {
