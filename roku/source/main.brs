@@ -6,7 +6,7 @@ sub Main(args as Dynamic)
     g = screen.getGlobalNode()
     g.addFields({
         server: "", token: "", userId: "", userName: "", serverName: "",
-        appVersion: "0.4.1", seerrBase: "", seerrCookie: "", toast: ""
+        appVersion: "0.4.1", seerrBase: "", seerrCookie: "", seerrVia: false, toast: ""
     })
     scene = screen.CreateScene("MainScene")
     ' Voice and search can open something in Huefin while it's already running.

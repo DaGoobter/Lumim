@@ -29,7 +29,7 @@ struct RequestsView: View {
         .background(TintedBackdrop(color: nil))
         .navigationTitle("Requests")
         .toolbar {
-            if seerr.isConfigured {
+            if seerr.isConfigured && !seerr.viaServer {
                 Menu {
                     Button("Sign out of Seerr", role: .destructive) { Task { await seerr.signOut() } }
                 } label: { Image(systemName: "ellipsis.circle") }

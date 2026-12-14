@@ -18,4 +18,10 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>CPU threads for the voice. 0 picks automatically (half the cores, at most 4).</summary>
     public int Threads { get; set; }
+
+    /// <summary>Seerr (Jellyseerr) address as this server reaches it. Empty tries http://localhost:5055.</summary>
+    public string SeerrAddress { get; set; } = string.Empty;
+
+    /// <summary>Seerr's API key (Seerr → Settings → General). Stays on the server; the apps never see it.</summary>
+    public string SeerrApiKey { get; set; } = string.Empty;
 }

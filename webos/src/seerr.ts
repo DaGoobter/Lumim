@@ -47,15 +47,19 @@ const Seerr = (() => {
     let canManage = false;
     let userName = '';
     let status = '';
+    /** True when the Huefin DJ plugin on the Jellyfin server handles Seerr: nobody signs in to Seerr at all. */
+    let viaServer = false;
 
     function storeKey(): string { return 'seerr.' + (session ? session.key : ''); }
 
     function call(method: string, path: string, body?: any): Promise<any> {
         if (!base) return Promise.reject(new Error('No requests address yet.'));
         const headers: { [k: string]: string } = { Accept: 'application/json' };
-        if (cookie) headers.Cookie = cookie;
-        return serviceFetch(base + '/api/v1/' + path, method, headers, body).then(r => {
-            if (r.cookie) { cookie = r.cookie; Store.set(storeKey(), { base, cookie }); }
+        if (viaServer) headers.Authorization = api.auth();
+        else if (cookie) headers.Cookie = cookie;
+        const url = viaServer ? api.server.replace(/\/+$/, '') + '/HuefinDJ/Seerr/api/' + path : base + '/api/v1/' + path;
+        return serviceFetch(url, method, headers, body).then(r => {
+            if (r.cookie && !viaServer) { cookie = r.cookie; Store.set(storeKey(), { base, cookie }); }
             if (!r.status) throw new HttpError(0, r.error === 'timeout' ? 'The requests server took too long to answer.' : "Couldn't reach the requests server" + (r.error ? ' (' + r.error + ').' : '.'));
             if (r.status < 200 || r.status >= 300) throw new HttpError(r.status, r.status === 401 || r.status === 403 ? 'Wrong username or password.' : 'The requests server answered ' + r.status + '.');
             if (!r.body) return null;
@@ -125,7 +129,16 @@ const Seerr = (() => {
     function activate(): Promise<boolean> {
         const who = session ? session.key : '';
         if (who === forUser && signedIn) return Promise.resolve(true);
-        forUser = who; signedIn = false; base = null; cookie = null; status = '';
+        forUser = who; signedIn = false; base = null; cookie = null; status = ''; viaServer = false;
+        // First choice: the server's Huefin DJ plugin connects everyone with their Jellyfin sign-in.
+        return api.get('HuefinDJ/Seerr/Status').catch(() => null).then((st: any) => {
+            if (!st || st.Enabled !== true) return false;
+            viaServer = true; base = api.server;
+            return refreshMe().then(ok => { if (!ok) { viaServer = false; base = null; } return ok; });
+        }).then(ok => ok ? true : activateOld());
+    }
+
+    function activateOld(): Promise<boolean> {
         const saved = Store.get<{ base: string; cookie: string } | null>(storeKey(), null);
         const tryLocal = saved && saved.base ? (base = saved.base, cookie = saved.cookie, refreshMe()) : Promise.resolve(false);
         return tryLocal.then(ok => {
@@ -174,7 +187,7 @@ const Seerr = (() => {
 
     return {
         activate, signIn, signOut, discover,
-        state: () => ({ base, signedIn, canManage, userName, status }),
+        state: () => ({ base, signedIn, canManage, userName, status, viaServer }),
         trending: () => call('GET', 'discover/trending?page=1').then(o => parse(o && o.results)),
         search: (q: string) => call('GET', 'search?query=' + encodeURIComponent(q) + '&page=1').then(o => parse(o && o.results)),
         request: (r: SeerrResult) => call('POST', 'request', r.mediaType === 'tv' ? { mediaType: 'tv', mediaId: r.id, seasons: 'all' } : { mediaType: 'movie', mediaId: r.id }),

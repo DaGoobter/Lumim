@@ -90,7 +90,7 @@ function requestsScreen(): Page {
         clear(body);
         body.appendChild(h('div', { class: 'search-box', style: { padding: '10px 80px 10px' }, 'data-top': '1' }, search,
             h('span', { class: 'dim', style: { fontSize: '24px', marginLeft: '30px' } }, 'Connected' + (st.userName ? ' as ' + st.userName : '')),
-            h('div', { class: 'pill f', style: { marginLeft: '30px' }, onclick: () => confirmBox('Disconnect requests?', 'This disconnects your other devices too.', 'Disconnect', () => Seerr.signOut().then(render)) }, 'Disconnect')));
+            st.viaServer ? null : h('div', { class: 'pill f', style: { marginLeft: '30px' }, onclick: () => confirmBox('Disconnect requests?', 'This disconnects your other devices too.', 'Disconnect', () => Seerr.signOut().then(render)) }, 'Disconnect')));
         body.appendChild(results);
         body.appendChild(mine);
         body.appendChild(trend);

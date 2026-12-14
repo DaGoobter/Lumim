@@ -105,8 +105,16 @@ function jfPost(path as String, q as Object, body as Object, tag as String, hand
 end function
 
 ' Seerr (requests) keeps its sign-in in a cookie, which Roku lets an app send itself.
+' When the server's Huefin DJ plugin handles requests, calls go through Jellyfin with the normal sign-in.
 function seerrCall(method as String, path as String, body as Object, tag as String, handler as String) as Object
     h = { "Accept": "application/json" }
+    if m.global.seerrVia = true
+        h["Authorization"] = authHeader()
+        text = ""
+        if body <> invalid then text = FormatJson(body)
+        if method <> "GET" and text = "" then text = "{}"
+        return startRequest(m.global.server + "/HuefinDJ/Seerr/api/" + path, method, h, text, tag, handler)
+    end if
     if m.global.seerrCookie <> "" then h["Cookie"] = m.global.seerrCookie
     text = ""
     if body <> invalid then text = FormatJson(body)

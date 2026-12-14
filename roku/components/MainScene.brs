@@ -174,6 +174,7 @@ sub onAction(e as Object)
         m.global.token = ""
         m.global.seerrBase = ""
         m.global.seerrCookie = ""
+        m.global.seerrVia = false
         showLogin()
     else if a.kind = "play"
         play(a)

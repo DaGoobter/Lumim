@@ -56,6 +56,19 @@
                     <input id="CacheSize" name="CacheSize" type="number" is="emby-input" min="20" max="5000" />
                     <div class="fieldDescription">Recently spoken lines are kept on disk so repeats play instantly.</div>
                 </div>
+                <h2 class="sectionTitle" style="margin-top:2em">Requests (Seerr)</h2>
+                <div class="fieldDescription" style="margin-bottom:1em">Connect Seerr (Jellyseerr) here once and everyone signed in to Huefin can request movies and shows with no second sign-in. People who aren't in Seerr yet are added from Jellyfin automatically, and Seerr still decides what each person may do. The API key stays on this server.</div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="SeerrAddress">Seerr address</label>
+                    <input id="SeerrAddress" name="SeerrAddress" type="text" is="emby-input" placeholder="http://localhost:5055" />
+                    <div class="fieldDescription">How this server reaches Seerr. Leave empty if Seerr runs on this computer on its usual port.</div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="SeerrApiKey">Seerr API key</label>
+                    <input id="SeerrApiKey" name="SeerrApiKey" type="password" is="emby-input" autocomplete="off" />
+                    <div class="fieldDescription">In Seerr: Settings → General → API Key.</div>
+                </div>
+                <div id="hdjSeerrStatus" class="fieldDescription" style="margin:0 0 2em;"></div>
                 <div>
                     <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
                 </div>
@@ -104,12 +117,24 @@
                     page.querySelector('#DownloadOnStartup').checked = config.DownloadOnStartup;
                     page.querySelector('#Threads').value = config.Threads;
                     page.querySelector('#CacheSize').value = config.CacheSize;
+                    page.querySelector('#SeerrAddress').value = config.SeerrAddress || '';
+                    page.querySelector('#SeerrApiKey').value = config.SeerrApiKey || '';
                     Dashboard.hideLoadingMsg();
+                    seerrStatus();
                 });
                 poll();
             });
 
             page.addEventListener('pagehide', function () { clearTimeout(timer); });
+
+            function seerrStatus() {
+                var el = page.querySelector('#hdjSeerrStatus');
+                el.textContent = 'Checking Seerr…';
+                fetch(ApiClient.getUrl('HuefinDJ/Seerr/Status'), { headers: auth() })
+                    .then(function (r) { return r.json(); })
+                    .then(function (s) { el.textContent = s.Enabled ? '✅ Connected. Requests work in every Huefin app with no Seerr sign-in.' : '⚠️ Not connected: ' + (s.Reason || 'unknown'); })
+                    .catch(function () { el.textContent = 'Couldn\'t check Seerr.'; });
+            }
 
             page.querySelector('#hdjTest').addEventListener('click', function () {
                 var btn = this;
@@ -141,7 +166,9 @@
                     config.DownloadOnStartup = page.querySelector('#DownloadOnStartup').checked;
                     config.Threads = parseInt(page.querySelector('#Threads').value, 10) || 0;
                     config.CacheSize = parseInt(page.querySelector('#CacheSize').value, 10) || 300;
-                    ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
+                    config.SeerrAddress = page.querySelector('#SeerrAddress').value.trim();
+                    config.SeerrApiKey = page.querySelector('#SeerrApiKey').value.trim();
+                    ApiClient.updatePluginConfiguration(pluginId, config).then(function (r) { Dashboard.processPluginConfigurationUpdateResult(r); seerrStatus(); });
                 });
                 return false;
             });

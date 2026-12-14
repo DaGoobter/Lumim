@@ -22,6 +22,23 @@ end sub
 
 sub activate()
     m.status.text = "Connecting…"
+    ' First choice: the server's Huefin DJ plugin connects everyone with their Jellyfin sign-in (nothing to type).
+    m.global.seerrVia = false
+    jfGet("HuefinDJ/Seerr/Status", invalid, "srv", "onServerStatus")
+end sub
+
+sub onServerStatus(e as Object)
+    r = e.getData()
+    if r.code = 200 and r.json <> invalid and r.json.Enabled = true
+        m.global.seerrVia = true
+        m.address = m.global.server
+        seerrCall("GET", "auth/me", invalid, "me", "onMe")
+        return
+    end if
+    activateOld()
+end sub
+
+sub activateOld()
     if m.global.seerrBase <> "" and m.global.seerrCookie <> ""
         m.address = m.global.seerrBase
         seerrCall("GET", "auth/me", invalid, "me", "onMe")
@@ -80,9 +97,13 @@ sub onMe(e as Object)
         who = r.json.displayName
         if who = invalid then who = m.global.userName
         m.status.text = "Connected as " + who + ". Pick something to request it."
-        m.buttons.buttons = ["Search", "Check again", "Disconnect"]
+        if m.global.seerrVia = true then m.buttons.buttons = ["Search", "Check again"] else m.buttons.buttons = ["Search", "Check again", "Disconnect"]
         if m.top.hasFocus() then m.buttons.setFocus(true)
         loadLists()
+    else if m.global.seerrVia = true
+        ' The server couldn't connect this person; fall back to signing in to Seerr directly.
+        m.global.seerrVia = false
+        activateOld()
     else
         m.global.seerrCookie = ""
         showConnect("Your sign-in to requests has expired. Sign in once here; your other devices pick it up too.")
