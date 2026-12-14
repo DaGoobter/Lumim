@@ -186,8 +186,7 @@ jobs:
             "bundle": {
               "resources": [
                 "resources/licenses/*",
-                "resources/mpv/*",
-                "resources/mpv/licenses/*"
+                "resources/mpv/**/*"
               ]
             }
           }
