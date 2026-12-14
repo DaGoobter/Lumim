@@ -258,16 +258,42 @@ pub async fn shutdown_server(client: &JellyfinClient) -> HuefinResult<()> {
     Ok(())
 }
 
-async fn custom_query(client: &JellyfinClient, sql: &str) -> Option<Vec<Value>> {
+/// Runs a Playback Reporting query. The plugin answers each row as a list of text values (in the order of
+/// `columns`), so each row is turned into an object keyed by `columns`, with numbers as numbers. User ids come back
+/// as user names.
+async fn custom_query(client: &JellyfinClient, sql: &str, columns: &[&str]) -> Option<Vec<Value>> {
     let val: Value = client
         .post(
             "user_usage_stats/submit_custom_query",
             &[],
-            Some(json!({ "CustomQueryString": sql })),
+            Some(json!({ "CustomQueryString": sql, "ReplaceUserId": true })),
         )
         .await
         .ok()?;
-    val.get("results").and_then(|r| r.as_array()).cloned()
+    let rows = val.get("results")?.as_array()?;
+    Some(
+        rows.iter()
+            .map(|row| match row {
+                Value::Array(cells) => {
+                    let mut obj = serde_json::Map::new();
+                    for (name, cell) in columns.iter().zip(cells) {
+                        let v = match cell {
+                            Value::String(s) => s
+                                .parse::<f64>()
+                                .ok()
+                                .and_then(serde_json::Number::from_f64)
+                                .map(Value::Number)
+                                .unwrap_or_else(|| Value::String(s.clone())),
+                            other => other.clone(),
+                        };
+                        obj.insert((*name).to_string(), v);
+                    }
+                    Value::Object(obj)
+                }
+                other => other.clone(),
+            })
+            .collect(),
+    )
 }
 
 pub async fn playback_reporting_summary(client: &JellyfinClient) -> PlaybackReportingSummary {
@@ -285,10 +311,10 @@ pub async fn playback_reporting_summary(client: &JellyfinClient) -> PlaybackRepo
                     GROUP BY ItemName, ItemType ORDER BY plays DESC LIMIT 12";
 
     let (d, m, u, t) = tokio::join!(
-        custom_query(client, q_daily),
-        custom_query(client, q_methods),
-        custom_query(client, q_users),
-        custom_query(client, q_titles),
+        custom_query(client, q_daily, &["day", "hours"]),
+        custom_query(client, q_methods, &["PlaybackMethod", "plays"]),
+        custom_query(client, q_users, &["UserId", "plays", "hours"]),
+        custom_query(client, q_titles, &["ItemName", "ItemType", "plays"]),
     );
     let available = d.is_some() || m.is_some() || u.is_some() || t.is_some();
     PlaybackReportingSummary {

@@ -61,7 +61,7 @@ impl AppState {
             session = accounts.first().cloned();
         }
 
-        let max_bitrate = prefs.int(keys::MAX_BITRATE, 120_000_000).max(500_000);
+        let max_bitrate = prefs.int(keys::MAX_BITRATE, 1_000_000_000).max(500_000);
         let prefer_local = prefs.bool(keys::PREFER_LOCAL, true);
         let auto_quality = prefs.bool(keys::AUTO_QUALITY, true);
         let ask_who = prefs.bool(keys::ASK_WHO, false);

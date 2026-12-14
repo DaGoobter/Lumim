@@ -43,7 +43,7 @@ pub async fn get_all_settings(
 ) -> Result<FullSettingsSnapshot, String> {
     Ok(FullSettingsSnapshot {
         appearance: core.prefs.appearance(),
-        max_bitrate: core.prefs.int(keys::MAX_BITRATE, 120_000_000),
+        max_bitrate: core.prefs.int(keys::MAX_BITRATE, 1_000_000_000),
         auto_quality: core.prefs.bool(keys::AUTO_QUALITY, true),
         prefer_local: core.prefs.bool(keys::PREFER_LOCAL, true),
         ask_who: core.prefs.bool(keys::ASK_WHO, false),

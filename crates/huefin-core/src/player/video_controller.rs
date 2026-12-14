@@ -186,7 +186,7 @@ impl VideoController {
             }),
             ticker: std::sync::Mutex::new(None),
             stop_flag: AtomicBool::new(false),
-            last_bitrate: AtomicI32::new(120_000_000),
+            last_bitrate: AtomicI32::new(1_000_000_000),
             prefetch_cache: RwLock::new(HashMap::new()),
         })
     }

@@ -76,6 +76,7 @@ export function PlayerScreen({
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const volumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrubbingRef = useRef(false);
+  const dragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.add('video-active');
@@ -213,8 +214,21 @@ export function PlayerScreen({
         ipc.playerSetVolume(nextVol);
         showVolumeHud(`Volume ${nextVol}%`);
       }}
+      // Drag the picture to move the window (a click still pauses, a double-click still goes full screen).
+      onMouseDown={(e) => {
+        dragRef.current = e.button === 0 && isVideoSurfaceTarget(e.target) ? { x: e.clientX, y: e.clientY, moved: false } : null;
+      }}
+      onMouseMove={(e) => {
+        const d = dragRef.current;
+        if (!d || d.moved || (e.buttons & 1) === 0 || fullscreen) return;
+        if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 5) {
+          d.moved = true;
+          ipc.windowStartDragging().catch(() => {});
+        }
+      }}
       onClick={(e) => {
         if (!isVideoSurfaceTarget(e.target)) return;
+        if (dragRef.current?.moved) { dragRef.current = null; return; }
         if (popover) {
           setPopover(null);
           resetIdleTimer();

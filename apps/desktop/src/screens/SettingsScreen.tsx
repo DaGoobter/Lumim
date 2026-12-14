@@ -348,13 +348,14 @@ export function SettingsScreen() {
                   'Ceiling for direct stream vs server transcoding',
                   <GlassSelect
                     ariaLabel="Maximum Bitrate"
-                    value={settings?.maxBitrate ?? 120_000_000}
+                    value={settings?.maxBitrate ?? 1_000_000_000}
                     onChange={async (v) => {
                       await ipc.setStreamPrefs({ maxBitrate: Number(v) });
                       await refreshSettings();
                     }}
                     options={[
-                      { value: 120_000_000, label: 'Original / 120 Mbps (4K HDR)' },
+                      { value: 1_000_000_000, label: 'Original (no limit, plays remuxes as-is)' },
+                      { value: 120_000_000, label: '120 Mbps (4K HDR)' },
                       { value: 80_000_000, label: '80 Mbps' },
                       { value: 40_000_000, label: '40 Mbps' },
                       { value: 20_000_000, label: '20 Mbps' },
