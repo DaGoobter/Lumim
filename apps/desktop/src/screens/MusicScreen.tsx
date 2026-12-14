@@ -15,10 +15,11 @@ import { huefinCacheImageUrl, ipc } from '../ipc/bridge';
 import type { BaseItem, DjVoiceSettings, StationInfo } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { GlassSelect } from '../components/GlassSelect';
+import { MusicBrowser, musicLibraryId } from '../components/MusicLibrary';
 
 export function MusicScreen() {
   const { appearance, audio, session, pushNotice } = useAppStore();
-  const [tab, setTab] = useState<'stations' | 'songs' | 'dj'>('stations');
+  const [tab, setTab] = useState<'albums' | 'artists' | 'stations' | 'songs' | 'dj'>('albums');
   const [stations, setStations] = useState<StationInfo[]>([]);
   const [songs, setSongs] = useState<BaseItem[]>([]);
   const [djSettings, setDjSettings] = useState<DjVoiceSettings>({
@@ -31,7 +32,7 @@ export function MusicScreen() {
   useEffect(() => {
     // Each part loads on its own, so one that fails (say, the DJ voice settings) doesn't leave the page empty.
     ipc.audioStations().then(setStations).catch(() => {});
-    ipc.getSongs(undefined, 'SortName', 'Ascending', undefined, 100).then(setSongs).catch(() => {});
+    musicLibraryId().then((id) => ipc.getSongs(id, 'SortName', 'Ascending', undefined, 500)).then(setSongs).catch(() => {});
     ipc.getDjVoiceSettings().then(setDjSettings).catch(() => {});
   }, []);
 
@@ -60,8 +61,10 @@ export function MusicScreen() {
         <div className="hf-segmented" role="group" aria-label="Music view">
           {(
             [
-              ['stations', 'Stations & Mixes'],
+              ['albums', 'Albums'],
+              ['artists', 'Artists'],
               ['songs', 'Songs'],
+              ['stations', 'Stations & Mixes'],
               ['dj', 'Huefin DJ Voice'],
             ] as const
           ).map(([id, label]) => (
@@ -176,6 +179,8 @@ export function MusicScreen() {
           </div>
         </section>
       )}
+
+      {(tab === 'albums' || tab === 'artists') && <MusicBrowser kind={tab} />}
 
       {tab === 'stations' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

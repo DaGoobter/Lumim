@@ -621,6 +621,8 @@ export const ipc = {
   setFavorite: (itemId: string, on: boolean) => call<boolean>('set_favorite', { itemId, on }),
   markPlayed: (itemId: string, played: boolean) => call<void>('mark_played', { itemId, played }),
   getAlbumTracks: (albumId: string) => call<BaseItem[]>('get_album_tracks', { albumId }),
+  getArtistAlbums: (artistId: string) => call<BaseItem[]>('get_artist_albums', { artistId }),
+  getAlbumArtists: (parentId: string, start = 0) => call<ItemsResult>('get_album_artists', { parentId, start }),
   getSongs: (parentId?: string, sortBy?: string, sortOrder?: string, filters?: string, limit = 100) =>
     call<BaseItem[]>('get_songs', { parentId, sortBy, sortOrder, filters, limit }),
   getLiveChannels: () => call<BaseItem[]>('get_live_channels'),
