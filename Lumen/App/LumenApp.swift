@@ -266,6 +266,9 @@ struct MusicTabView: View {
                 ProgressView()
             }
         }
+        // The Music tab is its own navigation stack, so it needs its own route for albums, artists and playlists
+        // (without this, tapping an album on Music Home did nothing).
+        .navigationDestination(for: BaseItem.self) { ItemRouter(item: $0) }
         .task(id: app.session?.key) {
             library = try? await app.client?.userViews().first { $0.collectionType == "music" }
             checked = true
