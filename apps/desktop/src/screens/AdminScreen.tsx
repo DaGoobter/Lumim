@@ -14,6 +14,7 @@ import {
 import { ipc } from '../ipc/bridge';
 import { useAppStore } from '../state/useAppStore';
 import { AdminRequests } from '../components/AdminRequests';
+import { MetadataEditor } from '../components/MetadataEditor';
 
 type AdminTab = 'overview' | 'requests' | 'sessions' | 'reporting' | 'tasks' | 'users' | 'metadata' | 'system';
 
@@ -38,7 +39,8 @@ export function AdminScreen() {
   const [msgMap, setMsgMap] = useState<Record<string, string>>({});
 
   // Metadata Editor state
-  const [metaItemId, setMetaItemId] = useState('dune-2');
+  const [metaItemId, setMetaItemId] = useState('');
+  const [metaOpen, setMetaOpen] = useState(false);
   const [oldMeta, setOldMeta] = useState<Record<string, unknown> | null>(null);
   const [metaName, setMetaName] = useState('');
   const [metaYear, setMetaYear] = useState('');
@@ -355,11 +357,17 @@ export function AdminScreen() {
             />
             <button
               type="button"
-              onClick={loadMetadataItem}
+              onClick={() => { if (metaItemId.trim()) { setMetaOpen(true); loadMetadataItem().catch(() => {}); } }}
               className="glass-control px-4 py-2 rounded-[10px] text-xs font-semibold"
             >
-              Load Item
+              Open Editor
             </button>
+          </div>
+          <div className="text-xs text-[#9CA3B2]">
+            Tip: open any title and press Edit Metadata on its page — no ID needed.
+          </div>
+          {metaOpen && <MetadataEditor itemId={metaItemId.trim()} onClose={() => setMetaOpen(false)} />}
+          <div className="hidden">
           </div>
           {oldMeta && (
             <form

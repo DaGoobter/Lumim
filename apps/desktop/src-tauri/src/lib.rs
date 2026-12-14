@@ -382,6 +382,8 @@ pub fn run() {
             commands::system::window_is_maximized,
             commands::system::window_close,
             commands::system::window_start_dragging,
+            commands::system::window_outer_position,
+            commands::system::window_set_position,
             commands::system::window_set_aspect_lock,
         ])
         .run(tauri::generate_context!())

@@ -107,10 +107,11 @@ pub async fn remote_images(
     item_id: &str,
     image_type: Option<&str>,
 ) -> HuefinResult<Value> {
-    let query: Vec<(&str, Option<&str>)> = match image_type {
-        Some(t) => vec![("type", Some(t))],
-        None => vec![],
-    };
+    // Every language (the editor filters to yours unless "All languages" is ticked).
+    let mut query: Vec<(&str, Option<&str>)> = vec![("includeAllLanguages", Some("true"))];
+    if let Some(t) = image_type {
+        query.push(("type", Some(t)));
+    }
     client
         .get(&format!("Items/{item_id}/RemoteImages"), &query)
         .await

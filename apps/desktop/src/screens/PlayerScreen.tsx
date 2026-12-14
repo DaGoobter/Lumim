@@ -76,7 +76,7 @@ export function PlayerScreen({
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const volumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrubbingRef = useRef(false);
-  const dragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; moved: boolean; win: [number, number] | null; pending: boolean } | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.add('video-active');
@@ -206,7 +206,6 @@ export function PlayerScreen({
   return (
     <div
       id="player-viewport"
-      onPointerMove={resetIdleTimer}
       onWheel={(e) => {
         if (e.target instanceof Element && e.target.closest('#player-popovers, dialog')) return;
         const delta = e.deltaY < 0 ? 5 : -5;
@@ -214,17 +213,37 @@ export function PlayerScreen({
         ipc.playerSetVolume(nextVol);
         showVolumeHud(`Volume ${nextVol}%`);
       }}
-      // Drag the picture to move the window (a click still pauses, a double-click still goes full screen).
-      onMouseDown={(e) => {
-        dragRef.current = e.button === 0 && isVideoSurfaceTarget(e.target) ? { x: e.clientX, y: e.clientY, moved: false } : null;
+      // Drag the picture (or the empty top strip) to move the window. Huefin moves it itself, following the pointer,
+      // because Windows' own drag-move doesn't start over the video. A click still pauses, a double-click still
+      // goes full screen.
+      onPointerDown={(e) => {
+        const onStrip = e.target instanceof Element && e.target.closest('[data-player-drag]');
+        if (e.button !== 0 || fullscreen || (!onStrip && !isVideoSurfaceTarget(e.target))) { dragRef.current = null; return; }
+        const d = { x: e.screenX, y: e.screenY, moved: false, win: null as [number, number] | null, pending: false };
+        dragRef.current = d;
+        ipc.windowOuterPosition().then((p) => { d.win = p; }).catch(() => {});
       }}
-      onMouseMove={(e) => {
+      onPointerMove={(e) => {
+        resetIdleTimer();
         const d = dragRef.current;
-        if (!d || d.moved || (e.buttons & 1) === 0 || fullscreen) return;
-        if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 5) {
+        if (!d || (e.buttons & 1) === 0) return;
+        const dx = e.screenX - d.x;
+        const dy = e.screenY - d.y;
+        if (!d.moved && Math.abs(dx) + Math.abs(dy) <= 5) return;
+        if (!d.moved) {
           d.moved = true;
-          ipc.windowStartDragging().catch(() => {});
+          try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* ignore */ }
         }
+        if (!d.win || d.pending) return;
+        const k = window.devicePixelRatio || 1;
+        d.pending = true;
+        ipc.windowSetPosition(Math.round(d.win[0] + dx * k), Math.round(d.win[1] + dy * k))
+          .catch(() => {})
+          .finally(() => { d.pending = false; });
+      }}
+      onPointerUp={(e) => {
+        try { (e.currentTarget as Element).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+        if (dragRef.current && !dragRef.current.moved) dragRef.current = null;
       }}
       onClick={(e) => {
         if (!isVideoSurfaceTarget(e.target)) return;
@@ -359,7 +378,7 @@ export function PlayerScreen({
 
             {/* Drag strip across empty top area of HUD */}
             <div
-              data-tauri-drag-region
+              data-player-drag
               onDoubleClick={() => ipc.windowToggleMaximize().catch(() => {})}
               className="flex-1 h-10"
             />

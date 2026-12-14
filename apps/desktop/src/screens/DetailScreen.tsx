@@ -14,13 +14,13 @@ import { useAppStore } from '../state/useAppStore';
 import { PosterCard, formatTicks, itemBadges, itemProgress } from '../components/MediaCard';
 import { GlassSelect } from '../components/GlassSelect';
 import { ArtworkImg } from '../components/ArtworkImg';
+import { MetadataEditor } from '../components/MetadataEditor';
 
 export function DetailScreen() {
   const {
     detailItemId,
     session,
     isAdmin,
-    navigate,
     playItem,
     openWatchTogether,
     openBook,
@@ -34,6 +34,7 @@ export function DetailScreen() {
   const [extras, setExtras] = useState<BaseItem[]>([]);
   const [similar, setSimilar] = useState<BaseItem[]>([]);
   const [selectedSourceIdx, setSelectedSourceIdx] = useState(0);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     if (!detailItemId) return;
@@ -233,12 +234,22 @@ export function DetailScreen() {
                 <>
                   <button
                     type="button"
-                    onClick={() => navigate('admin')}
+                    onClick={() => setEditing(true)}
                     className="glass-control px-3.5 py-2.5 rounded-full text-xs font-medium text-[#F4F5F7] flex items-center gap-1.5"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>Edit Metadata</span>
                   </button>
+                  {editing && (
+                    <MetadataEditor
+                      itemId={item.id}
+                      title={item.name}
+                      onClose={() => {
+                        setEditing(false);
+                        ipc.getItem(item.id).then(setItem).catch(() => {});
+                      }}
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => pushNotice('Refresh', 'Requested metadata scan for item.')}

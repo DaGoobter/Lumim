@@ -82,6 +82,24 @@ pub async fn window_close(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Where the window is on screen (physical pixels), for moving it by hand while a video plays.
+#[tauri::command]
+pub async fn window_outer_position(app: AppHandle) -> Result<(i32, i32), String> {
+    let win = app.get_webview_window("main").ok_or("no window")?;
+    let p = win.outer_position().map_err(err)?;
+    Ok((p.x, p.y))
+}
+
+/// Puts the window at (x, y) on screen (physical pixels).
+#[tauri::command]
+pub async fn window_set_position(app: AppHandle, x: i32, y: i32) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("main") {
+        win.set_position(tauri::PhysicalPosition::new(x, y))
+            .map_err(err)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn window_start_dragging(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("main") {

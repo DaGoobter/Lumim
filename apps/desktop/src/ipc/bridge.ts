@@ -733,6 +733,11 @@ export const ipc = {
     call<void>('meta_save_diff', { itemId, oldForm, newForm }),
   metaRemoteSearch: (itemType: string, query: Record<string, unknown>) =>
     call<Array<Record<string, unknown>>>('meta_remote_search', { itemType, query }),
+  metaListImages: (itemId: string) => call<Array<Record<string, unknown>>>('meta_list_images', { itemId }),
+  metaRemoteImages: (itemId: string, imageType?: string) => call<Record<string, unknown>>('meta_remote_images', { itemId, imageType }),
+  metaDownloadRemoteImage: (itemId: string, imageType: string, imageUrl: string) =>
+    call<void>('meta_download_remote_image', { itemId, imageType, imageUrl }),
+  metaDeleteImage: (itemId: string, imageType: string, index: number) => call<void>('meta_delete_image', { itemId, imageType, index }),
   metaApplyRemoteSearch: (itemId: string, searchResult: Record<string, unknown>, replaceAllImages: boolean) =>
     call<void>('meta_apply_remote_search', { itemId, searchResult, replaceAllImages }),
   syncplayStatus: () => call<{ group: Record<string, unknown> | null; clockOffsetMs: number }>('syncplay_status'),
@@ -763,6 +768,8 @@ export const ipc = {
   windowIsMaximized: () => call<boolean>('window_is_maximized'),
   windowClose: () => call<void>('window_close'),
   windowStartDragging: () => call<void>('window_start_dragging'),
+  windowOuterPosition: () => call<[number, number]>('window_outer_position'),
+  windowSetPosition: (x: number, y: number) => call<void>('window_set_position', { x, y }),
   windowSetAspectLock: (locked: boolean) => call<boolean>('window_set_aspect_lock', { locked }),
   appInfo: () => call<AppInfo>('app_info'),
 };
