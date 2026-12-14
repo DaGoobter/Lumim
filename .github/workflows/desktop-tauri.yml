@@ -128,7 +128,11 @@ jobs:
 
       - name: Compute version (scripts/version.sh)
         shell: bash
-        run: echo "HUEFIN_VERSION=$(bash ./scripts/version.sh)" >> "$GITHUB_ENV"
+        # The new Windows/Linux app counts one minor version ahead of the other apps (0.4.N → 0.5.N), so it is
+        # always newer than the old Windows app the Microsoft Store already has (0.4.159).
+        run: |
+          v=$(bash ./scripts/version.sh); IFS=. read -r a b c <<< "$v"
+          echo "HUEFIN_VERSION=$a.$((b + 1)).$c" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -211,13 +215,23 @@ jobs:
           (cd dist-portable && 7z a -tzip "../Huefin-windows-x64-portable-${HUEFIN_VERSION}.zip" Huefin > /dev/null)
           ls -la target/release/bundle/nsis/*.exe Huefin-windows-x64-portable-${HUEFIN_VERSION}.zip Huefin-Engine-LGPL-sources.zip
 
+      # The Microsoft Store package (same identity as before, so it updates the existing Store listing).
+      # The Store signs it after review.
+      - name: Microsoft Store package (MSIX)
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
+        run: ./apps/desktop/packaging/make-msix.ps1 -AppDir dist-portable/Huefin -Version $env:HUEFIN_VERSION -Out Huefin.msix -Icon apps/desktop/src-tauri/icons/icon.png
+
       - name: Publish the preview installer (the "windows-tauri-preview" release)
         if: github.ref == 'refs/heads/alex-tauri'
         shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release view windows-tauri-preview >/dev/null 2>&1 || gh release create windows-tauri-preview --prerelease --title "Huefin for Windows (new app, preview)" --notes "Preview of the new Windows app (Rust + Tauri), from the alex-tauri branch."
-          gh release upload windows-tauri-preview target/release/bundle/nsis/*.exe --clobber
+          gh release upload windows-tauri-preview target/release/bundle/nsis/*.exe Huefin.msix --clobber
 
       # main: this is the Windows app everyone downloads (the "windows-latest" release), with the Huefin Engine's
       # exact source code next to it (its LGPL licence asks for that).
@@ -229,10 +243,10 @@ jobs:
           cp target/release/bundle/nsis/*.exe Huefin-Setup.exe
           gh release view windows-latest >/dev/null 2>&1 || gh release create windows-latest --title "Huefin for Windows" --notes "The latest Huefin for Windows."
           for old in $(gh release view windows-latest --json assets -q '.assets[].name'); do
-            case "$old" in Huefin-Setup.exe|Huefin-Engine-LGPL-sources.zip) ;; *) gh release delete-asset windows-latest "$old" -y ;; esac
+            case "$old" in Huefin-Setup.exe|Huefin.msix|Huefin-Engine-LGPL-sources.zip) ;; *) gh release delete-asset windows-latest "$old" -y ;; esac
           done
-          gh release upload windows-latest Huefin-Setup.exe Huefin-Engine-LGPL-sources.zip "Huefin-windows-x64-portable-${HUEFIN_VERSION}.zip" --clobber
-          gh release edit windows-latest --title "Huefin for Windows ${HUEFIN_VERSION}" --notes "Download **Huefin-Setup.exe** and run it. The portable zip runs without installing. Huefin-Engine-LGPL-sources.zip is the video engine's source code (required by its licence)."
+          gh release upload windows-latest Huefin-Setup.exe Huefin.msix Huefin-Engine-LGPL-sources.zip "Huefin-windows-x64-portable-${HUEFIN_VERSION}.zip" --clobber
+          gh release edit windows-latest --title "Huefin for Windows ${HUEFIN_VERSION}" --notes "Download **Huefin-Setup.exe** and run it. The portable zip runs without installing. Huefin.msix is the Microsoft Store package (upload it in Partner Center). Huefin-Engine-LGPL-sources.zip is the video engine's source code (required by its licence)."
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
@@ -240,6 +254,7 @@ jobs:
           name: Huefin-tauri-windows-x64
           path: |
             target/release/bundle/nsis/*.exe
+            Huefin.msix
             Huefin-windows-x64-portable-*.zip
             Huefin-Engine-LGPL-sources.zip
           retention-days: 30
@@ -255,7 +270,11 @@ jobs:
           fetch-depth: 0
 
       - name: Compute version (scripts/version.sh)
-        run: echo "HUEFIN_VERSION=$(bash ./scripts/version.sh)" >> "$GITHUB_ENV"
+        # The new Windows/Linux app counts one minor version ahead of the other apps (0.4.N → 0.5.N), so it is
+        # always newer than the old Windows app the Microsoft Store already has (0.4.159).
+        run: |
+          v=$(bash ./scripts/version.sh); IFS=. read -r a b c <<< "$v"
+          echo "HUEFIN_VERSION=$a.$((b + 1)).$c" >> "$GITHUB_ENV"
 
       - name: Install Linux Tauri & packaging dependencies
         run: |
