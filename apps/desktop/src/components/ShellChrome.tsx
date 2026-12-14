@@ -401,9 +401,13 @@ export function ShellChrome({ children }: { children: React.ReactNode }) {
 
   const hideShellForFullscreenView = view === 'player' || view === 'login' || view === 'profiles';
 
+  const isPlayerView = view === 'player';
+
   return (
     <div
-      className="huefin-shell h-screen w-screen overflow-hidden flex bg-[#0B0C0F]"
+      className={`huefin-shell h-screen w-screen overflow-hidden flex ${
+        isPlayerView ? 'bg-transparent' : 'bg-[#0B0C0F]'
+      }`}
       data-nav={appearance.navMode}
       data-sidebar-style={appearance.sidebarStyle}
       data-accent={appearance.accent}

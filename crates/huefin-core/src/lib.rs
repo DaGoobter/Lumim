@@ -93,6 +93,7 @@ impl HuefinCore {
             Arc::clone(&downloads),
             awake_guard,
         );
+        video.set_mpv_log_path(paths.root_dir.join("mpv.log"));
 
         let core = Arc::new(Self {
             paths,

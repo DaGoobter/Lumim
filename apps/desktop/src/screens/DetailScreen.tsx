@@ -8,7 +8,7 @@ import {
   RefreshCw,
   Users,
 } from 'lucide-react';
-import { huefinCacheImageUrl, ipc } from '../ipc/bridge';
+import { huefinBackdropUrl, huefinCacheImageUrl, ipc } from '../ipc/bridge';
 import type { BaseItem } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { PosterCard, formatTicks, itemBadges, itemProgress } from '../components/MediaCard';
@@ -63,13 +63,7 @@ export function DetailScreen() {
   }
 
   const baseUrl = session?.activeUrl ?? '';
-  const backdropUrl = huefinCacheImageUrl(
-    baseUrl,
-    item.parentBackdropItemId ?? item.id,
-    item.backdropImageTags?.length ? 'Backdrop' : 'Primary',
-    1600,
-    item.backdropImageTags?.[0],
-  );
+  const backdropUrl = huefinBackdropUrl(baseUrl, item, 1600);
   const posterUrl = huefinCacheImageUrl(baseUrl, item.id, 'Primary', 460, item.imageTags?.Primary);
   const isFav = Boolean(item.userData?.isFavorite);
   const isPlayed = Boolean(item.userData?.played);

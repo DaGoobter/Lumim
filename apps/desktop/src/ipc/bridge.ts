@@ -33,6 +33,13 @@ import licensesComponents from '../assets/licenses/components.json';
 export const isTauri = (): boolean =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
+export function huefinCacheOrigin(): string {
+  if (typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent)) {
+    return 'http://huefin-cache.localhost';
+  }
+  return 'huefin-cache://localhost';
+}
+
 export function huefinCacheImageUrl(
   baseUrl: string,
   itemId: string,
@@ -48,20 +55,55 @@ export function huefinCacheImageUrl(
   const q = new URLSearchParams({ maxWidth: String(maxWidth), quality: '96' });
   if (tag) q.set('tag', tag);
   const raw = `${cleanBase}/Items/${encodeURIComponent(itemId)}/Images/${type}?${q.toString()}`;
-  return `huefin-cache://localhost/img?u=${encodeURIComponent(raw)}`;
+  return `${huefinCacheOrigin()}/img?u=${encodeURIComponent(raw)}`;
+}
+
+export function huefinBackdropUrl(
+  baseUrl: string,
+  item: BaseItem,
+  maxWidth = 1280,
+): string {
+  if (item.backdropImageTags?.length) {
+    return huefinCacheImageUrl(baseUrl, item.id, 'Backdrop', maxWidth, item.backdropImageTags[0]);
+  }
+  if (item.parentBackdropItemId && item.parentBackdropImageTags?.length) {
+    return huefinCacheImageUrl(
+      baseUrl,
+      item.parentBackdropItemId,
+      'Backdrop',
+      maxWidth,
+      item.parentBackdropImageTags[0],
+    );
+  }
+  if (item.imageTags?.Thumb) {
+    return huefinCacheImageUrl(baseUrl, item.id, 'Thumb', maxWidth, item.imageTags.Thumb);
+  }
+  if (item.imageTags?.Primary) {
+    return huefinCacheImageUrl(baseUrl, item.id, 'Primary', maxWidth, item.imageTags.Primary);
+  }
+  if (item.seriesId && item.seriesPrimaryImageTag) {
+    return huefinCacheImageUrl(
+      baseUrl,
+      item.seriesId,
+      'Primary',
+      maxWidth,
+      item.seriesPrimaryImageTag,
+    );
+  }
+  return huefinCacheImageUrl(baseUrl, item.id, 'Primary', maxWidth, undefined);
 }
 
 export function huefinTrickplayUrl(itemId: string, ms: number): string {
   if (!isTauri()) return mockArtworkSvgDataUri(itemId, true);
-  return `huefin-cache://localhost/trickplay/${encodeURIComponent(itemId)}/${Math.max(0, Math.round(ms))}`;
+  return `${huefinCacheOrigin()}/trickplay/${encodeURIComponent(itemId)}/${Math.max(0, Math.round(ms))}`;
 }
 
 export function huefinCbzPageUrl(itemId: string, entryName: string): string {
-  return `huefin-cache://localhost/cbz/${encodeURIComponent(itemId)}/${encodeURIComponent(entryName)}`;
+  return `${huefinCacheOrigin()}/cbz/${encodeURIComponent(itemId)}/${encodeURIComponent(entryName)}`;
 }
 
 export function huefinEpubAssetUrl(itemId: string, relPath: string): string {
-  return `huefin-cache://localhost/epub/${encodeURIComponent(itemId)}/${relPath}`;
+  return `${huefinCacheOrigin()}/epub/${encodeURIComponent(itemId)}/${relPath}`;
 }
 
 export async function subscribeEvents(handler: (ev: { type: string; payload: unknown }) => void): Promise<() => void> {

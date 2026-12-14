@@ -103,8 +103,11 @@ input[type="search"]::-webkit-search-cancel-button {
 /* Zero-interference DirectComposition pass-through when video playback is active */
 html.video-active,
 html.video-active body,
-html.video-active #root {
+html.video-active #root,
+html.video-active .huefin-shell,
+html.video-active main {
   background: transparent !important;
+  background-color: transparent !important;
 }
 
 .display-title {
@@ -233,10 +236,12 @@ dialog::backdrop {
   padding-right: 36px;
 }
 
-/* Custom dark scrollbars */
-.hf-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+/* Custom dark scrollbars (scope standard properties to Firefox so WebView2/Chromium keeps sleek ::-webkit-scrollbar) */
+@supports (-moz-appearance: none) {
+  .hf-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  }
 }
 .hf-scroll::-webkit-scrollbar {
   width: 7px;

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { ChevronLeft, ChevronRight, Info, Play, Users } from 'lucide-react';
-import { huefinCacheImageUrl } from '../ipc/bridge';
+import { huefinBackdropUrl } from '../ipc/bridge';
 import type { BaseItem } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { LandscapeCard, PosterCard, formatTicks, itemBadges } from '../components/MediaCard';
@@ -59,13 +59,7 @@ export function HomeScreen() {
       {hero && (
         <section className="relative w-full h-[60%] min-h-[410px] max-h-[540px] overflow-hidden bg-[#090A0D]">
           <img
-            src={huefinCacheImageUrl(
-              baseUrl,
-              hero.parentBackdropItemId ?? hero.id,
-              hero.backdropImageTags?.length || hero.parentBackdropImageTags?.length ? 'Backdrop' : 'Primary',
-              1600,
-              hero.backdropImageTags?.[0] ?? hero.parentBackdropImageTags?.[0] ?? hero.imageTags?.Primary,
-            )}
+            src={huefinBackdropUrl(baseUrl, hero, 1600)}
             alt={hero.name ?? 'Featured'}
             className="absolute inset-0 w-full h-full object-cover object-center"
           />

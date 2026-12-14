@@ -1,5 +1,5 @@
 import { Check, Play } from 'lucide-react';
-import { huefinCacheImageUrl } from '../ipc/bridge';
+import { huefinBackdropUrl, huefinCacheImageUrl } from '../ipc/bridge';
 import type { BaseItem } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 
@@ -157,9 +157,7 @@ export function LandscapeCard({ item, subtitle }: { item: BaseItem; subtitle?: s
   const leftLabel = leftTicks > 0 ? formatTicks(leftTicks).toUpperCase() : '';
   const eyebrow = prog > 0 ? `CONTINUE · ${leftLabel} LEFT` : 'UP NEXT';
 
-  const bgId = item.parentBackdropItemId ?? item.id;
-  const bgTag = item.backdropImageTags?.[0] ?? item.parentBackdropImageTags?.[0] ?? item.imageTags?.Primary;
-  const src = huefinCacheImageUrl(baseUrl, bgId, item.backdropImageTags?.length ? 'Backdrop' : 'Primary', 540, bgTag);
+  const src = huefinBackdropUrl(baseUrl, item, 540);
 
   const subText =
     subtitle ??

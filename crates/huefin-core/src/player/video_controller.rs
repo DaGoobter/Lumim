@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -16,7 +17,8 @@ use crate::media::diary::{PlaybackDiary, problem_reports_enabled};
 use crate::media::subtitle_style::SubtitleStyleSettings;
 use crate::media::track_prefs::{self, TrackInfo};
 use crate::player::mpv_ffi::{
-    MPV_EVENT_END_FILE, MPV_EVENT_FILE_LOADED, MPV_EVENT_NONE, MpvInstance, MpvLibrary,
+    MPV_EVENT_END_FILE, MPV_EVENT_FILE_LOADED, MPV_EVENT_NONE, MPV_EVENT_PLAYBACK_RESTART,
+    MPV_EVENT_VIDEO_RECONFIG, MpvInstance, MpvLibrary,
 };
 use crate::state::prefs::{PrefsStore, keys};
 
@@ -36,10 +38,24 @@ impl AwakeGuard for NoopAwakeGuard {
     fn set_keep_awake(&self, _keep_awake: bool) {}
 }
 
+pub trait VideoSurfaceHost: Send + Sync {
+    fn attach_swapchain(&self, swapchain_ptr: usize);
+    fn detach_swapchain(&self);
+}
+
+pub struct NoopVideoSurfaceHost;
+
+impl VideoSurfaceHost for NoopVideoSurfaceHost {
+    fn attach_swapchain(&self, _swapchain_ptr: usize) {}
+    fn detach_swapchain(&self) {}
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct VideoSurfaceConfig {
     pub wid: Option<i64>,
     pub use_child_hwnd_fallback: bool,
+    pub width: u32,
+    pub height: u32,
 }
 
 #[derive(Default)]
@@ -97,6 +113,10 @@ pub struct VideoController {
     awake: Arc<dyn AwakeGuard>,
     client: RwLock<Option<JellyfinClient>>,
     surface: RwLock<VideoSurfaceConfig>,
+    surface_host: std::sync::RwLock<Arc<dyn VideoSurfaceHost>>,
+    attached_swapchain: AtomicUsize,
+    active_fallback_mode: AtomicBool,
+    mpv_log_path: std::sync::Mutex<Option<PathBuf>>,
     mpv: Arc<std::sync::Mutex<Option<MpvInstance>>>,
     state: RwLock<InnerVideoState>,
     ticker: std::sync::Mutex<Option<JoinHandle<()>>>,
@@ -125,7 +145,13 @@ impl VideoController {
             surface: RwLock::new(VideoSurfaceConfig {
                 wid: None,
                 use_child_hwnd_fallback: fallback,
+                width: 0,
+                height: 0,
             }),
+            surface_host: std::sync::RwLock::new(Arc::new(NoopVideoSurfaceHost)),
+            attached_swapchain: AtomicUsize::new(0),
+            active_fallback_mode: AtomicBool::new(fallback),
+            mpv_log_path: std::sync::Mutex::new(None),
             mpv: Arc::new(std::sync::Mutex::new(None)),
             state: RwLock::new(InnerVideoState {
                 rate: 1.0,
@@ -142,6 +168,57 @@ impl VideoController {
         })
     }
 
+    pub fn set_surface_host(&self, host: Arc<dyn VideoSurfaceHost>) {
+        if let Ok(mut guard) = self.surface_host.write() {
+            *guard = host;
+        }
+    }
+
+    pub fn set_mpv_log_path(&self, path: PathBuf) {
+        if let Ok(mut guard) = self.mpv_log_path.lock() {
+            *guard = Some(path);
+        }
+    }
+
+    pub fn resize_surface_sync(&self, width: u32, height: u32) {
+        if width == 0 || height == 0 || self.active_fallback_mode.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Ok(guard) = self.mpv.lock()
+            && let Some(mpv) = guard.as_ref()
+        {
+            mpv.set_property_string("d3d11-composition-size", &format!("{width}x{height}"));
+        }
+    }
+
+    fn detach_active_swapchain(&self) {
+        self.attached_swapchain.store(0, Ordering::SeqCst);
+        if let Ok(host) = self.surface_host.read() {
+            host.detach_swapchain();
+        }
+    }
+
+    fn read_swapchain_ptr(mpv: &MpvInstance, fallback_mode: bool) -> Option<usize> {
+        if cfg!(windows) && !fallback_mode {
+            mpv.get_int64("display-swapchain")
+                .filter(|&raw| raw != 0)
+                .map(|raw| raw as usize)
+        } else {
+            None
+        }
+    }
+
+    fn apply_swapchain_ptr(&self, maybe_ptr: Option<usize>) {
+        if let Some(ptr) = maybe_ptr {
+            let prev = self.attached_swapchain.swap(ptr, Ordering::SeqCst);
+            if prev != ptr
+                && let Ok(host) = self.surface_host.read()
+            {
+                host.attach_swapchain(ptr);
+            }
+        }
+    }
+
     pub async fn set_surface(&self, cfg: VideoSurfaceConfig) {
         *self.surface.write().await = cfg.clone();
         if let Some(w) = cfg.wid
@@ -149,6 +226,8 @@ impl VideoController {
             && let Some(mpv) = guard.as_ref()
         {
             mpv.set_property_string("wid", &w.to_string());
+        } else if cfg.width > 0 && cfg.height > 0 {
+            self.resize_surface_sync(cfg.width, cfg.height);
         }
     }
 
@@ -540,38 +619,71 @@ impl VideoController {
         };
         let sub_style = SubtitleStyleSettings::load(&self.prefs);
         let opts = build_video_mpv_options(&surface, night, pass, &sub_style);
+        let log_path = self.mpv_log_path.lock().ok().and_then(|g| g.clone());
 
-        let mut guard = self.mpv.lock().unwrap();
-        if guard.is_none() {
-            let lib = MpvLibrary::try_load()?;
-            let inst = MpvInstance::create(lib)?;
-            for (k, v) in &opts {
-                let _ = inst.set_option_string(k, v);
+        let prev_fallback = self.active_fallback_mode.load(Ordering::Relaxed);
+        let mode_changed = prev_fallback != surface.use_child_hwnd_fallback;
+        if mode_changed {
+            // Release DComp COM reference before dropping/recreating mpv.
+            self.detach_active_swapchain();
+        }
+
+        let (load_res, swapchain_ptr) = {
+            let mut guard = self.mpv.lock().unwrap();
+            if mode_changed {
+                *guard = None;
             }
+            if guard.is_none() {
+                let lib = MpvLibrary::try_load()?;
+                let inst = MpvInstance::create(lib)?;
+                if let Some(lp) = log_path.as_ref() {
+                    let _ = inst.set_option_string("log-file", &lp.to_string_lossy());
+                    let _ = inst.set_option_string("msg-level", "all=warn,vo=v");
+                }
+                for (k, v) in &opts {
+                    let _ = inst.set_option_string(k, v);
+                }
+                if start_secs > 0.5 {
+                    let _ = inst.set_option_string("start", &format!("{start_secs:.3}"));
+                }
+                inst.initialize()?;
+                self.active_fallback_mode
+                    .store(surface.use_child_hwnd_fallback, Ordering::Relaxed);
+                inst.set_double("volume", vol as f64);
+                inst.set_double("speed", rate);
+                inst.set_flag("deinterlace", deint);
+                *guard = Some(inst);
+            } else if !surface.use_child_hwnd_fallback
+                && surface.width > 0
+                && surface.height > 0
+                && let Some(mpv) = guard.as_ref()
+            {
+                mpv.set_property_string(
+                    "d3d11-composition-size",
+                    &format!("{}x{}", surface.width, surface.height),
+                );
+            }
+            let mpv = guard.as_ref().unwrap();
             if start_secs > 0.5 {
-                let _ = inst.set_option_string("start", &format!("{start_secs:.3}"));
+                mpv.set_property_string("start", &format!("{start_secs:.3}"));
+            } else {
+                mpv.set_property_string("start", "none");
             }
-            inst.initialize()?;
-            inst.set_double("volume", vol as f64);
-            inst.set_double("speed", rate);
-            inst.set_flag("deinterlace", deint);
-            *guard = Some(inst);
-        }
-        let mpv = guard.as_ref().unwrap();
-        if start_secs > 0.5 {
-            mpv.set_property_string("start", &format!("{start_secs:.3}"));
-        } else {
-            mpv.set_property_string("start", "none");
-        }
-        if let Some(a) = audio_id {
-            mpv.set_int64("aid", a as i64);
-        }
-        match sub_id {
-            Some(s) => mpv.set_int64("sid", s as i64),
-            None => mpv.set_property_string("sid", "no"),
-        }
-        mpv.set_flag("pause", false);
-        mpv.command(&["loadfile", url, "replace"])
+            if let Some(a) = audio_id {
+                mpv.set_int64("aid", a as i64);
+            }
+            match sub_id {
+                Some(s) => mpv.set_int64("sid", s as i64),
+                None => mpv.set_property_string("sid", "no"),
+            }
+            mpv.set_flag("pause", false);
+            let res = mpv.command(&["loadfile", url, "replace"]);
+            let ptr = Self::read_swapchain_ptr(mpv, surface.use_child_hwnd_fallback);
+            (res, ptr)
+        };
+
+        self.apply_swapchain_ptr(swapchain_ptr);
+        load_res
     }
 
     pub async fn set_paused(&self, paused: bool) {
@@ -884,6 +996,8 @@ impl VideoController {
         if let Some(h) = self.ticker.lock().unwrap().take() {
             h.abort();
         }
+        // Always release the DirectComposition swapchain visual BEFORE destroying mpv / D3D11.
+        self.detach_active_swapchain();
         if let Ok(mut guard) = self.mpv.lock() {
             *guard = None;
         }
@@ -964,13 +1078,15 @@ impl VideoController {
                 }
 
                 let ext_subs = this.state.read().await.external_sub_urls.clone();
-                let (ended, file_loaded, pos, dur, buf, paused) = {
+                let fallback_mode = this.active_fallback_mode.load(Ordering::Relaxed);
+                let (ended, file_loaded, pos, dur, buf, paused, swapchain_ptr) = {
                     let mpv_guard = this.mpv.lock().unwrap();
                     let Some(mpv) = mpv_guard.as_ref() else {
                         continue;
                     };
                     let mut ended = false;
                     let mut file_loaded = false;
+                    let mut reconfig_seen = false;
                     loop {
                         let ev = mpv.wait_event(0.0);
                         if ev.event_id == MPV_EVENT_NONE {
@@ -979,8 +1095,14 @@ impl VideoController {
                         if ev.event_id == MPV_EVENT_END_FILE {
                             ended = true;
                         }
+                        if ev.event_id == MPV_EVENT_VIDEO_RECONFIG
+                            || ev.event_id == MPV_EVENT_PLAYBACK_RESTART
+                        {
+                            reconfig_seen = true;
+                        }
                         if ev.event_id == MPV_EVENT_FILE_LOADED {
                             file_loaded = true;
+                            reconfig_seen = true;
                             for (u, title) in &ext_subs {
                                 let _ = mpv.command(&["sub-add", u, "auto", title]);
                             }
@@ -990,8 +1112,17 @@ impl VideoController {
                     let dur = mpv.get_double("duration").unwrap_or(0.0);
                     let buf = mpv.get_double("demuxer-cache-duration").unwrap_or(0.0);
                     let paused = mpv.get_flag("pause").unwrap_or(false);
-                    (ended, file_loaded, pos, dur, buf, paused)
+                    let swapchain_ptr =
+                        if reconfig_seen || this.attached_swapchain.load(Ordering::Relaxed) == 0 {
+                            Self::read_swapchain_ptr(mpv, fallback_mode)
+                        } else {
+                            None
+                        };
+                    (ended, file_loaded, pos, dur, buf, paused, swapchain_ptr)
                 };
+                if !this.stop_flag.load(Ordering::Relaxed) {
+                    this.apply_swapchain_ptr(swapchain_ptr);
+                }
 
                 let mut sleep_expired = false;
                 let mut auto_skip_target: Option<f64> = None;
@@ -1143,28 +1274,63 @@ pub fn build_video_mpv_options(
     let mut opts = vec![
         ("keep-open".into(), "yes".into()),
         ("idle".into(), "yes".into()),
+        ("force-window".into(), "yes".into()),
+        ("terminal".into(), "no".into()),
+        ("ytdl".into(), "no".into()),
         ("input-default-bindings".into(), "no".into()),
         ("input-vo-keyboard".into(), "no".into()),
+        ("input-cursor".into(), "no".into()),
+        ("input-cursor-passthrough".into(), "yes".into()),
+        ("cursor-autohide".into(), "no".into()),
         ("osc".into(), "no".into()),
         ("osd-level".into(), "0".into()),
         ("sub-auto".into(), "fuzzy".into()),
+        ("sub-ass-override".into(), "no".into()),
+        ("sub-scale-with-window".into(), "yes".into()),
+        ("sub-use-margins".into(), "yes".into()),
+        ("cache".into(), "yes".into()),
+        ("demuxer-max-bytes".into(), "500MiB".into()),
+        ("demuxer-max-back-bytes".into(), "100MiB".into()),
+        ("demuxer-readahead-secs".into(), "60".into()),
+        ("network-timeout".into(), "30".into()),
+        ("volume-max".into(), "200".into()),
         ("vo".into(), "gpu-next".into()),
         ("target-colorspace-hint".into(), "yes".into()),
+        ("tone-mapping".into(), "auto".into()),
+        ("hdr-compute-peak".into(), "auto".into()),
+        ("gamut-mapping-mode".into(), "auto".into()),
+        ("hwdec-codecs".into(), "all".into()),
     ];
 
     if cfg!(windows) {
+        opts.push(("user-agent".into(), "Huefin for Windows".into()));
         opts.push(("gpu-api".into(), "d3d11".into()));
         opts.push(("gpu-context".into(), "d3d11".into()));
         opts.push(("hwdec".into(), "d3d11va".into()));
         if !surface.use_child_hwnd_fallback {
             opts.push(("d3d11-output-mode".into(), "composition".into()));
+            let w = if surface.width > 0 {
+                surface.width
+            } else {
+                1280
+            };
+            let h = if surface.height > 0 {
+                surface.height
+            } else {
+                720
+            };
+            opts.push(("d3d11-composition-size".into(), format!("{w}x{h}")));
+        } else {
+            opts.push(("d3d11-output-mode".into(), "window".into()));
+            if let Some(wid) = surface.wid {
+                opts.push(("wid".into(), wid.to_string()));
+            }
         }
     } else {
         opts.push(("hwdec".into(), "auto-safe".into()));
-    }
-
-    if let Some(wid) = surface.wid {
-        opts.push(("wid".into(), wid.to_string()));
+        if let Some(wid) = surface.wid {
+            opts.push(("wid".into(), wid.to_string()));
+        }
     }
 
     if night_mode {
@@ -1173,6 +1339,8 @@ pub fn build_video_mpv_options(
             "af".into(),
             "lavfi=[acompressor=threshold=-26dB:ratio=3:attack=10:release=250:makeup=8],lavfi=[alimiter=limit=0.89]".into(),
         ));
+    } else {
+        opts.push(("audio-channels".into(), "auto".into()));
     }
 
     if passthrough {
@@ -1279,6 +1447,8 @@ mod tests {
         let surf = VideoSurfaceConfig {
             wid: Some(12345),
             use_child_hwnd_fallback: false,
+            width: 1920,
+            height: 1080,
         };
         let style = SubtitleStyleSettings::default();
         let opts = build_video_mpv_options(&surf, true, true, &style);
@@ -1289,8 +1459,16 @@ mod tests {
         };
 
         assert_eq!(find("vo"), Some("gpu-next"));
+        assert_eq!(find("force-window"), Some("yes"));
         assert_eq!(find("target-colorspace-hint"), Some("yes"));
-        assert_eq!(find("wid"), Some("12345"));
+        assert_eq!(find("tone-mapping"), Some("auto"));
+        if cfg!(windows) {
+            assert_eq!(find("d3d11-output-mode"), Some("composition"));
+            assert_eq!(find("d3d11-composition-size"), Some("1920x1080"));
+            assert_eq!(find("wid"), None);
+        } else {
+            assert_eq!(find("wid"), Some("12345"));
+        }
         assert_eq!(find("audio-channels"), Some("stereo"));
         assert!(find("af").unwrap().contains("acompressor"));
         assert_eq!(find("audio-spdif"), Some("ac3,eac3,dts,dts-hd,truehd"));

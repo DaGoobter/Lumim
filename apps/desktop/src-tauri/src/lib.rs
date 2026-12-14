@@ -39,6 +39,8 @@ pub fn run() {
     let speech = platform::create_speech_backend();
     let core =
         HuefinCore::init(paths, 1.0, speech, awake).expect("Failed to initialize HuefinCore");
+    core.video
+        .set_surface_host(platform::create_video_surface_host());
 
     let core_proto = Arc::clone(&core);
     let core_setup = Arc::clone(&core);
@@ -54,6 +56,18 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(core)
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Resized(size) = event
+                && window.label() == "main"
+            {
+                let app = window.app_handle();
+                if let Some(win) = app.get_webview_window("main") {
+                    platform::resize_video_surface(&win, size.width, size.height);
+                }
+                let core = app.state::<Arc<HuefinCore>>();
+                core.video.resize_surface_sync(size.width, size.height);
+            }
+        })
         .register_asynchronous_uri_scheme_protocol("huefin-cache", move |_ctx, req, responder| {
             protocol::handle_request(Arc::clone(&core_proto), req, responder);
         })

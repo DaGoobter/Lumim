@@ -189,4 +189,46 @@ describe('Huefin Desktop UI parity & interactions', () => {
     });
     expect(activeContainer.querySelector('#player-hud-layer')).toBeInTheDocument();
   });
+
+  it('uses http://huefin-cache.localhost on Windows WebView2 and resolves parent backdrop tags', async () => {
+    const { huefinBackdropUrl, huefinCacheImageUrl, huefinCacheOrigin } = await import('../ipc/bridge');
+    const origUA = navigator.userAgent;
+    const origTauri = (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    try {
+      (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+      Object.defineProperty(navigator, 'userAgent', {
+        value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        configurable: true,
+      });
+      expect(huefinCacheOrigin()).toBe('http://huefin-cache.localhost');
+      const winUrl = huefinCacheImageUrl('http://192.168.1.50:8096', 'item-1', 'Primary', 420, 'tag1');
+      expect(winUrl.startsWith('http://huefin-cache.localhost/img?u=')).toBe(true);
+
+      const epUrl = huefinBackdropUrl(
+        'http://192.168.1.50:8096',
+        {
+          id: 'ep-1',
+          type: 'Episode',
+          parentBackdropItemId: 'series-1',
+          parentBackdropImageTags: ['parent-bd-tag'],
+          imageTags: { Primary: 'ep-primary' },
+        },
+        540,
+      );
+      expect(decodeURIComponent(epUrl)).toContain('/Items/series-1/Images/Backdrop?maxWidth=540&quality=96&tag=parent-bd-tag');
+
+      Object.defineProperty(navigator, 'userAgent', {
+        value: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36',
+        configurable: true,
+      });
+      expect(huefinCacheOrigin()).toBe('huefin-cache://localhost');
+    } finally {
+      Object.defineProperty(navigator, 'userAgent', { value: origUA, configurable: true });
+      if (origTauri === undefined) {
+        delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+      } else {
+        (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = origTauri;
+      }
+    }
+  });
 });

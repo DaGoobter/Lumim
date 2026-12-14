@@ -233,9 +233,15 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   playItem: async (item, startTicks, mediaSourceId) => {
+    const prevView = get().view === 'player' ? 'home' : get().view;
     set({ view: 'player', searchOpen: false });
-    const player = await ipc.playVideo(item, startTicks, mediaSourceId);
-    set({ player });
+    try {
+      const player = await ipc.playVideo(item, startTicks, mediaSourceId);
+      set({ player });
+    } catch (e) {
+      get().pushNotice('Playback failed', e instanceof Error ? e.message : String(e));
+      set({ view: prevView });
+    }
   },
 
   stopVideo: async () => {
