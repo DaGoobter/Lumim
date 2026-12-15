@@ -104,6 +104,7 @@ jobs:
           retention-days: 30
 
       - name: Publish to the "android-latest" release (direct download link for phones)
+        if: github.ref == 'refs/heads/main'   # a run started on another branch only checks that it builds
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
