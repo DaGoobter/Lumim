@@ -303,6 +303,26 @@ pub async fn admin_server_configuration(core: State<'_, Arc<HuefinCore>>) -> Res
     api::server_configuration(&c).await.map_err(err)
 }
 
+/// Opens a web address in the computer's own browser (the full Jellyfin dashboard). Only http(s) addresses.
+#[tauri::command]
+pub async fn open_in_browser(url: String) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("Only web addresses can be opened.".into());
+    }
+    #[cfg(windows)]
+    let r = {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console flashes up.
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(0x0800_0000)
+            .spawn()
+    };
+    #[cfg(not(windows))]
+    let r = std::process::Command::new("xdg-open").arg(&url).spawn();
+    r.map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn meta_identifiable_types() -> Vec<&'static str> {
     metadata_editor::identifiable_types().to_vec()

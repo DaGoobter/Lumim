@@ -541,25 +541,52 @@ async function mockCall<T>(cmd: string, args: Record<string, unknown>): Promise<
     case 'admin_server_info':
       return { ServerName: 'Home Server', Version: '10.10.7', OperatingSystem: 'Linux', HasPendingRestart: false } as T;
     case 'admin_storage_info':
-      return { ProgramDataFolder: { FreeSpace: 1_240_000_000_000, UsedSpace: 480_000_000_000 } } as T;
+      return {
+        ProgramDataFolder: { Path: 'C:\\ProgramData\\Jellyfin', DeviceId: 'c', FreeSpace: 240_000_000_000, UsedSpace: 760_000_000_000 },
+        Libraries: [{ Name: 'Movies', Folders: [{ Path: 'S:\\Movies', DeviceId: 's', FreeSpace: 9_000_000_000_000, UsedSpace: 31_000_000_000_000 }] }],
+      } as T;
     case 'admin_item_counts':
       return { MovieCount: 412, SeriesCount: 86, EpisodeCount: 2840, SongCount: 4190, BookCount: 38 } as T;
     case 'admin_sessions':
       return [
-        { Id: 's1', UserName: 'Alex', Client: 'Huefin for Windows', DeviceName: 'Living Room HTPC', NowPlayingItem: { Name: 'Dune: Part Two', Type: 'Movie' }, PlayState: { IsPaused: false, PlayMethod: 'DirectPlay' } },
+        { Id: 's1', UserName: 'Alex', Client: 'Huefin for Windows', DeviceName: 'Living Room HTPC', NowPlayingItem: { Name: 'Dune: Part Two', Type: 'Movie', RunTimeTicks: 99_600_000_000 }, PlayState: { IsPaused: false, PlayMethod: 'DirectPlay', PositionTicks: 41_000_000_000 } },
+        { Id: 's2', UserName: 'Maya', Client: 'Huefin for Roku', DeviceName: 'Bedroom Roku', NowPlayingItem: { Name: 'The Rains of Castamere', Type: 'Episode', SeriesName: 'Game of Thrones', ParentIndexNumber: 3, IndexNumber: 9, RunTimeTicks: 30_600_000_000 }, PlayState: { IsPaused: true, PlayMethod: 'Transcode', PositionTicks: 12_000_000_000 }, TranscodingInfo: { Bitrate: 8_000_000, TranscodeReasons: ['VideoCodecNotSupported', 'AudioCodecNotSupported'] } },
+        { Id: 's3', UserName: 'Alex', Client: 'Huefin for iOS', DeviceName: 'iPhone', LastActivityDate: new Date(Date.now() - 600_000).toISOString() },
       ] as T;
     case 'admin_libraries':
-      return [{ Name: 'Movies', CollectionType: 'movies', Locations: ['/media/movies'] }, { Name: 'TV Shows', CollectionType: 'tvshows', Locations: ['/media/tv'] }] as T;
+      return [{ Name: 'Movies', ItemId: 'lib-movies', CollectionType: 'movies', Locations: ['S:\\Movies'] }, { Name: 'TV Shows', ItemId: 'lib-tv', CollectionType: 'tvshows', Locations: ['S:\\TV'] }] as T;
     case 'admin_users':
       return [{ Id: 'u-alex', Name: 'Alex', Policy: { IsAdministrator: true } }, { Id: 'u-maya', Name: 'Maya', Policy: { IsAdministrator: false } }] as T;
     case 'admin_scheduled_tasks':
-      return [{ Id: 't1', Name: 'Scan Media Library', State: 'Idle', Category: 'Library' }, { Id: 't2', Name: 'Extract Trickplay Images', State: 'Idle', Category: 'Media' }] as T;
+      return [{ Id: 't1', Name: 'Scan Media Library', State: 'Running', CurrentProgressPercentage: 42, Category: 'Library' }, { Id: 't3', Name: 'Clean Cache Directory', State: 'Idle', Category: 'Maintenance', LastExecutionResult: { Status: 'Completed', EndTimeUtc: new Date(Date.now() - 7_200_000).toISOString() } }, { Id: 't2', Name: 'Extract Trickplay Images', State: 'Idle', Category: 'Media' }] as T;
     case 'admin_activity_log':
       return { Items: [{ Id: 1, Name: 'Alex started playing Dune: Part Two', Date: new Date().toISOString() }] } as T;
     case 'admin_devices':
       return { Items: [{ Id: 'd1', Name: 'Living Room HTPC', AppName: 'Huefin for Windows', LastUserName: 'Alex' }] } as T;
     case 'admin_plugins':
       return [{ Id: 'p1', Name: 'Playback Reporting', Version: '15.0.0' }, { Id: 'p2', Name: 'TMDb', Version: '10.10.0' }] as T;
+    case 'admin_activity_page':
+      return {
+        TotalRecordCount: 3,
+        Items: [
+          { Id: 3, Name: 'Maya is playing Severance S2:E4', Type: 'VideoPlayback', Severity: 'Information', Date: new Date(Date.now() - 6e5).toISOString() },
+          { Id: 2, Name: 'Alex signed in from Huefin for Windows', ShortOverview: 'IP 192.168.1.20', Type: 'AuthenticationSucceeded', Severity: 'Information', Date: new Date(Date.now() - 36e5).toISOString() },
+          { Id: 1, Name: 'Failed sign-in attempt for maya', Type: 'AuthenticationFailed', Severity: 'Warning', Date: new Date(Date.now() - 864e5).toISOString() },
+        ],
+      } as T;
+    case 'admin_server_logs':
+      return [{ Name: 'log_20261215.log', Size: 284_000, DateModified: new Date().toISOString() }] as T;
+    case 'admin_server_log_text':
+      return '[10:01:02] [INF] [12] Main: Jellyfin version: 10.10.7\n[10:01:05] [WRN] [8] Slow request: GET /Items\n[10:02:11] [ERR] [14] FFmpeg exited with code 1\n[10:02:12] [INF] [14] Playback stopped' as T;
+    case 'admin_feedback':
+      return [
+        { Id: 'f1', Date: new Date(Date.now() - 72e5).toISOString(), UserName: 'Maya', Text: 'Subtitles were a second late on Severance.', App: 'Huefin for iPhone', Version: '0.5.62', Done: false },
+        { Id: 'f2', Date: new Date(Date.now() - 2e8).toISOString(), UserName: 'Victor', Text: 'Roku app froze on the Home row once.', App: 'Huefin for Roku', Done: true },
+      ] as T;
+    case 'admin_parental_ratings':
+      return [{ Name: 'TV-Y', Value: 1 }, { Name: 'TV-PG', Value: 7 }, { Name: 'PG-13', Value: 13 }, { Name: 'R', Value: 17 }] as T;
+    case 'admin_server_configuration':
+      return { ServerName: 'Home Server', MetadataPath: 'C:\\ProgramData\\Jellyfin\\metadata', CachePath: 'C:\\ProgramData\\Jellyfin\\cache' } as T;
     case 'admin_playback_reporting':
       return {
         available: true,
@@ -764,6 +791,20 @@ export const ipc = {
   adminPlugins: () => call<Array<Record<string, unknown>>>('admin_plugins'),
   adminRestartServer: () => call<void>('admin_restart_server'),
   adminShutdownServer: () => call<void>('admin_shutdown_server'),
+  adminRefreshItem: (itemId: string, replaceAllMetadata: boolean) =>
+    call<void>('admin_refresh_item', { itemId, replaceAllMetadata }),
+  adminActivityPage: (start: number, limit: number) => call<Record<string, unknown>>('admin_activity_page', { start, limit }),
+  adminQuickConnect: (code: string) => call<void>('admin_quick_connect', { code }),
+  adminCreateUser: (name: string, password: string) => call<Record<string, unknown>>('admin_create_user', { name, password }),
+  adminDeleteUser: (userId: string) => call<void>('admin_delete_user', { userId }),
+  adminSetUserPassword: (userId: string, password: string) => call<void>('admin_set_user_password', { userId, password }),
+  adminParentalRatings: () => call<Array<Record<string, unknown>>>('admin_parental_ratings'),
+  adminSetPluginEnabled: (pluginId: string, version: string, enabled: boolean) =>
+    call<void>('admin_set_plugin_enabled', { pluginId, version, enabled }),
+  adminFeedback: () => call<Array<Record<string, unknown>>>('admin_feedback'),
+  adminFeedbackDone: (id: string, done: boolean) => call<void>('admin_feedback_done', { id, done }),
+  adminServerConfiguration: () => call<Record<string, unknown>>('admin_server_configuration'),
+  openInBrowser: (url: string) => call<void>('open_in_browser', { url }),
   adminPlaybackReporting: () =>
     call<{ available: boolean; dailyHours: Array<{ day: string; hours: number }>; methods: Array<{ PlaybackMethod: string; plays: number }>; topUsers: Array<{ UserId: string; plays: number; hours: number }>; topTitles: Array<{ ItemName: string; ItemType: string; plays: number }> }>('admin_playback_reporting'),
   metaRawItem: (itemId: string) => call<Record<string, unknown>>('meta_raw_item', { itemId }),

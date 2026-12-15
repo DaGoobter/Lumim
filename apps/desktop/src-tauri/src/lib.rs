@@ -352,6 +352,7 @@ pub fn run() {
             commands::admin::admin_feedback_done,
             commands::admin::admin_activity_page,
             commands::admin::admin_server_configuration,
+            commands::admin::open_in_browser,
             commands::admin::meta_identifiable_types,
             commands::admin::meta_raw_item,
             commands::admin::meta_editor_info,
