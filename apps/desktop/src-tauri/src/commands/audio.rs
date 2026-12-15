@@ -134,10 +134,56 @@ pub async fn test_dj_voice(
         .unwrap_or_else(|| "Hey there. [pause:0.3s] It's your Huefin DJ checking levels.".into());
     let core_c = Arc::clone(&core);
     tokio::spawn(async move {
+        let server = core_c.app_state.client().await;
         core_c
             .dj_voice
-            .speak_with_ducking(&core_c.prefs, &text, None)
+            .speak_with_ducking(&core_c.prefs, &text, None, server.as_ref())
             .await;
     });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn audio_play_index(
+    core: State<'_, Arc<HuefinCore>>,
+    index: usize,
+) -> Result<(), String> {
+    core.audio.play_index(index).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn audio_remove_at(core: State<'_, Arc<HuefinCore>>, index: usize) -> Result<(), String> {
+    core.audio.remove_at(index).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn audio_move_item(
+    core: State<'_, Arc<HuefinCore>>,
+    from: usize,
+    to: usize,
+) -> Result<(), String> {
+    core.audio.move_item(from, to).await;
+    Ok(())
+}
+
+/// "Play next" (next = true) or "Add to queue": starts playing if nothing is.
+#[tauri::command]
+pub async fn audio_enqueue(
+    core: State<'_, Arc<HuefinCore>>,
+    items: Vec<BaseItem>,
+    next: bool,
+) -> Result<AudioSnapshot, String> {
+    let client = core.app_state.require_client().await.map_err(err)?;
+    if !core.audio.snapshot().await.active {
+        core.video.stop().await;
+    }
+    core.audio.enqueue(client, items, next).await.map_err(err)?;
+    Ok(core.audio.snapshot().await)
+}
+
+#[tauri::command]
+pub async fn audio_clear_upcoming(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
+    core.audio.clear_upcoming().await;
     Ok(())
 }

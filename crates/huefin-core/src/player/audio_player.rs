@@ -267,8 +267,9 @@ impl AudioPlayer {
                 this.state.write().await.dj_speaking = true;
                 this.emit_snapshot().await;
                 let duck: Arc<dyn VolumeDuckTarget> = this.clone();
+                let server = this.client.read().await.clone();
                 this.dj_voice
-                    .speak_with_ducking(&this.prefs, &intro, Some(duck))
+                    .speak_with_ducking(&this.prefs, &intro, Some(duck), server.as_ref())
                     .await;
                 this.state.write().await.dj_speaking = false;
                 this.emit_snapshot().await;
@@ -357,6 +358,129 @@ impl AudioPlayer {
             }
         }
         self.load_current_track(&client).await
+    }
+
+    // ---- Queue management (the Queue panel: jump, remove, reorder, play next, add, clear) ----
+
+    /// Keeps the unshuffled order in step after an edit: without shuffle it simply is the queue.
+    fn sync_original(st: &mut InnerAudioState) {
+        if !st.shuffle {
+            st.original_order = st.entries.clone();
+        }
+    }
+
+    /// Jumps to a song in the queue and plays it.
+    pub async fn play_index(self: &Arc<Self>, index: usize) -> HuefinResult<()> {
+        let Some(client) = self.client.read().await.clone() else {
+            return Ok(());
+        };
+        {
+            let mut st = self.state.write().await;
+            if index >= st.entries.len() {
+                return Ok(());
+            }
+            st.current_index = index;
+        }
+        self.load_current_track(&client).await
+    }
+
+    /// Takes a song out of the queue. The song that's playing can't be removed (skip it instead).
+    pub async fn remove_at(&self, index: usize) {
+        {
+            let mut st = self.state.write().await;
+            if index >= st.entries.len() || index == st.current_index {
+                return;
+            }
+            let removed = st.entries.remove(index);
+            if index < st.current_index {
+                st.current_index -= 1;
+            }
+            if st.shuffle {
+                if let Some(pos) = st
+                    .original_order
+                    .iter()
+                    .position(|e| e.item.id == removed.item.id)
+                {
+                    st.original_order.remove(pos);
+                }
+            } else {
+                Self::sync_original(&mut st);
+            }
+        }
+        self.emit_snapshot().await;
+    }
+
+    /// Moves a song to another place in the queue (the playing song keeps playing wherever it lands).
+    pub async fn move_item(&self, from: usize, to: usize) {
+        {
+            let mut st = self.state.write().await;
+            let len = st.entries.len();
+            if from >= len || to >= len || from == to {
+                return;
+            }
+            let cur = st.current_index;
+            let entry = st.entries.remove(from);
+            st.entries.insert(to, entry);
+            st.current_index = moved_current_index(cur, from, to);
+            Self::sync_original(&mut st);
+        }
+        self.emit_snapshot().await;
+    }
+
+    /// Puts songs right after the one playing ("Play next"), or at the end of the queue ("Add to queue").
+    /// With nothing playing, they simply start.
+    pub async fn enqueue(
+        self: &Arc<Self>,
+        client: JellyfinClient,
+        items: Vec<BaseItem>,
+        next: bool,
+    ) -> HuefinResult<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let active = self.state.read().await.active;
+        if !active {
+            return self.play_tracks(client, items, 0).await;
+        }
+        {
+            let mut st = self.state.write().await;
+            let added: Vec<QueueEntry> = items
+                .into_iter()
+                .map(|item| QueueEntry { item, intro: None })
+                .collect();
+            if next {
+                let at = (st.current_index + 1).min(st.entries.len());
+                for (k, e) in added.iter().cloned().enumerate() {
+                    st.entries.insert(at + k, e);
+                }
+            } else {
+                st.entries.extend(added.iter().cloned());
+            }
+            if st.shuffle {
+                st.original_order.extend(added);
+            } else {
+                Self::sync_original(&mut st);
+            }
+        }
+        self.emit_snapshot().await;
+        Ok(())
+    }
+
+    /// Clears everything after the song that's playing. A station stops adding songs too.
+    pub async fn clear_upcoming(&self) {
+        {
+            let mut st = self.state.write().await;
+            let keep = (st.current_index + 1).min(st.entries.len());
+            st.entries.truncate(keep);
+            st.station = None;
+            if st.shuffle {
+                let ids: HashSet<String> = st.entries.iter().map(|e| e.item.id.clone()).collect();
+                st.original_order.retain(|e| ids.contains(&e.item.id));
+            } else {
+                Self::sync_original(&mut st);
+            }
+        }
+        self.emit_snapshot().await;
     }
 
     pub async fn toggle_pause(&self) {
@@ -540,5 +664,45 @@ impl AudioPlayer {
     async fn emit_snapshot(&self) {
         let snap = self.snapshot().await;
         let _ = self.events.send(AppEvent::AudioTick(Box::new(snap)));
+    }
+}
+
+/// Where the playing song ends up after the song at `from` moves to `to`.
+fn moved_current_index(cur: usize, from: usize, to: usize) -> usize {
+    if from == cur {
+        to
+    } else if from < cur && to >= cur {
+        cur - 1
+    } else if from > cur && to <= cur {
+        cur + 1
+    } else {
+        cur
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::moved_current_index;
+
+    /// Moves a list the same way the queue does and checks the playing song is still tracked.
+    fn check(len: usize, cur: usize, from: usize, to: usize) {
+        let mut v: Vec<usize> = (0..len).collect();
+        let x = v.remove(from);
+        v.insert(to, x);
+        let new_cur = moved_current_index(cur, from, to);
+        assert_eq!(v[new_cur], cur, "len {len} cur {cur} from {from} to {to}");
+    }
+
+    #[test]
+    fn playing_song_is_followed_through_every_move() {
+        for len in 1..7 {
+            for cur in 0..len {
+                for from in 0..len {
+                    for to in 0..len {
+                        check(len, cur, from, to);
+                    }
+                }
+            }
+        }
     }
 }

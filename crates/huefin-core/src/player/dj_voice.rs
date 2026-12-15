@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::error::{HuefinError, HuefinResult};
+use crate::jellyfin::client::JellyfinClient;
 use crate::player::mpv_ffi::{MPV_EVENT_END_FILE, MPV_EVENT_SHUTDOWN, MpvInstance, MpvLibrary};
 use crate::state::prefs::PrefsStore;
 
@@ -44,7 +45,7 @@ pub struct DjVoiceSettings {
 impl Default for DjVoiceSettings {
     fn default() -> Self {
         Self {
-            provider: "system".into(),
+            provider: "server".into(),
             endpoint: String::new(),
             api_key: String::new(),
             voice: String::new(),
@@ -57,7 +58,8 @@ impl DjVoiceSettings {
         Self {
             provider: prefs
                 .string(KEY_PROVIDER)
-                .unwrap_or_else(|| "system".into()),
+                .filter(|p| !p.trim().is_empty())
+                .unwrap_or_else(|| "server".into()),
             endpoint: prefs.string(KEY_ENDPOINT).unwrap_or_default(),
             api_key: prefs.string(KEY_API_KEY).unwrap_or_default(),
             voice: prefs.string(KEY_VOICE).unwrap_or_default(),
@@ -121,11 +123,14 @@ impl DjVoiceService {
         }
     }
 
+    /// Speaks a DJ line while the music dips. `server`: the Jellyfin server, for the Huefin DJ plugin's voice
+    /// (the default, same as the iPhone and Apple TV apps); the computer's own voice is the fallback.
     pub async fn speak_with_ducking(
         &self,
         prefs: &PrefsStore,
         script: &str,
         duck_target: Option<Arc<dyn VolumeDuckTarget>>,
+        server: Option<&JellyfinClient>,
     ) {
         let settings = DjVoiceSettings::load(prefs);
         let original_vol = duck_target
@@ -138,6 +143,10 @@ impl DjVoiceService {
         }
 
         let res = match settings.provider.as_str() {
+            "server" => match server {
+                Some(c) => self.synthesize_server(c, &settings, script).await,
+                None => Err(HuefinError::Message("No server".into())),
+            },
             "kokoro" if !settings.endpoint.trim().is_empty() => {
                 self.synthesize_kokoro(&settings, script).await
             }
@@ -174,6 +183,39 @@ impl DjVoiceService {
                 tokio::time::sleep(Duration::from_millis(60)).await;
             }
         }
+    }
+
+    /// The Huefin DJ plugin on the Jellyfin server (Kokoro running on the server), the same voice the other apps use.
+    async fn synthesize_server(
+        &self,
+        client: &JellyfinClient,
+        settings: &DjVoiceSettings,
+        script: &str,
+    ) -> HuefinResult<Vec<u8>> {
+        let url = client.url("HuefinDJ/v1/audio/speech", &[])?;
+        let mut body = json!({ "input": format_for_prose(script), "response_format": "mp3" });
+        if !settings.voice.trim().is_empty() {
+            body["voice"] = json!(settings.voice.trim());
+        }
+        let res = self
+            .http
+            .post(&url)
+            .header("Authorization", client.auth_header())
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| HuefinError::Message(e.to_string()))?;
+        if !res.status().is_success() {
+            return Err(HuefinError::Message(format!(
+                "Huefin DJ plugin answered {}",
+                res.status()
+            )));
+        }
+        Ok(res
+            .bytes()
+            .await
+            .map_err(|e| HuefinError::Message(e.to_string()))?
+            .to_vec())
     }
 
     async fn synthesize_kokoro(
