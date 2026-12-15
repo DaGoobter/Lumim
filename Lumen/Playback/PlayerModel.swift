@@ -88,6 +88,8 @@ final class PlayerModel {
     var isLoading = true
     var errorMessage: String?
     @ObservationIgnored private var reconnecting = false
+    /// Live TV: the server closed the channel (its playlist answers 404), so it has to be opened again to play on.
+    @ObservationIgnored private var liveChannelGone = false
     /// Live TV: the stream stalled and we're waiting for it (or reconnecting).
     var liveStatus: String?
     var diagnostics = StreamDiagnostics()
@@ -896,6 +898,7 @@ final class PlayerModel {
     }
 
     private func observe(_ item: AVPlayerItem, generation: Int) {
+        liveChannelGone = false
         statusCancellable = item.publisher(for: \.status)
             .sink { [weak self] status in
                 Task { @MainActor [weak self] in
@@ -907,7 +910,16 @@ final class PlayerModel {
         errorLogCancellable = NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: item)
             .sink { [weak self, weak item] _ in
                 Task { @MainActor [weak self, weak item] in
-                    guard let self, let item, let ev = item.errorLog()?.events.last, self.errorLogNotes < 12 else { return }
+                    guard let self, let item, let ev = item.errorLog()?.events.last else { return }
+                    // The server lets go of a channel the moment this device's connection to it drops (a locked phone,
+                    // Wi-Fi to cellular). Apple's player often just freezes on the 404 instead of failing, so the
+                    // watchdog reopens the channel: right away while playing, or on Play if it's paused.
+                    // (-12938 is Apple's own code for "HTTP 404".)
+                    if self.isLive, item === self.player.currentItem, ev.uri?.contains("live.m3u8") == true,
+                       ev.errorStatusCode == 404 || ev.errorStatusCode == -12938 {
+                        self.liveChannelGone = true
+                    }
+                    guard self.errorLogNotes < 12 else { return }
                     self.errorLogNotes += 1
                     self.diary.note("player error log: \(ev.errorStatusCode) \(ev.errorDomain) \(ev.errorComment ?? "") \(ev.uri.map { String($0.prefix(200)) } ?? "")")
                 }
@@ -1065,6 +1077,11 @@ final class PlayerModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled, !self.stopped else { return }
+                if self.liveChannelGone, self.player.timeControlStatus != .paused {
+                    self.liveChannelGone = false
+                    self.reopenFromWatchdog("live channel closed on the server (playlist 404)")
+                    return
+                }
                 let waiting = self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
                 let t = self.player.currentTime().seconds
                 // Playing but the clock isn't moving counts as stuck too.
@@ -1075,8 +1092,7 @@ final class PlayerModel {
                     if stalledFor >= 2 { self.liveStatus = "Buffering…" }
                     if stalledFor >= 12 {
                         stalledFor = 0
-                        self.diary.stalled("live stream stuck")
-                        _ = await self.reconnectLive(reason: "Reconnecting to the channel…")
+                        self.reopenFromWatchdog("live stream stuck")
                         return
                     }
                 } else {
@@ -1085,6 +1101,13 @@ final class PlayerModel {
                 }
             }
         }
+    }
+
+    /// Reconnecting cancels the watchdog, and a cancelled task can't ask the server for anything (every request fails
+    /// as "cancelled", leaving the picture frozen), so the reopening runs in a task of its own.
+    private func reopenFromWatchdog(_ why: String) {
+        diary.stalled(why)
+        Task { @MainActor [weak self] in _ = await self?.reconnectLive(reason: "Reconnecting to the channel…") }
     }
 
     /// Reopens the live stream. Gives up (returns false) after a few tries in a short time.
