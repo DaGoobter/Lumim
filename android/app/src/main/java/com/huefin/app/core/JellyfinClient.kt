@@ -171,6 +171,15 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
     suspend fun seasons(seriesId: String): List<BaseItem> = get<ItemsResult>("Shows/$seriesId/Seasons", mapOf("userId" to userId)).items
     suspend fun episodes(seriesId: String, seasonId: String): List<BaseItem> = get<ItemsResult>("Shows/$seriesId/Episodes", mapOf(
         "userId" to userId, "seasonId" to seasonId, "fields" to "$LIST_FIELDS,MediaSources", "enableUserData" to "true")).items
+    /** The episode before this one in the whole show (across seasons), or null for the first. */
+    suspend fun episodeBefore(ep: BaseItem): BaseItem? {
+        val sid = ep.seriesId ?: return null
+        return runCatching {
+            val all = get<ItemsResult>("Shows/$sid/Episodes", mapOf("userId" to userId, "Fields" to LIST_FIELDS, "EnableUserData" to "true")).items
+            val k = all.indexOfFirst { it.id == ep.id }
+            if (k > 0) all[k - 1] else null
+        }.getOrNull()
+    }
     suspend fun episodeAfter(ep: BaseItem): BaseItem? {
         val sid = ep.seriesId ?: return null
         return runCatching { get<ItemsResult>("Shows/$sid/Episodes", mapOf(

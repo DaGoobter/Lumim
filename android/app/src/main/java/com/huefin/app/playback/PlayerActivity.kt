@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -335,6 +338,10 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, la
         else Modifier.fillMaxSize()
         if (hingeDp != null) Box(controlsArea.pointerInput(Unit) {
             detectTapGestures(onTap = { visible = !visible; lastTouch = System.currentTimeMillis() }) })
+        AnimatedVisibility(!shown && !m.isPlaying && !m.loading && m.error == null && m.details != null && hingeDp == null,
+            enter = fadeIn(), exit = fadeOut()) {
+            PausedInfo(m, Modifier)
+        }
         AnimatedVisibility(visible || busy, enter = fadeIn(), exit = fadeOut()) {
             Box(controlsArea.then(if (hingeDp == null) Modifier.background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.6f),
                 0.25f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))) else Modifier)
@@ -437,8 +444,9 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
     var audioSync by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
+    var episodes by remember { mutableStateOf(false) }
     // While any of these is open the controls stay up; when it closes their 5 s hide timer starts again.
-    val open = tracks || sync || audioSync || more || info
+    val open = tracks || sync || audioSync || more || info || episodes
     androidx.compose.runtime.DisposableEffect(open) {
         onMenu(open)
         onDispose { if (open) { onMenu(false); onTouch() } }
@@ -468,6 +476,9 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
                 onDismissRequest = { sync = false }) { SubtitleSyncPanel(m) { sync = false } }
             if (audioSync) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 140),
                 onDismissRequest = { audioSync = false }) { AudioSyncPanel(m) { audioSync = false } }
+        }
+        if (m.item.type == "Episode" && !m.isLive) {
+            RoundIcon(Icons.AutoMirrored.Filled.List, "Episodes") { episodes = true; onTouch() }
         }
         if (!m.isLive) {
             RoundIcon(Icons.Filled.PictureInPictureAlt, "Picture in picture", onPip)
@@ -505,6 +516,7 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
             }
         }
     }
+    if (episodes) EpisodesDialog(m) { episodes = false }
     if (info) androidx.compose.material3.AlertDialog({ info = false }, confirmButton = { androidx.compose.material3.TextButton({ info = false }) { Text("Done") } },
         title = { Text("Stream info") }, text = {
             val screen = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
@@ -517,7 +529,12 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
 
 @Composable
 private fun Transport(m: PlayerModel, onTouch: () -> Unit, modifier: Modifier, playFocus: androidx.compose.ui.focus.FocusRequester? = null) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+    val scope = rememberCoroutineScope()
+    val episode = m.item.type == "Episode" && !m.isLive
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (episode) 36.dp else 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (episode) IconButton({ scope.launch { m.playPrevious() }; onTouch() }, Modifier.size(52.dp).tvFocusRing(CircleShape)) {
+            Icon(Icons.Filled.SkipPrevious, if (m.previousEpisode != null) "Previous episode" else "Back to the start", Modifier.size(34.dp), tint = Color.White)
+        }
         if (!m.isLive) IconButton({ m.skip(-Prefs.skipBack.toDouble()); onTouch() }, Modifier.size(56.dp).tvFocusRing(CircleShape)) {
             Icon(Icons.Filled.Replay10, "Back ${Prefs.skipBack} seconds", Modifier.size(38.dp), tint = Color.White)
         }
@@ -527,6 +544,77 @@ private fun Transport(m: PlayerModel, onTouch: () -> Unit, modifier: Modifier, p
         }
         if (!m.isLive) IconButton({ m.skip(Prefs.skipForward.toDouble()); onTouch() }, Modifier.size(56.dp).tvFocusRing(CircleShape)) {
             Icon(Icons.Filled.Forward10, "Forward ${Prefs.skipForward} seconds", Modifier.size(38.dp), tint = Color.White)
+        }
+        if (episode) IconButton({ scope.launch { m.playNext() }; onTouch() }, Modifier.size(52.dp).tvFocusRing(CircleShape), enabled = m.nextEpisode != null) {
+            Icon(Icons.Filled.SkipNext, "Next episode", Modifier.size(34.dp), tint = Color.White.copy(alpha = if (m.nextEpisode != null) 1f else 0.3f))
+        }
+    }
+}
+
+/** The current season's episodes; picking one plays it. */
+@Composable
+private fun EpisodesDialog(m: PlayerModel, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val c = AppState.client
+    androidx.compose.material3.AlertDialog(onClose, confirmButton = { TextButton(onClose) { Text("Close") } },
+        title = { Text(listOfNotNull(m.item.seriesName, m.item.parentIndexNumber?.let { "Season $it" }).joinToString(" · ").ifEmpty { "Episodes" }) },
+        text = {
+            if (m.seasonEpisodes.isEmpty()) Text("Loading episodes…", color = HueNight.secondaryText)
+            else androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(m.seasonEpisodes.size) { i ->
+                    val ep = m.seasonEpisodes[i]
+                    val current = ep.id == m.item.id
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(if (current) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                        .tvFocusRing(RoundedCornerShape(12.dp))
+                        .clickable(enabled = !current) { onClose(); scope.launch { m.playEpisode(ep) } }.padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(112.dp).height(63.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.08f))) {
+                            com.huefin.app.ui.RemoteImage(c?.imageURL(ep.id, "Primary", 320, ep.imageTag("Primary")), Modifier.fillMaxSize())
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(listOfNotNull(ep.indexNumber?.let { "$it." }, ep.name).joinToString(" "), fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            Text(if (current) "Playing now" else listOfNotNull(ep.runtimeText, if (ep.userData?.played == true) "Watched" else null).joinToString(" · "),
+                                color = HueNight.secondaryText, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        })
+}
+
+/** Paused, once the controls fade: what's playing, its story and its cast. */
+@Composable
+private fun PausedInfo(m: PlayerModel, modifier: Modifier) {
+    val d = m.details ?: return
+    val c = AppState.client
+    Box(modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.88f), 0.5f to Color.Black.copy(alpha = 0.6f), 0.85f to Color.Transparent))) {
+        Column(Modifier.align(Alignment.CenterStart).safeDrawingPadding().padding(start = 48.dp, end = 24.dp).widthIn(max = 620.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("PAUSED", color = Color.White.copy(alpha = 0.55f), fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 3.sp)
+            if (d.type == "Episode") {
+                Text(d.seriesName ?: "", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, lineHeight = 34.sp)
+                Text(d.episodeLabel ?: "", color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+            } else Text(d.name ?: "", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, lineHeight = 34.sp)
+            val meta = listOfNotNull(d.productionYear?.toString(), d.officialRating, d.runtimeText).joinToString("  ·  ")
+            if (meta.isNotEmpty()) Text(meta, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+            d.overview?.let { Text(it, color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, lineHeight = 20.sp, maxLines = 5,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+            val cast = d.people.orEmpty().filter { it.type == "Actor" || it.type == "GuestStar" }.take(6)
+            if (cast.isNotEmpty()) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                cast.forEach { p ->
+                    Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(60.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))) {
+                            if (p.primaryImageTag != null && p.id.isNotEmpty())
+                                com.huefin.app.ui.RemoteImage(c?.imageURL(p.id, "Primary", 160, p.primaryImageTag), Modifier.fillMaxSize())
+                        }
+                        Text(p.name ?: "", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                        p.role?.let { Text(it, color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 12.sp) }
+                    }
+                }
+            }
         }
     }
 }

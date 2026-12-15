@@ -28,6 +28,8 @@ val JellyfinJson = Json {
 @Serializable data class QuickConnectState(val secret: String, val code: String? = null, val authenticated: Boolean? = null)
 @Serializable data class ItemsResult(val items: List<BaseItem> = emptyList(), val totalRecordCount: Int? = null)
 @Serializable data class NameId(val name: String? = null, val id: String)
+@Serializable data class BaseItemPerson(val id: String = "", val name: String? = null, val role: String? = null,
+                                        val type: String? = null, val primaryImageTag: String? = null)
 @Serializable data class ProgramsResult(val items: List<ProgramInfo> = emptyList())
 
 @Serializable
@@ -193,6 +195,8 @@ data class BaseItem(
     val channelNumber: String? = null,
     val currentProgram: ProgramInfo? = null,
     val path: String? = null,
+    /** Cast and crew; only on a single item (Items/{id}). */
+    val people: List<BaseItemPerson>? = null,
 ) {
     val isPlayable get() = type in setOf("Movie", "Episode", "Video", "MusicVideo", "TvChannel")
     val isLiveChannel get() = type == "TvChannel"

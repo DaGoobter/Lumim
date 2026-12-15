@@ -51,6 +51,11 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     var segments by mutableStateOf<List<MediaSegment>>(emptyList()); private set
     var chapters by mutableStateOf<List<ChapterMarker>>(emptyList()); private set
     var nextEpisode by mutableStateOf<BaseItem?>(null); private set
+    var previousEpisode by mutableStateOf<BaseItem?>(null); private set
+    /** The current season's episodes, for the Episodes list in the player. */
+    var seasonEpisodes by mutableStateOf<List<BaseItem>>(emptyList()); private set
+    /** Full details of what's playing (story and cast) for the paused screen. */
+    var details by mutableStateOf<BaseItem?>(null); private set
     var upNextCountdown by mutableStateOf<Int?>(null); private set
     var autoSkipIn by mutableStateOf<Int?>(null); private set
     var playMethod by mutableStateOf("—"); private set
@@ -180,6 +185,28 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
             "Movie" -> c.additionalParts(item.id).firstOrNull()
             else -> null
         }
+        val playing = item
+        details = runCatching { c.item(playing.id) }.getOrNull()
+        if (playing.type == "Episode") {
+            previousEpisode = c.episodeBefore(playing)
+            val sid = playing.seriesId; val season = playing.seasonId
+            if (sid != null && season != null) seasonEpisodes = runCatching { c.episodes(sid, season) }.getOrDefault(emptyList())
+        }
+    }
+
+    suspend fun playPrevious() {
+        val prev = previousEpisode ?: run { seek(0.0); return }
+        if (advancing) return
+        advancing = true
+        try { switchItem(prev, 0) } finally { advancing = false }
+    }
+
+    /** Play an episode picked from the season list (from where it was left, unless it was finished). */
+    suspend fun playEpisode(ep: BaseItem) {
+        if (ep.id == item.id || advancing) return
+        val ticks = ep.userData?.takeIf { it.played != true }?.playbackPositionTicks ?: 0L
+        advancing = true
+        try { switchItem(ep, ticks) } finally { advancing = false }
     }
 
     // MARK: Clock
@@ -379,6 +406,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         report("Sessions/Playing/Stopped")
         playSessionId?.let { id -> client?.stopEncoding(id) }
         nextEpisode = null; upNextCountdown = null; upNextShownAt = null; upNextDismissed = false
+        previousEpisode = null; seasonEpisodes = emptyList(); details = null
         autoSkipDeclined.clear(); autoSkipIn = null; segments = emptyList(); chapters = emptyList(); trickplay = null
         val rec = DownloadManager.records[next.id]?.takeIf { it.state == com.huefin.app.downloads.DownloadState.Completed }
         request = PlaybackRequest(next, startTicks, null, rec?.localPath)
