@@ -66,9 +66,17 @@ struct PlayerTransport: View {
     let onBack: () -> Void
     let onToggle: () -> Void
     let onForward: () -> Void
+    /// Episodes only: previous episode (or back to the start of the first) and next episode.
+    var onPreviousEpisode: (() -> Void)? = nil
+    var onNextEpisode: (() -> Void)? = nil
+    var hasNextEpisode = true
 
     var body: some View {
-        HStack(spacing: 30) {
+        HStack(spacing: onPreviousEpisode == nil ? 30 : 22) {
+            if let onPreviousEpisode {
+                PlayerCircleButton(symbol: "backward.end.fill", label: "Previous episode",
+                                   size: PlayerChrome.button, iconSize: 18, action: onPreviousEpisode)
+            }
             if showSkips {
                 PlayerCircleButton(symbol: "gobackward.\(PlaybackPrefs.skipBack)", label: "Back \(PlaybackPrefs.skipBack) seconds",
                                    size: PlayerChrome.skip, iconSize: 27, action: onBack)
@@ -84,6 +92,12 @@ struct PlayerTransport: View {
             if showSkips {
                 PlayerCircleButton(symbol: "goforward.\(PlaybackPrefs.skipForward)", label: "Forward \(PlaybackPrefs.skipForward) seconds",
                                    size: PlayerChrome.skip, iconSize: 27, action: onForward)
+            }
+            if let onNextEpisode {
+                PlayerCircleButton(symbol: "forward.end.fill", label: "Next episode",
+                                   size: PlayerChrome.button, iconSize: 18, action: onNextEpisode)
+                    .opacity(hasNextEpisode ? 1 : 0.35)
+                    .disabled(!hasNextEpisode)
             }
         }
     }

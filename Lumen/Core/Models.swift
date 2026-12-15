@@ -64,6 +64,15 @@ struct NameId: Codable, Hashable {
     let id: String
 }
 
+/// One cast or crew member on an item.
+struct BaseItemPerson: Codable, Hashable {
+    let id: String?
+    let name: String?
+    let role: String?
+    let type: String?
+    let primaryImageTag: String?
+}
+
 struct ProgramsResult: Codable {
     let items: [ProgramInfo]
 }
@@ -241,6 +250,8 @@ struct BaseItem: Codable, Identifiable, Hashable {
     // Live TV
     let channelNumber: String?
     let currentProgram: ProgramInfo?
+    /// Cast and crew; only on a single item (Items/{id}).
+    let people: [BaseItemPerson]?
 
     static func == (lhs: BaseItem, rhs: BaseItem) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }

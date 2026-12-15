@@ -183,6 +183,24 @@ final class JellyfinClient {
         url("Videos/\(itemId)/Trickplay/\(width)/\(index).jpg", query: ["mediaSourceId": mediaSourceId])
     }
 
+    /// The episode before this one, across seasons (nil for the first).
+    func episodeBefore(_ episode: BaseItem) async -> BaseItem? {
+        guard let seriesId = episode.seriesId else { return nil }
+        let r: ItemsResult? = try? await get("Shows/\(seriesId)/Episodes", query: [
+            "userId": userId, "Fields": Self.listFields, "EnableUserData": "true",
+        ])
+        guard let all = r?.items, let k = all.firstIndex(where: { $0.id == episode.id }), k > 0 else { return nil }
+        return all[k - 1]
+    }
+
+    /// A season's episodes with watched state and resume points, for the player's Episodes list.
+    func seasonEpisodes(seriesId: String, seasonId: String) async -> [BaseItem] {
+        let r: ItemsResult? = try? await get("Shows/\(seriesId)/Episodes", query: [
+            "userId": userId, "seasonId": seasonId, "Fields": Self.listFields, "EnableUserData": "true",
+        ])
+        return (r?.items ?? []).filter { $0.type == nil || $0.type == "Episode" }
+    }
+
     /// The episode that comes after this one, across seasons.
     func episodeAfter(_ episode: BaseItem) async -> BaseItem? {
         guard let seriesId = episode.seriesId else { return nil }

@@ -15,6 +15,11 @@ final class PlayerModel {
     private(set) var errorMessage: String?
     private(set) var segments: [MediaSegment] = []
     private(set) var nextEpisode: BaseItem?
+    /// Story and cast (paused screen), the previous episode and the season's episodes (player menu).
+    let extras = EpisodeExtras()
+    /// Paused for a few seconds: the story and cast show over the picture.
+    private(set) var showPausedInfo = false
+    @ObservationIgnored private var pausedInfoTask: Task<Void, Never>?
     private(set) var currentTime: Double = 0
     @ObservationIgnored var onClose: (() -> Void)?
     @ObservationIgnored var onActionsChanged: (() -> Void)?
@@ -146,9 +151,28 @@ final class PlayerModel {
                 }
             }.store(in: &cancellables)
         player.publisher(for: \.timeControlStatus).sink { [weak self] _ in
-            Task { @MainActor in await self?.report("Sessions/Playing/Progress", force: true) }
+            Task { @MainActor in
+                self?.updatePausedInfo()
+                await self?.report("Sessions/Playing/Progress", force: true)
+            }
         }.store(in: &cancellables)
     }
+
+    /// Paused (not loading or waiting) for 5 s: show the story and cast; playing again hides them.
+    private func updatePausedInfo() {
+        pausedInfoTask?.cancel()
+        guard player.timeControlStatus == .paused, !isLoading, errorMessage == nil, !isLive else {
+            showPausedInfo = false; return
+        }
+        pausedInfoTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard let self, !Task.isCancelled, self.player.timeControlStatus == .paused, !self.isLoading else { return }
+            self.showPausedInfo = true
+        }
+    }
+
+    /// For pictures in Huefin's overlays (cast photos).
+    var imageClient: JellyfinClient? { client }
 
     // MARK: Problem report (sent to the person's own server when playback goes wrong)
     @ObservationIgnored private var diary: PlaybackDiary
@@ -323,6 +347,8 @@ final class PlayerModel {
             segments = target.isLiveChannel ? [] : await client.mediaSegments(itemId: target.id)
             nextEpisode = target.type == "Episode" ? await client.episodeAfter(target) : nil
             onActionsChanged?()
+            await extras.load(target, client: client)
+            onActionsChanged?()
         } catch {
             trace("load failed: \(error)")
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
@@ -484,6 +510,16 @@ final class PlayerModel {
                 if !Task.isCancelled { self.channelBanner = nil }
             }
         }
+    }
+
+    /// Another episode (previous, or one picked from the season list), from where it was left unless finished.
+    func playEpisode(_ ep: BaseItem) async {
+        guard ep.id != item.id else { return }
+        showPausedInfo = false
+        await report("Sessions/Playing/Stopped", force: true)
+        let start = (ep.progress ?? 0) < 0.9 ? ep.resumeTicks : 0
+        await load(ep, startTicks: start)
+        stillWatching.userActed()
     }
 
     /// `automatic`: started by itself (credits skipped or the end reached), not by pressing Next Episode.
@@ -726,7 +762,7 @@ struct TVPlayerView: UIViewControllerRepresentable {
             })
         }
         vc.contextualActions = actions
-        vc.transportBarCustomMenuItems = subtitleMenus() + reactionMenu() + [sleepMenu()] + [
+        vc.transportBarCustomMenuItems = episodeMenus() + subtitleMenus() + reactionMenu() + [sleepMenu()] + [
             UIAction(title: "Send a playback report", image: UIImage(systemName: "paperplane")) { [weak vc] _ in
                 let m = vc?.view.window?.avDisplayManager
                 let item = model.player.currentItem
@@ -742,6 +778,36 @@ struct TVPlayerView: UIViewControllerRepresentable {
                 model.sendReport(info)
             }
         ]
+    }
+
+    /// Episodes: previous and next episode buttons, and the season's episodes to pick from.
+    @MainActor private func episodeMenus() -> [UIMenuElement] {
+        guard model.item.type == "Episode", !model.isLive else { return [] }
+        var out: [UIMenuElement] = []
+        if let prev = model.extras.previous {
+            out.append(UIAction(title: "Previous Episode · \(prev.episodeLabel ?? prev.name ?? "")", image: UIImage(systemName: "backward.end.fill")) { _ in
+                Task { await model.playEpisode(prev) }
+            })
+        }
+        if let next = model.nextEpisode {
+            out.append(UIAction(title: "Next Episode · \(next.episodeLabel ?? next.name ?? "")", image: UIImage(systemName: "forward.end.fill")) { _ in
+                Task { await model.playNext() }
+            })
+        }
+        let season = model.extras.season
+        if !season.isEmpty {
+            let items: [UIMenuElement] = season.map { ep in
+                let title = [ep.indexNumber.map { "\($0)." }, ep.name].compactMap { $0 }.joined(separator: " ")
+                let action = UIAction(title: title, subtitle: ep.userData?.played == true ? "Watched" : ep.runtimeText,
+                                      state: ep.id == model.item.id ? .on : .off) { _ in
+                    Task { await model.playEpisode(ep) }
+                }
+                return action
+            }
+            let name = model.item.parentIndexNumber.map { "Season \($0)" } ?? "Episodes"
+            out.append(UIMenu(title: "Episodes · \(name)", image: UIImage(systemName: "list.bullet"), children: items))
+        }
+        return out
     }
 
     /// Sleep timer: pause after 15–90 minutes, or stop at the end of this episode / video.
@@ -841,6 +907,9 @@ struct TVDrawnSubtitles: View {
     let model: PlayerModel
     var body: some View {
         ZStack {
+            if model.showPausedInfo, let details = model.extras.details {
+                PausedInfoView(details: details, client: model.imageClient)
+            }
             EngineSubtitleView(subtitle: model.drawnSubtitle, aspect: model.videoAspect)
             PlayerOverlayNotices()
             if let banner = model.channelBanner {
@@ -857,6 +926,7 @@ struct TVDrawnSubtitles: View {
                 .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.4), value: model.showPausedInfo)
     }
 }
 

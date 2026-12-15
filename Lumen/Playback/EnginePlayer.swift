@@ -48,6 +48,8 @@ final class EnginePlayerModel {
     let sleepTimer = SleepTimer()
     /// Up Next: the following episode and the seconds left before it starts by itself.
     private(set) var nextEpisode: BaseItem?
+    /// Story and cast (paused screen), the previous episode and the season's episodes.
+    let extras = EpisodeExtras()
     private(set) var upNextCountdown: Int?
     @ObservationIgnored private var upNextShownAt: Date?
     @ObservationIgnored private var upNextDismissed = false
@@ -259,6 +261,7 @@ final class EnginePlayerModel {
                 await self.addExternalSubtitles(client)
                 self.segments = await client.mediaSegments(itemId: self.item.id)
                 if self.item.type == "Episode" { self.nextEpisode = await client.episodeAfter(self.item) }
+                await self.extras.load(self.item, client: client)
             }
         }
     }
@@ -570,7 +573,14 @@ final class EnginePlayerModel {
         stillWatching.episodeAutoplayed()
     }
 
-    private func advance(to next: BaseItem) async {
+    /// Plays another episode (previous, or one picked from the season list) in the same player.
+    func playEpisode(_ ep: BaseItem, startTicks: Int64 = 0) async {
+        guard !stopped, !switching, ep.id != item.id else { return }
+        await advance(to: ep, startTicks: startTicks)
+        stillWatching.userActed()
+    }
+
+    private func advance(to next: BaseItem, startTicks: Int64 = 0) async {
         switching = true
         defer { switching = false }
         await report("Sessions/Playing/Stopped")
@@ -580,7 +590,7 @@ final class EnginePlayerModel {
         upNextDismissed = false
         nextWarmed = false
         item = next
-        request = PlaybackRequest(item: next, startTicks: 0)
+        request = PlaybackRequest(item: next, startTicks: startTicks)
         startedReport = false
         segments = []
         await load()
@@ -776,6 +786,7 @@ struct EnginePlayerScreen: View {
     @State private var scrubThumb: UIImage?
     @State private var showSubSync = false
     @State private var showAudioSync = false
+    @State private var showEpisodes = false
     @State private var fill = false
     // Picture in Picture: Apple's player warms up silently behind the engine, then takes over without a gap.
     @State private var standby: PlayerModel?
@@ -859,6 +870,10 @@ struct EnginePlayerScreen: View {
                     .allowsHitTesting(false)
                     .transition(.opacity)
                 }
+                if !model.isPlaying, !model.isLoading, model.errorMessage == nil, !(controlsVisible || pinControls),
+                   let details = model.extras.details {
+                    PausedInfoView(details: details, client: app.client)
+                }
                 // Paused or not, the controls fade after 5 s without a touch (kept up only by pinControls).
                 controls(model)
                     .opacity(controlsVisible || pinControls ? 1 : 0)
@@ -879,6 +894,16 @@ struct EnginePlayerScreen: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: model?.stillWatching.isAsking)
+        .animation(.easeInOut(duration: 0.3), value: model?.isPlaying)
+        .sheet(isPresented: $showEpisodes) {
+            if let model {
+                PlayerEpisodeList(item: model.item, episodes: model.extras.season, client: app.client) { ep in
+                    showEpisodes = false
+                    Task { await model.playEpisode(ep, startTicks: EpisodeExtras.resumeTicks(ep)) }
+                }
+                .presentationDetents([.medium, .large])
+            }
+        }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification).receive(on: RunLoop.main)) { _ in
@@ -924,6 +949,9 @@ struct EnginePlayerScreen: View {
                             .font(.sora(.subheadline).weight(.semibold)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
+                    if m.item.type == "Episode" {
+                        PlayerCircleButton(symbol: "list.bullet", label: "Episodes") { showEpisodes = true }
+                    }
                     PlayerCircleButton(symbol: fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                        label: fill ? "Fit" : "Fill screen") {
                         withAnimation(.spring) { fill.toggle() }; scheduleHide()
@@ -956,10 +984,17 @@ struct EnginePlayerScreen: View {
 
                 Spacer()
 
+                let episode = m.item.type == "Episode"
                 PlayerTransport(isPlaying: m.isPlaying,
                                 onBack: { m.skip(by: -Double(PlaybackPrefs.skipBack)); scheduleHide() },
                                 onToggle: { m.togglePlay(); scheduleHide() },
-                                onForward: { m.skip(by: Double(PlaybackPrefs.skipForward)); scheduleHide() })
+                                onForward: { m.skip(by: Double(PlaybackPrefs.skipForward)); scheduleHide() },
+                                onPreviousEpisode: episode ? {
+                                    if let prev = m.extras.previous { Task { await m.playEpisode(prev) } } else { m.seek(to: 0) }
+                                    scheduleHide()
+                                } : nil,
+                                onNextEpisode: episode ? { Task { await m.playNextEpisode() }; scheduleHide() } : nil,
+                                hasNextEpisode: m.nextEpisode != nil)
 
                 Spacer()
 
@@ -1066,7 +1101,7 @@ struct EnginePlayerScreen: View {
     /// Keeps the controls up while scrubbing, during the "Are you still watching?" question, while first loading
     /// or after an error. Being paused does NOT keep them up.
     private var pinControls: Bool {
-        model == nil || scrubbing || model?.stillWatching.isAsking == true || model?.errorMessage != nil
+        model == nil || scrubbing || showEpisodes || model?.stillWatching.isAsking == true || model?.errorMessage != nil
             || (model?.isLoading == true && (model?.duration ?? 0) <= 0)
     }
 

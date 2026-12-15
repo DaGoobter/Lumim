@@ -70,6 +70,8 @@ struct AppleVideoPlayerScreen: View {
     @State private var showSubtitleSearch = false
     @State private var showSubSync = false
     @State private var showSyncPlay = false
+    @State private var showEpisodes = false
+    @State private var extras = EpisodeExtras()
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
     @State private var surface = VideoSurfaceHandle()
@@ -92,7 +94,7 @@ struct AppleVideoPlayerScreen: View {
     /// "Are you still watching?" question. Being paused does NOT keep them up; they hide after 5 s like always.
     private var pinControls: Bool {
         model == nil || model?.isLoading == true || model?.errorMessage != nil || showInfo || showSubtitleSearch
-            || scrubbing || showSyncPlay || model?.stillWatching.isAsking == true
+            || scrubbing || showSyncPlay || showEpisodes || model?.stillWatching.isAsking == true
     }
 
     var body: some View {
@@ -151,6 +153,11 @@ struct AppleVideoPlayerScreen: View {
                         .padding(24)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
                         .padding()
+                    }
+
+                    if !model.isPlaying, !model.isLoading, model.errorMessage == nil, !(controlsVisible || pinControls),
+                       let details = extras.details {
+                        PausedInfoView(details: details, client: app.client)
                     }
 
                     CastingOverlay()
@@ -237,6 +244,17 @@ struct AppleVideoPlayerScreen: View {
         .sheet(isPresented: $showInfo) {
             if let model { StreamInfoView(diagnostics: model.diagnostics) }
         }
+        .sheet(isPresented: $showEpisodes) {
+            if let model {
+                PlayerEpisodeList(item: model.item, episodes: extras.season, client: app.client) { ep in
+                    showEpisodes = false
+                    Task { await model.playEpisode(ep, startTicks: EpisodeExtras.resumeTicks(ep)) }
+                }
+                .presentationDetents([.medium, .large])
+            }
+        }
+        .task(id: model?.item.id) { if let model { await extras.load(model.item, client: app.client) } }
+        .animation(.easeInOut(duration: 0.3), value: model?.isPlaying)
     }
 
     // MARK: Controls
@@ -278,6 +296,9 @@ struct AppleVideoPlayerScreen: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
+                    if model.item.type == "Episode" && !model.isLive {
+                        PlayerCircleButton(symbol: "list.bullet", label: "Episodes") { showEpisodes = true }
+                    }
                     zoomMenu(model: model, size: size)
                     if AVPictureInPictureController.isPictureInPictureSupported() {
                         PlayerCircleButton(symbol: "pip.enter", label: "Picture in Picture") { surface.startPiP() }
@@ -295,10 +316,17 @@ struct AppleVideoPlayerScreen: View {
 
                 Spacer()
 
+                let episode = model.item.type == "Episode" && !model.isLive
                 PlayerTransport(isPlaying: model.isPlaying, showSkips: !model.isLive,
                                 onBack: { model.skip(by: -Double(PlaybackPrefs.skipBack)); scheduleHide() },
                                 onToggle: { model.togglePlay(); scheduleHide() },
-                                onForward: { model.skip(by: Double(PlaybackPrefs.skipForward)); scheduleHide() })
+                                onForward: { model.skip(by: Double(PlaybackPrefs.skipForward)); scheduleHide() },
+                                onPreviousEpisode: episode ? {
+                                    if let prev = extras.previous { Task { await model.playEpisode(prev) } } else { model.seek(to: 0) }
+                                    scheduleHide()
+                                } : nil,
+                                onNextEpisode: episode ? { Task { await model.playNextEpisode() }; scheduleHide() } : nil,
+                                hasNextEpisode: model.nextEpisode != nil)
 
                 Spacer()
 

@@ -469,6 +469,13 @@ final class PlayerModel {
         if automatic { stillWatching.episodeAutoplayed() } else { stillWatching.userActed() }
     }
 
+    /// Plays another episode (previous, or one picked from the season list) in the same player.
+    func playEpisode(_ ep: BaseItem, startTicks: Int64 = 0) async {
+        guard !stopped, ep.id != item.id else { return }
+        await switchItem(ep, startTicks: startTicks)
+        stillWatching.userActed()
+    }
+
     /// Nobody answered "Are you still watching?": stop properly (server told, live tuner closed) and leave the player.
     private func stopForNobodyWatching() async {
         guard !stopped else { return }

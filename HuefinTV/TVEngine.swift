@@ -19,6 +19,23 @@ enum EngineMenus {
     static let buttons: [(title: String, symbol: String)] = [("Subtitles", "captions.bubble"), ("Audio", "speaker.wave.2"),
                                                              ("Speed & report", "gauge.with.dots.needle.67percent"), ("Subtitle timing", "timer"),
                                                              ("Sleep timer", "moon.zzz")]
+    /// Episodes get one more button: previous / next episode and the season's episodes.
+    static let episodesButton = (title: "Episodes", symbol: "list.bullet")
+    @MainActor static func visibleButtons(_ m: EnginePlayerModel) -> [(title: String, symbol: String)] {
+        m.item.type == "Episode" ? buttons + [episodesButton] : buttons
+    }
+    /// The Episodes pop-up: Previous episode, Next episode, then the season. Each row knows what it plays.
+    @MainActor static func episodeRows(_ m: EnginePlayerModel) -> [(name: String, on: Bool, play: BaseItem?, next: Bool)] {
+        var rows: [(name: String, on: Bool, play: BaseItem?, next: Bool)] = []
+        if let prev = m.extras.previous { rows.append(("⏮  Previous · \(prev.episodeLabel ?? prev.name ?? "")", false, prev, false)) }
+        if let next = m.nextEpisode { rows.append(("⏭  Next · \(next.episodeLabel ?? next.name ?? "")", false, nil, true)) }
+        for ep in m.extras.season {
+            let watched = ep.userData?.played == true && ep.id != m.item.id ? "  ✓" : ""
+            rows.append(([ep.indexNumber.map { "\($0)." }, ep.name].compactMap { $0 }.joined(separator: " ") + watched,
+                         ep.id == m.item.id, ep, false))
+        }
+        return rows
+    }
     static let timingSteps: [Double] = [-0.5, -0.1, 0, 0.1, 0.5]
     static let audioSteps: [Double] = [-0.25, -0.05, 0, 0.05, 0.25]
     @MainActor static func audioExtras(_ m: EnginePlayerModel) -> [(name: String, on: Bool)] {
@@ -35,7 +52,8 @@ enum EngineMenus {
     }
     /// The heading of a pop-up (the timing one shows the current setting).
     @MainActor static func title(_ menu: Int, _ m: EnginePlayerModel) -> String {
-        menu == 4 ? m.sleepTimer.label(episode: m.item.type == "Episode")
+        menu == 5 ? (m.item.parentIndexNumber.map { "Episodes · Season \($0)" } ?? "Episodes")
+            : menu == 4 ? m.sleepTimer.label(episode: m.item.type == "Episode")
             : menu == 3 ? "Subtitle timing · \(timingLabel(m.subtitleDelay))"
             : menu == 1 ? "Audio · sync \(timingLabel(m.audioDelay))" : buttons[menu].title
     }
@@ -57,6 +75,7 @@ enum EngineMenus {
         case 2: return speeds.map { ($0 == 1 ? "Normal" : String(format: "%gx", $0), $0 == m.speed) }
             + [(m.reportSent ? "Playback report sent ✓" : "Something looks wrong? Send a playback report", false)]
         case 4: return sleepOptions(m)
+        case 5: return episodeRows(m).map { ($0.name, $0.on) }
         default: return timingSteps.map { ($0 == 0 ? "Reset" : String(format: "%@%.1f s", $0 > 0 ? "+" : "−", abs($0)), false) }
         }
     }
@@ -74,6 +93,11 @@ enum EngineMenus {
         case 2:
             if speeds.indices.contains(row) { m.setSpeed(speeds[row]) }
             else if row == speeds.count && !m.reportSent { m.sendReport() }
+        case 5:
+            let rows = episodeRows(m)
+            guard rows.indices.contains(row), !rows[row].on else { return }
+            if rows[row].next { Task { await m.playNextEpisode() } }
+            else if let ep = rows[row].play { Task { await m.playEpisode(ep, startTicks: EpisodeExtras.resumeTicks(ep)) } }
         case 4:
             let minutes = SleepTimer.minuteChoices
             if row == 0 { m.sleepTimer.set(minutes: nil) }
@@ -91,7 +115,8 @@ enum EngineMenus {
 ///
 /// It is a plain UIKit screen (not SwiftUI) so every Siri Remote click, swipe and button press reaches it.
 /// Remote: click or ▶︎❚❚ = play/pause (or Skip Intro when offered), swipe or press ◀︎ ▶︎ = skip,
-/// swipe up = show controls, swipe down = the Subtitles / Audio / Speed buttons, Menu = back out, then exit.
+/// swipe up = show controls, swipe down = the Subtitles / Audio / Speed buttons (and Episodes: previous, next and the
+/// season), Menu = back out, then exit. Paused, once the controls fade, the story and cast show.
 final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegate {
     private let model: EnginePlayerModel
     private let ui = EngineUIState()
@@ -334,6 +359,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         let needed = ui.showControls || ui.menu != nil || ui.button != nil || ui.scrubTime != nil
             || m.subtitle != nil || m.isLoading || m.errorMessage != nil || m.activeSkip != nil
             || m.upNextCountdown != nil || socket.notice != nil || Date() < reactionUntil
+            || (!m.isPlaying && m.extras.details != nil)
         if let v = overlayHost?.view, v.isHidden == needed { v.isHidden = !needed }
     }
 
@@ -412,7 +438,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
     @objc private func swipeRight() {
         if ui.menu != nil { return }
         if let t = ui.scrubTime { ui.scrubTime = min(model.duration, t + Double(PlaybackPrefs.skipForward)); scheduleScrubTimeout(); return }
-        if let b = ui.button, ui.showControls { ui.button = min(EngineMenus.buttons.count - 1, b + 1); reveal(); return }
+        if let b = ui.button, ui.showControls { ui.button = min(EngineMenus.visibleButtons(model).count - 1, b + 1); reveal(); return }
         model.skip(by: Double(PlaybackPrefs.skipForward)); reveal()
     }
     @objc private func swipeUp() {
@@ -497,6 +523,9 @@ private struct EngineOverlay: View {
     var body: some View {
         let m = model
         ZStack {
+        if !ui.showControls, !m.isPlaying, !m.isLoading, m.errorMessage == nil, let details = m.extras.details {
+            PausedInfoView(details: details, client: client)
+        }
         EngineSubtitleView(subtitle: m.subtitle, aspect: m.player.videoAspect)
         PlayerOverlayNotices()
         if m.isLoading && m.errorMessage == nil { ProgressView().scaleEffect(1.5) }
@@ -546,9 +575,10 @@ private struct EngineOverlay: View {
                     }
                     Spacer()
                     HStack(spacing: 10) {
-                        ForEach(EngineMenus.buttons.indices, id: \.self) { i in
+                        let buttons = EngineMenus.visibleButtons(m)
+                        ForEach(buttons.indices, id: \.self) { i in
                             let on = ui.button == i
-                            Image(systemName: EngineMenus.buttons[i].symbol)
+                            Image(systemName: buttons[i].symbol)
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(on ? Color.black : Color.white.opacity(0.9))
                                 .frame(width: 46, height: 46)
@@ -569,7 +599,7 @@ private struct EngineOverlay: View {
                         Text("Click to jump · Back to cancel").foregroundStyle(.tertiary)
                         Spacer()
                     } else if let b = ui.button, ui.menu == nil {
-                        Text(EngineMenus.buttons[b].title).foregroundStyle(.secondary)
+                        Text(EngineMenus.visibleButtons(m)[b].title).foregroundStyle(.secondary)
                         Spacer()
                     }
                     Text("-" + clock(max(0, m.duration - (ui.scrubTime ?? m.currentTime)))).monospacedDigit()
@@ -583,6 +613,7 @@ private struct EngineOverlay: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.25), value: ui.showControls)
+        .animation(.easeInOut(duration: 0.4), value: m.isPlaying)
         .animation(.easeOut(duration: 0.15), value: ui.button)
         .animation(.easeOut(duration: 0.15), value: ui.menu)
     }
