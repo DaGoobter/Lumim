@@ -71,6 +71,7 @@ enum SolarEclipsePlacement: String, CaseIterable, Identifiable {
     case off = "off"
 
     static let key = "huefin.solarEclipse"
+    static let defaultPlacement: SolarEclipsePlacement = .tabBar
     var id: String { rawValue }
 
     var title: String {
@@ -109,11 +110,11 @@ struct SolarEclipseModifier<S: InsettableShape>: ViewModifier {
     let shape: S
     var isActive: Bool = true
 
-    @AppStorage(SolarEclipsePlacement.key) private var rawPlacement = SolarEclipsePlacement.heroAndDJ.rawValue
+    @AppStorage(SolarEclipsePlacement.key) private var rawPlacement = SolarEclipsePlacement.defaultPlacement.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var placement: SolarEclipsePlacement {
-        SolarEclipsePlacement(rawValue: rawPlacement) ?? .heroAndDJ
+        SolarEclipsePlacement(rawValue: rawPlacement) ?? .defaultPlacement
     }
 
     private var shouldGlow: Bool {

@@ -592,7 +592,7 @@ struct SubtitleStyleSection: View {
 struct AppearanceSection: View {
     @AppStorage(Accent.key) private var accent = Accent.defaultID
     @AppStorage(Accent.sectionColorsKey) private var sectionColors = false
-    @AppStorage(SolarEclipsePlacement.key) private var eclipseRaw = SolarEclipsePlacement.heroAndDJ.rawValue
+    @AppStorage(SolarEclipsePlacement.key) private var eclipseRaw = SolarEclipsePlacement.defaultPlacement.rawValue
     @AppStorage(HuefinLayoutPrefs.recentTwoRowKey) private var recentTwoRow = true
     @AppStorage(HuefinLayoutPrefs.useSystemFontKey) private var useSystemFont = true
 

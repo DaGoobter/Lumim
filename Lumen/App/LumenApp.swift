@@ -167,7 +167,7 @@ struct MainTabView: View {
     @State private var selection: TabID = .home
     @AppStorage(Accent.key) private var accentId = Accent.defaultID
     @AppStorage(Accent.sectionColorsKey) private var sectionColors = false
-    @AppStorage(SolarEclipsePlacement.key) private var eclipseRaw = SolarEclipsePlacement.heroAndDJ.rawValue
+    @AppStorage(SolarEclipsePlacement.key) private var eclipseRaw = SolarEclipsePlacement.defaultPlacement.rawValue
 
     /// The tab bar takes the chosen Cinema accent by default, or the section hue when section colours are enabled.
     private var hue: Color {
