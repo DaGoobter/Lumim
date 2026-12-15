@@ -245,6 +245,11 @@ fun formatBytes(bytes: Long): String {
 /** One line of a song's lyrics. [start] is in ticks, and only there when the lyrics are synced to the song. */
 @Serializable data class LyricLine(val text: String? = null, val start: Long? = null) {
     val startMs: Long? get() = start?.let { it / 10_000 }
+    /** Some music files carry an uploader's web address where the lyrics should be: not lyrics. */
+    val isWebAddress: Boolean get() {
+        val t = text.orEmpty().trim()
+        return t.none { it.isWhitespace() } && listOf("http://", "https://", "www.", "t.me/").any { t.startsWith(it, ignoreCase = true) }
+    }
 }
 @Serializable data class LyricsResult(val lyrics: List<LyricLine> = emptyList())
 @Serializable data class ChapterMarker(val startPositionTicks: Long? = null, val name: String? = null) {

@@ -628,6 +628,36 @@ impl LyricLine {
     pub fn start_ms(&self) -> Option<i64> {
         self.start.map(|t| t / 10_000)
     }
+
+    /// Some music files carry an uploader's web address where the lyrics should be: not lyrics.
+    pub fn is_web_address(&self) -> bool {
+        let t = self.text.as_deref().unwrap_or("").trim().to_lowercase();
+        !t.contains(char::is_whitespace)
+            && ["http://", "https://", "www.", "t.me/"]
+                .iter()
+                .any(|p| t.starts_with(p))
+    }
+}
+
+#[cfg(test)]
+mod lyric_line_tests {
+    use super::LyricLine;
+
+    #[test]
+    fn web_addresses_are_not_lyrics() {
+        let ad = |s: &str| {
+            LyricLine {
+                text: Some(s.to_string()),
+                start: None,
+            }
+            .is_web_address()
+        };
+        assert!(ad("www.t.me/example_music"));
+        assert!(ad(" HTTPS://example.com "));
+        assert!(!ad("www. is how the line begins"));
+        assert!(!ad("Here comes the opening line"));
+        assert!(!ad(""));
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

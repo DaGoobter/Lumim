@@ -267,17 +267,25 @@ sub onLyrics(e as Object)
     texts = []
     starts = []
     synced = false
+    ' A line that's only a web address is an uploader's ad stored in the music file, not lyrics.
+    ad = CreateObject("roRegex", "^\s*(https?://|www\.|t\.me/)\S+\s*$", "i")
     for each l in r.json.Lyrics
         t = l.Text
         if t = invalid then t = ""
-        texts.Push(t)
-        if l.Start <> invalid
-            starts.Push(l.Start / 10000000.0)
-            synced = true
-        else
-            starts.Push(-1.0)
+        if not ad.IsMatch(t)
+            texts.Push(t)
+            if l.Start <> invalid
+                starts.Push(l.Start / 10000000.0)
+                synced = true
+            else
+                starts.Push(-1.0)
+            end if
         end if
     end for
+    if texts.Count() = 0
+        m.lyrics.visible = false
+        return
+    end if
     m.lyric = { texts: texts, starts: starts, synced: synced }
     m.lyricTop = 0
     m.lyrics.visible = true

@@ -19,6 +19,12 @@ struct Lyrics: Equatable {
         isSynced = !lines.isEmpty && lines.allSatisfy { $0.time != nil }
     }
 
+    /// Some music files carry an uploader's web address where the lyrics should be ("www.example.com/music"): not lyrics.
+    static func isWebAddress(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !t.contains(where: \.isWhitespace) && ["http://", "https://", "www.", "t.me/"].contains { t.hasPrefix($0) }
+    }
+
     /// The line being sung at this moment (synced lyrics), nil before the first one.
     func currentIndex(at seconds: Double) -> Int? {
         guard isSynced else { return nil }
@@ -49,6 +55,7 @@ extension JellyfinClient {
         var lines = raw.enumerated().map { i, l in
             Lyrics.Line(id: i, text: (l.text ?? "").trimmingCharacters(in: .whitespaces), time: l.start.map { Double($0) / 10_000_000 })
         }
+        lines.removeAll { Lyrics.isWebAddress($0.text) }
         // Plain lyrics: no blank lines at the very start or end.
         while let first = lines.first, first.text.isEmpty, first.time == nil { lines.removeFirst() }
         while let last = lines.last, last.text.isEmpty, last.time == nil { lines.removeLast() }

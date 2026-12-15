@@ -324,7 +324,7 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
 
     /** A song's lyrics (GET Audio/{id}/Lyrics); null when it has none (the server answers 404). */
     suspend fun lyrics(itemId: String): List<LyricLine>? =
-        runCatching { get<LyricsResult>("Audio/$itemId/Lyrics").lyrics }.getOrNull()?.filter { it.text != null }?.takeIf { it.isNotEmpty() }
+        runCatching { get<LyricsResult>("Audio/$itemId/Lyrics").lyrics }.getOrNull()?.filter { it.text != null && !it.isWebAddress }?.takeIf { it.isNotEmpty() }
     suspend fun mediaSegments(itemId: String): List<MediaSegment> =
         runCatching { get<MediaSegmentsResult>("MediaSegments/$itemId").items }.getOrDefault(emptyList())
     suspend fun playbackExtras(itemId: String): PlaybackExtras =

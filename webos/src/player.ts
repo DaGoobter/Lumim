@@ -175,11 +175,12 @@ const Player = (() => {
         }
 
         /** GET Audio/{id}/Lyrics: timed lines follow the song, plain ones you read with ▲ ▼. None (404): no Lyrics button. */
+        // A line that's only a web address is an uploader's ad stored in the music file, not lyrics: left out.
         function loadLyrics(): void {
             api.get('Audio/' + item.Id + '/Lyrics').then((r: any) => {
                 if (closed) return;
                 const lines = ((r && r.Lyrics) || []) as { Text?: string; Start?: number }[];
-                lyrics = lines.filter(l => typeof l.Text === 'string').map(l => ({ t: typeof l.Start === 'number' ? l.Start / 1e7 : -1, text: l.Text || '' }));
+                lyrics = lines.filter(l => typeof l.Text === 'string' && !/^\s*(https?:\/\/|www\.|t\.me\/)\S+\s*$/i.test(l.Text)).map(l => ({ t: typeof l.Start === 'number' ? l.Start / 1e7 : -1, text: l.Text || '' }));
                 if (!lyrics.some(l => !!l.text.trim())) lyrics = [];
                 lyricsSynced = lyrics.length > 0 && lyrics.filter(l => l.t >= 0).length >= lyrics.length / 2;
                 clear(lyrLines);

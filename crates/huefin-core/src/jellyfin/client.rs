@@ -971,7 +971,7 @@ impl JellyfinClient {
         let filtered: Vec<LyricLine> = res
             .lyrics
             .into_iter()
-            .filter(|l| l.text.is_some())
+            .filter(|l| l.text.is_some() && !l.is_web_address())
             .collect();
         if filtered.is_empty() {
             None
