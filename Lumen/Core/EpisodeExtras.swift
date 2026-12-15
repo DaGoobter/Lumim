@@ -49,37 +49,32 @@ struct PausedInfoView: View {
         Array((details.people ?? []).filter { $0.type == "Actor" || $0.type == "GuestStar" }.prefix(6))
     }
 
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+    /// A phone held upright: details along the bottom, a little smaller, with as many cast faces as fit.
+    private var upright: Bool { hSize == .compact && vSize == .regular }
+    #else
+    private let upright = false
+    #endif
+
     var body: some View {
-        GeometryReader { geo in
-            // A phone held upright: the details sit across the bottom over a rising shade, sized to the screen.
-            let upright = geo.size.height > geo.size.width
-            #if os(tvOS)
-            let scale: CGFloat = 1
-            #else
-            let scale: CGFloat = upright ? 0.88 : 1
-            #endif
-            let pad: CGFloat = upright ? 20 : lead
-            let room = min(width * scale, geo.size.width - pad * 2)
-            let faceSize = face * scale
-            let slot = faceSize * 1.3, gap = faceSize * 0.25
-            let fits = max(0, Int((room + gap) / (slot + gap)))
-            ZStack(alignment: upright ? .bottomLeading : .leading) {
-                Group {
-                    if upright {
-                        LinearGradient(stops: [.init(color: .black.opacity(0.92), location: 0), .init(color: .black.opacity(0.65), location: 0.45),
-                                               .init(color: .clear, location: 0.8)], startPoint: .bottom, endPoint: .top)
-                    } else {
-                        LinearGradient(stops: [.init(color: .black.opacity(0.88), location: 0), .init(color: .black.opacity(0.6), location: 0.5),
-                                               .init(color: .clear, location: 0.85)], startPoint: .leading, endPoint: .trailing)
-                    }
-                }
-                .ignoresSafeArea()
-                infoBlock(scale: scale, faceSize: faceSize, castCount: min(cast.count, fits), upright: upright)
-                    .frame(width: room, alignment: .leading)
-                    .padding(.leading, pad)
-                    .padding(.bottom, upright ? 48 : 0)
+        let scale: CGFloat = upright ? 0.88 : 1
+        ZStack(alignment: upright ? .bottomLeading : .leading) {
+            if upright {
+                LinearGradient(stops: [.init(color: .black.opacity(0.92), location: 0), .init(color: .black.opacity(0.65), location: 0.45),
+                                       .init(color: .clear, location: 0.8)], startPoint: .bottom, endPoint: .top)
+                    .ignoresSafeArea()
+            } else {
+                LinearGradient(stops: [.init(color: .black.opacity(0.88), location: 0), .init(color: .black.opacity(0.6), location: 0.5),
+                                       .init(color: .clear, location: 0.85)], startPoint: .leading, endPoint: .trailing)
+                    .ignoresSafeArea()
             }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: upright ? .bottomLeading : .leading)
+            infoBlock(scale: scale, faceSize: face * scale, castCount: upright ? 4 : cast.count, upright: upright)
+                .frame(maxWidth: upright ? .infinity : width, alignment: .leading)
+                .padding(.leading, upright ? 20 : lead)
+                .padding(.trailing, upright ? 20 : 0)
+                .padding(.bottom, upright ? 48 : 0)
         }
         .allowsHitTesting(false)
         .transition(.opacity)

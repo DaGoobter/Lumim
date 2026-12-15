@@ -188,7 +188,8 @@ struct MainTabView: View {
     private var showTabHalo: Bool {
         #if compiler(>=6.2)   // built with the iOS 26 SDK (older SDKs keep the old flat tab bar even on iOS 26)
         guard #available(iOS 26.0, *) else { return false }
-        return sizeClass == .compact && verticalSizeClass != .compact
+        // On Search, iOS reshapes the dock (a Home circle plus a long search field), so the glow steps aside there.
+        return sizeClass == .compact && verticalSizeClass != .compact && selection != .search
             && eclipseRaw == SolarEclipsePlacement.tabBar.rawValue
         #else
         return false
@@ -241,8 +242,10 @@ struct MainTabView: View {
             .overlay(alignment: .bottom) {
                 if showTabHalo {
                     SolarEclipseTabHalo()
+                        .transition(.opacity)
                 }
             }
+            .animation(.easeInOut(duration: 0.25), value: showTabHalo)
             .withNowPlaying()
     }
 }
