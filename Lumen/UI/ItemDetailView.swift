@@ -511,7 +511,7 @@ struct DownloadButton: View {
     let item: BaseItem
     var circular: Bool = false
 
-    private func caption(for state: DownloadRecord.State?) -> String {
+    private func caption(for state: DownloadState?) -> String {
         switch state {
         case .completed?: return "Saved"
         case .downloading?: return "Downloading"
