@@ -1,0 +1,30 @@
+# Codemagic (codemagic.io): builds the iPhone/iPad and Apple TV apps and uploads both to TestFlight.
+# A second route to TestFlight for when GitHub has no Macs free. Same steps as .github/workflows/testflight.yml,
+# in scripts/testflight.sh.
+#
+# One-time setup in Codemagic: Team/App settings → Environment variables → add a group named "apple" with
+#   APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 (the whole AuthKey_XXXX.p8 file), all marked Secret.
+#
+# Starts when you press "Start new build" in Codemagic, or when the "testflight" branch is pushed.
+
+workflows:
+  testflight:
+    name: TestFlight (iPhone, iPad and Apple TV)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      groups:
+        - apple
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: testflight
+          include: true
+      cancel_previous_builds: true
+    scripts:
+      - name: iPhone and iPad → TestFlight
+        script: scripts/testflight.sh iOS
+      - name: Apple TV → TestFlight
+        script: scripts/testflight.sh tvOS
