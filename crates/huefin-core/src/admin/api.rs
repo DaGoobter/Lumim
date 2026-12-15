@@ -325,3 +325,120 @@ pub async fn playback_reporting_summary(client: &JellyfinClient) -> PlaybackRepo
         top_titles: t.unwrap_or_default(),
     }
 }
+
+// ---- More of the Server Dashboard (Windows/Linux Admin, matching the iPhone and iPad) ----
+
+/// Approves a Quick Connect code shown on a TV or another device, signing it in as the admin.
+pub async fn quick_connect_authorize(client: &JellyfinClient, code: &str) -> HuefinResult<()> {
+    client
+        .send_raw(
+            "QuickConnect/Authorize",
+            &[("code", Some(code))],
+            Method::POST,
+            None,
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+/// Adds a user (they can sign in straight away; an empty password means none).
+pub async fn create_user(
+    client: &JellyfinClient,
+    name: &str,
+    password: &str,
+) -> HuefinResult<Value> {
+    client
+        .post(
+            "Users/New",
+            &[],
+            Some(json!({ "Name": name, "Password": password })),
+        )
+        .await
+}
+
+pub async fn delete_user(client: &JellyfinClient, user_id: &str) -> HuefinResult<()> {
+    client
+        .send_raw(&format!("Users/{user_id}"), &[], Method::DELETE, None, None)
+        .await?;
+    Ok(())
+}
+
+/// Sets a new password for a user (as an admin, no current password needed).
+pub async fn set_user_password(
+    client: &JellyfinClient,
+    user_id: &str,
+    password: &str,
+) -> HuefinResult<()> {
+    client
+        .send_raw(
+            &format!("Users/{user_id}/Password"),
+            &[],
+            Method::POST,
+            Some(json!({ "NewPw": password, "ResetPassword": false })),
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+/// The parental ratings the server knows (for a user's "highest rating allowed").
+pub async fn parental_ratings(client: &JellyfinClient) -> HuefinResult<Vec<Value>> {
+    client.get("Localization/ParentalRatings", &[]).await
+}
+
+/// Turns a plugin on or off (takes effect after a server restart).
+pub async fn set_plugin_enabled(
+    client: &JellyfinClient,
+    plugin_id: &str,
+    version: &str,
+    enabled: bool,
+) -> HuefinResult<()> {
+    let action = if enabled { "Enable" } else { "Disable" };
+    client
+        .send_raw(
+            &format!("Plugins/{plugin_id}/{version}/{action}"),
+            &[],
+            Method::POST,
+            None,
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+/// Feedback people sent from the Huefin apps (kept by the Huefin DJ plugin), newest first.
+pub async fn feedback(client: &JellyfinClient) -> HuefinResult<Vec<Value>> {
+    client.get("HuefinDJ/Feedback", &[]).await
+}
+
+pub async fn feedback_done(client: &JellyfinClient, id: &str, done: bool) -> HuefinResult<()> {
+    let d = if done { "true" } else { "false" };
+    client
+        .send_raw(
+            &format!("HuefinDJ/Feedback/{id}/Done"),
+            &[("done", Some(d))],
+            Method::POST,
+            None,
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
+/// Activity entries with paging (the iPhone's "load more").
+pub async fn activity_page(client: &JellyfinClient, start: i32, limit: i32) -> HuefinResult<Value> {
+    let s = start.to_string();
+    let l = limit.to_string();
+    client
+        .get(
+            "System/ActivityLog/Entries",
+            &[("startIndex", Some(&s)), ("limit", Some(&l))],
+        )
+        .await
+}
+
+/// The server's own settings (shown read-only on the System tab: name, cache and metadata folders).
+pub async fn server_configuration(client: &JellyfinClient) -> HuefinResult<Value> {
+    client.get("System/Configuration", &[]).await
+}

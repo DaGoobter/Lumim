@@ -207,6 +207,103 @@ pub async fn admin_playback_reporting(
 }
 
 #[tauri::command]
+pub async fn admin_quick_connect(
+    core: State<'_, Arc<HuefinCore>>,
+    code: String,
+) -> Result<(), String> {
+    let c = core.app_state.require_client().await.map_err(err)?;
+    api::quick_connect_authorize(&c, code.trim())
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn admin_create_user(
+    core: State<'_, Arc<HuefinCore>>,
+    name: String,
+    password: String,
+) -> Result<Value, String> {
+    let c = core.app_state.require_client().await.map_err(err)?;
+    api::create_user(&c, name.trim(), &password)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn admin_delete_user(
+    core: State<'_, Arc<HuefinCore>>,
+    user_id: String,
+) -> Result<(), String> {
+    let c = core.app_state.require_client().await.map_err(err)?;
+    api::delete_user(&c, &user_id).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn admin_set_user_password(
+    core: State<'_, Arc<HuefinCore>>,
+    user_id: String,
+    password: String,
+) -> Result<(), String> {
+    let c = core.app_state.require_client().await.map_err(err)?;
+    api::set_user_password(&c, &user_id, &password)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn admin_parental_ratings(
+    core: State<'_, Arc<HuefinCore>>,
+) -> Result<Vec<Value>, String> {
+    let c = core.app_state.require_client().await.map_err(err)?;
+    api::parental_ratings(&c).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn admin_set_plugin_enabled(
+    core: State<'_, Arc<HuefinCore>>,
+    plugin_id: String,
+    version: String,
+    enabled: bool,
+) -> Result<(), String> {
+    let c = core.app_state.require_client().await.map_err(err)?;
+    api::set_plugin_enabled(&c, &plugin_id, &version, enabled)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn admin_feedback(core: State<'_, Arc<HuefinCore>>) -> Result<Vec<Value>, String> {
+    let c = core.app_state.require_client().await.map_err(err)?;
+    api::feedback(&c).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn admin_feedback_done(
+    core: State<'_, Arc<HuefinCore>>,
+    id: String,
+    done: bool,
+) -> Result<(), String> {
+    let c = core.app_state.require_client().await.map_err(err)?;
+    api::feedback_done(&c, &id, done).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn admin_activity_page(
+    core: State<'_, Arc<HuefinCore>>,
+    start: i32,
+    limit: i32,
+) -> Result<Value, String> {
+    let c = core.app_state.require_client().await.map_err(err)?;
+    api::activity_page(&c, start, limit).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn admin_server_configuration(core: State<'_, Arc<HuefinCore>>) -> Result<Value, String> {
+    let c = core.app_state.require_client().await.map_err(err)?;
+    api::server_configuration(&c).await.map_err(err)
+}
+
+#[tauri::command]
 pub async fn meta_identifiable_types() -> Vec<&'static str> {
     metadata_editor::identifiable_types().to_vec()
 }
