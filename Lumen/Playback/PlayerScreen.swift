@@ -259,6 +259,14 @@ struct AppleVideoPlayerScreen: View {
 
     // MARK: Controls
 
+    private func diagnosticsSummary(_ model: PlayerModel) -> String? {
+        var parts: [String] = []
+        let method = model.diagnostics.playMethod
+        if !method.isEmpty, method != "—" { parts.append(method) }
+        if let badges = model.source?.badges { parts.append(contentsOf: badges.prefix(2)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     @ViewBuilder
     private func controls(model: PlayerModel, size: CGSize) -> some View {
         let wide = size.width > size.height
@@ -293,6 +301,23 @@ struct AppleVideoPlayerScreen: View {
                         if let sub = model.isLive ? model.liveProgramTitle
                             : (model.item.episodeLabel ?? model.item.productionYear.map(String.init)) {
                             Text(sub).font(.sora(.subheadline).weight(.semibold)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                        }
+                        if !model.isLive, let diag = diagnosticsSummary(model) {
+                            Button {
+                                showInfo = true
+                                scheduleHide()
+                            } label: {
+                                Text(diag)
+                                    .font(.sora(.caption2).weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .huefinGlass(in: Capsule(), interactive: true)
+                                    .solarEclipse(slot: .playerDiagnostics, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 3)
+                            .accessibilityLabel("Stream info: \(diag)")
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -842,7 +867,7 @@ struct RoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
         v.tintColor = .white
-        v.activeTintColor = UIColor(Color.accentColor)
+        v.activeTintColor = UIColor(Accent.current)
         v.prioritizesVideoDevices = true
         return v
     }
@@ -881,6 +906,8 @@ struct StreamInfoView: View {
                     row("AV1 hardware", DeviceCapabilities.av1 ? "Yes" : "No")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle("Stream Info")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -1155,7 +1182,7 @@ struct PlayerMoreMenu: View {
                     .font(.system(size: 19, weight: .bold))
                     .playerCircle()
                 if model.sleepAt != nil || model.sleepAtEnd || model.speed != 1 || SyncPlayManager.shared.groupId != nil {
-                    Circle().fill(Color.accentColor).frame(width: 9, height: 9)
+                    Circle().fill(Accent.current).frame(width: 9, height: 9)
                 }
             }
             .foregroundStyle(.white)

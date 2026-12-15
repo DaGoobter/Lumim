@@ -71,7 +71,7 @@ struct MusicLibraryView: View {
             }
             if loading { ProgressView().padding() }
         }
-        .background(TintedBackdrop(color: ArtColor(hue: 0.88, saturation: 0.7, brightness: 0.8)))
+        .background(Theme.background)
         .navigationTitle(library.name ?? "Music")
         .task { if items.isEmpty { await loadMore() } }
         .onChange(of: section) { Task { await reload() } }
@@ -409,8 +409,8 @@ struct MiniPlayer: View {
             .padding(.trailing, 10)
             .frame(height: 56)
             .frame(maxWidth: 640)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .huefinGlass(in: Capsule(), interactive: true)
+            .solarEclipse(slot: .miniPlayer, in: Capsule(), isActive: audio.isPlaying)
             .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
             .padding(.horizontal, 14)
             .padding(.top, 4)
@@ -510,6 +510,9 @@ struct NowPlayingView: View {
             RemoteImage(url: artURL)
                 .frame(width: art, height: art)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .solarEclipse(slot: .nowPlayingArt,
+                              in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                              isActive: audio.isPlaying)
                 .shadow(color: .black.opacity(0.5), radius: 24, y: 14)
                 .scaleEffect(audio.isPlaying ? 1 : 0.9)
                 .animation(.spring(response: 0.5, dampingFraction: 0.75), value: audio.isPlaying)

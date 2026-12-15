@@ -312,6 +312,7 @@ struct ForYouView: View {
 /// While something plays, the home page leads with it: artwork, song and where it's playing from.
 struct NowPlayingCard: View {
     @Environment(AppState.self) private var app
+    @AppStorage(Accent.key) private var accentId = Accent.defaultID
     let item: BaseItem
     let station: String?
     let playing: Bool
@@ -325,16 +326,18 @@ struct NowPlayingCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 VStack(alignment: .leading, spacing: 5) {
                     Text(station.map { "PLAYING FROM \($0.uppercased())" } ?? "NOW PLAYING")
-                        .font(.sora(.caption2).weight(.heavy)).foregroundStyle(Theme.violet).lineLimit(1)
+                        .font(.sora(.caption2).weight(.heavy)).foregroundStyle(Accent.color(for: accentId)).lineLimit(1)
                     Text(item.name ?? "").font(.sora(.title3).weight(.heavy)).lineLimit(2)
-                    Text(item.artistLine ?? "").font(.sora(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(item.artistLine ?? "").font(.sora(.subheadline)).foregroundStyle(Theme.secondaryText).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: playing ? "waveform" : "play.fill").font(.sora(.title2).weight(.bold))
+                    .foregroundStyle(playing ? Accent.color(for: accentId) : .white)
                     .symbolEffect(.variableColor.iterative, isActive: playing)
             }
             .padding(14)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
             .foregroundStyle(.white)
         }
         .buttonStyle(CardPressStyle())
@@ -352,11 +355,13 @@ struct DJCard: View {
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .bottomLeading) {
+                Theme.card
                 LinearGradient(colors: [Theme.violet, Theme.red, Theme.orange, Theme.blue],
                                startPoint: animate ? .topLeading : .bottomLeading,
                                endPoint: animate ? .bottomTrailing : .topTrailing)
                     .hueRotation(.degrees(animate ? 25 : -10))
-                Circle().fill(.white.opacity(0.18)).frame(width: 220).blur(radius: 40)
+                    .opacity(0.75)
+                Circle().fill(.white.opacity(0.14)).frame(width: 220).blur(radius: 40)
                     .offset(x: animate ? 160 : 60, y: animate ? -40 : -90)
                 VStack(alignment: .leading, spacing: 6) {
                     Label("HUEFIN DJ", systemImage: "waveform.and.mic").font(.sora(.caption).weight(.heavy))
@@ -370,7 +375,7 @@ struct DJCard: View {
             .frame(height: 180)
             .overlay(alignment: .bottomTrailing) {
                 ZStack {
-                    Circle().fill(.white).frame(width: 54, height: 54)
+                    Circle().fill(Theme.paper).frame(width: 54, height: 54)
                     if busy {
                         ProgressView().tint(.black)
                     } else {
@@ -382,7 +387,9 @@ struct DJCard: View {
                 .padding(16)
             }
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .shadow(color: Theme.violet.opacity(0.45), radius: 20, y: 10)
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .solarEclipse(slot: .djCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous), isActive: playing)
+            .shadow(color: Theme.violet.opacity(0.28), radius: 16, y: 8)
         }
         .buttonStyle(CardPressStyle())
         .foregroundStyle(.white)

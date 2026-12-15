@@ -49,8 +49,8 @@ struct LiveGuideGrid: View {
                         .overlay(alignment: .topLeading) {
                             // Now line
                             let x = CGFloat(context.date.timeIntervalSince(origin) / 60) * pointsPerMinute
-                            Rectangle().fill(Theme.red).frame(width: 2)
-                                .shadow(color: Theme.red.opacity(0.8), radius: 4)
+                            Rectangle().fill(Accent.current).frame(width: 2)
+                                .shadow(color: Accent.current.opacity(0.75), radius: 4)
                                 .offset(x: x)
                                 .allowsHitTesting(false)
                         }
@@ -116,12 +116,15 @@ struct LiveGuideGrid: View {
                     .frame(width: w, height: rowHeight, alignment: .leading)
                     .background {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(airing ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Theme.wash))
-                            .opacity(airing ? 0.6 : 1)
+                            .fill(airing ? Accent.current.opacity(0.22) : Theme.card)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(airing ? Accent.current.opacity(0.65) : Theme.hairline, lineWidth: airing ? 1 : 0.5)
                     }
                     .overlay(alignment: .bottomLeading) {
                         if airing, let prog = p.progress(at: now) {
-                            Capsule().fill(Color.primary.opacity(0.85))
+                            Capsule().fill(Accent.current)
                                 .frame(width: max(2, (w - 16) * prog), height: 3)
                                 .padding(.horizontal, 8).padding(.bottom, 6)
                         }
@@ -140,13 +143,14 @@ struct LiveGuideGrid: View {
 
     private func logo(_ ch: BaseItem) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.wash)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.card)
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
             AsyncImage(url: app.client?.imageURL(ch.id, maxWidth: 200, tag: ch.imageTag("primary"))) { phase in
                 if case .success(let image) = phase {
                     image.resizable().scaledToFit().padding(8)
                 } else {
                     VStack(spacing: 2) {
-                        if let n = ch.channelNumber { Text(n).font(.sora(.caption2).weight(.bold)).foregroundStyle(Color.accentColor) }
+                        if let n = ch.channelNumber { Text(n).font(.sora(.caption2).weight(.bold)).foregroundStyle(Accent.current) }
                         Text(String((ch.name ?? "TV").prefix(4)).uppercased())
                             .font(.sora(.caption).weight(.heavy)).foregroundStyle(.secondary)
                     }
@@ -164,21 +168,22 @@ struct ProgramDetailSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(channel.name ?? "Channel").font(.sora(.caption).weight(.bold)).foregroundStyle(Color.accentColor)
+            Text(channel.name ?? "Channel").font(.sora(.caption).weight(.bold)).foregroundStyle(Accent.current)
             Text(program.name ?? "Program").font(.sora(.title2).weight(.bold))
-            if let ep = program.episodeTitle, !ep.isEmpty { Text(ep).font(.sora(.headline)).foregroundStyle(.secondary) }
+            if let ep = program.episodeTitle, !ep.isEmpty { Text(ep).font(.sora(.headline)).foregroundStyle(Theme.secondaryText) }
             if let s = program.start, let e = program.end {
                 Text("\(s.formatted(date: .abbreviated, time: .shortened)) – \(e.formatted(date: .omitted, time: .shortened))")
-                    .font(.sora(.subheadline)).foregroundStyle(.secondary)
+                    .font(.sora(.subheadline)).foregroundStyle(Theme.secondaryText)
             }
             if let o = program.overview { Text(o).font(.sora(.callout)) }
             Spacer()
             Button(action: onWatch) {
                 Label("Watch \(channel.name ?? "channel") now", systemImage: "play.fill").frame(maxWidth: .infinity)
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(PlayButtonStyle())
         }
         .padding(24)
         .presentationDetents([.medium])
+        .presentationBackground(.ultraThinMaterial)
     }
 }

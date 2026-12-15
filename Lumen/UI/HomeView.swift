@@ -22,6 +22,7 @@ struct HomeView: View {
     @State private var featuredIndex = 0
     @State private var heroColor: ArtColor?
     @State private var studios = StudioCatalog.shared
+    @AppStorage(HuefinLayoutPrefs.recentTwoRowKey) private var recentTwoRow = true
 
     /// Apple TV–style featured banner: what you're watching, then the newest additions.
     private var featured: [BaseItem] {
@@ -89,10 +90,44 @@ struct HomeView: View {
                     }
 
                     ForEach(latest) { row in
-                        Shelf("New in \(row.library.name ?? "Library")") {
-                            ForEach(row.items) { item in
-                                NavigationLink(value: item) { PosterCard(item: item) }
-                                    .buttonStyle(CardPressStyle())
+                        VStack(alignment: .leading, spacing: 14) {
+                            NavigationLink(value: row.library) {
+                                ShelfTitle("New in \(row.library.name ?? "Library")", showChevron: true)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 18)
+
+                            if recentTwoRow && row.items.count >= 4 {
+                                let columns = stride(from: 0, to: row.items.count, by: 2).map { i in
+                                    Array(row.items[i..<min(i + 2, row.items.count)])
+                                }
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    LazyHStack(alignment: .top, spacing: 14) {
+                                        ForEach(Array(columns.enumerated()), id: \.offset) { _, pair in
+                                            VStack(alignment: .leading, spacing: 14) {
+                                                ForEach(pair) { item in
+                                                    NavigationLink(value: item) { PosterCard(item: item) }
+                                                        .buttonStyle(CardPressStyle())
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .scrollTargetLayout()
+                                    .padding(.horizontal, 18)
+                                }
+                                .scrollTargetBehavior(.viewAligned)
+                            } else {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    LazyHStack(spacing: 14) {
+                                        ForEach(row.items) { item in
+                                            NavigationLink(value: item) { PosterCard(item: item) }
+                                                .buttonStyle(CardPressStyle())
+                                        }
+                                    }
+                                    .scrollTargetLayout()
+                                    .padding(.horizontal, 18)
+                                }
+                                .scrollTargetBehavior(.viewAligned)
                             }
                         }
                     }
@@ -268,9 +303,8 @@ struct PageDots: View {
                     .frame(width: i == page ? 18 : 7, height: 7)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .huefinGlass(in: Capsule())
         .accessibilityHidden(true)
     }
 }
@@ -278,6 +312,7 @@ struct PageDots: View {
 struct HeroView: View {
     @Environment(AppState.self) private var app
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(Accent.key) private var accentId = Accent.defaultID
     let item: BaseItem
     let width: CGFloat
     let artHeight: CGFloat
@@ -291,6 +326,10 @@ struct HeroView: View {
         return item.heroMetaLine
     }
 
+    private var badges: [String] {
+        Array((item.mediaSources?.first?.badges ?? []).prefix(3))
+    }
+
     private var playTitle: String {
         if item.progress != nil { return item.timeLeftText.map { "Resume · \($0)" } ?? "Resume" }
         return "Play"
@@ -298,10 +337,21 @@ struct HeroView: View {
 
     private var info: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Text(item.progress != nil ? "CONTINUE WATCHING" : "FEATURED")
+                .font(.sora(.caption2).weight(.bold))
+                .tracking(1.1)
+                .foregroundStyle(Accent.color(for: accentId))
             LogoOrTitle(url: app.client?.logoURL(for: item), title: item.displayTitle, maxHeight: landscape ? 70 : 96)
-                .padding(.bottom, 4)
+                .padding(.bottom, 2)
             if let meta {
-                Text(meta).font(.sora(.subheadline).weight(.semibold)).foregroundStyle(onArt.opacity(0.75)).lineLimit(1)
+                Text(meta).font(.sora(.subheadline).weight(.semibold)).foregroundStyle(onArt.opacity(0.8)).lineLimit(1)
+            }
+            if !badges.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(badges, id: \.self) { badge in
+                        Badge(text: badge)
+                    }
+                }
             }
             if let overview = item.overview, !overview.isEmpty {
                 Text(overview).font(.sora(.subheadline)).foregroundStyle(onArt.opacity(0.85))
@@ -312,6 +362,11 @@ struct HeroView: View {
                     Label(playTitle, systemImage: "play.fill").lineLimit(1)
                 }
                 .buttonStyle(PlayButtonStyle())
+                NavigationLink(value: item) {
+                    Image(systemName: "info")
+                }
+                .buttonStyle(GlassCircleButtonStyle(size: 46))
+                .accessibilityLabel("Details for \(item.displayTitle)")
                 Spacer(minLength: 0)
                 if pageCount > 1 { PageDots(page: page, count: pageCount) }
             }
@@ -369,9 +424,11 @@ struct HeroView: View {
                         .clipped()
                         .overlay {
                             LinearGradient(stops: [
-                                .init(color: .clear, location: 0.35),
-                                .init(color: .black.opacity(0.55), location: 0.8),
-                                .init(color: .black.opacity(0.7), location: 1),
+                                .init(color: .black.opacity(0.45), location: 0),
+                                .init(color: .clear, location: 0.22),
+                                .init(color: .clear, location: 0.42),
+                                .init(color: .black.opacity(0.62), location: 0.78),
+                                .init(color: .black.opacity(0.86), location: 1),
                             ], startPoint: .top, endPoint: .bottom)
                         }
                         .mask(

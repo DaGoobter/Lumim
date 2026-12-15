@@ -87,7 +87,7 @@ struct SearchView: View {
             }
             .padding(.vertical)
         }
-        .background(TintedBackdrop(color: nil))
+        .background(Theme.background)
         .navigationTitle("Search")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "Movies, shows, music…")

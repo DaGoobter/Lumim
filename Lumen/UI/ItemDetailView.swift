@@ -5,6 +5,7 @@ struct ItemDetailView: View {
     @Environment(DownloadManager.self) private var downloads
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @AppStorage(Accent.key) private var accentId = Accent.defaultID
 
     private var landscape: Bool { verticalSizeClass == .compact }
 
@@ -185,53 +186,77 @@ struct ItemDetailView: View {
 
     @ViewBuilder
     private func actions(_ it: BaseItem) -> some View {
-        HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             Button { Task { await play(it) } } label: {
                 Label(it.progress != nil ? "Resume \(remaining(it))" : "Play", systemImage: "play.fill")
+                    .frame(maxWidth: sizeClass == .regular ? 360 : .infinity)
             }
             .buttonStyle(PlayButtonStyle())
 
-            if it.isPlayable && !it.isLiveChannel { DownloadButton(item: it) }
+            if it.isPlayable || (!it.isLiveChannel && app.client != nil) {
+                HStack(alignment: .top, spacing: 22) {
+                    if !it.isLiveChannel, app.client != nil {
+                        let on = favorite ?? it.userData?.isFavorite ?? false
+                        VStack(spacing: 6) {
+                            Button {
+                                Task {
+                                    guard let client = app.client else { return }
+                                    favorite = !on
+                                    if !(await client.setFavorite(it.id, !on)) { favorite = on }
+                                }
+                            } label: {
+                                Image(systemName: on ? "checkmark" : "plus")
+                                    .foregroundStyle(on ? Accent.color(for: accentId) : .white)
+                                    .contentTransition(.symbolEffect(.replace))
+                            }
+                            .buttonStyle(GlassCircleButtonStyle(size: 48))
+                            .accessibilityLabel(on ? "Remove from My List" : "Add to My List")
+                            .sensoryFeedback(.impact, trigger: on)
+                            Text(on ? "In List" : "My List")
+                                .font(.sora(.caption2).weight(.medium))
+                                .foregroundStyle(Theme.secondaryText)
+                        }
+                    }
 
-            if it.isPlayable {
-                Button { playOn = it } label: {
-                    Image(systemName: "tv.and.mediabox").font(.sora(.title3)).frame(width: 22, height: 22)
+                    if it.isPlayable && !it.isLiveChannel {
+                        DownloadButton(item: it, circular: true)
+                    }
+
+                    if it.isPlayable {
+                        VStack(spacing: 6) {
+                            Button { playOn = it } label: {
+                                Image(systemName: "tv.and.mediabox")
+                            }
+                            .buttonStyle(GlassCircleButtonStyle(size: 48))
+                            .accessibilityLabel("Play on another device")
+                            Text("Play On")
+                                .font(.sora(.caption2).weight(.medium))
+                                .foregroundStyle(Theme.secondaryText)
+                        }
+                    }
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityLabel("Play on another device")
             }
 
-            if !it.isLiveChannel, app.client != nil {
-                let on = favorite ?? it.userData?.isFavorite ?? false
-                Button {
-                    Task {
-                        guard let client = app.client else { return }
-                        favorite = !on
-                        if !(await client.setFavorite(it.id, !on)) { favorite = on }
-                    }
-                } label: {
-                    Image(systemName: on ? "heart.fill" : "heart")
-                        .font(.sora(.title3)).frame(width: 22, height: 22)
-                        .foregroundStyle(on ? Theme.red : .primary)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityLabel(on ? "Remove from My List" : "Add to My List")
-                .sensoryFeedback(.impact, trigger: on)
+            if let p = it.progress {
+                ProgressBar(value: p)
+                    .frame(maxWidth: sizeClass == .regular ? 360 : .infinity)
             }
         }
-        if let p = it.progress { ProgressBar(value: p).frame(maxWidth: 260) }
+        .frame(maxWidth: .infinity, alignment: .leading)
+
         if it.isPlayable, !it.isLiveChannel, let pl = playability, pl.kind != .unknown {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
                 Image(systemName: pl.symbol)
-                    .foregroundStyle(pl.kind == .converted ? AnyShapeStyle(Theme.orange) : AnyShapeStyle(Theme.spectrum))
+                    .foregroundStyle(pl.kind == .converted ? Theme.orange : Accent.color(for: accentId))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pl.title).font(.sora(.subheadline).weight(.semibold))
-                    Text(pl.detail).font(.sora(.caption)).foregroundStyle(.secondary)
+                    Text(pl.detail).font(.sora(.caption)).foregroundStyle(Theme.secondaryText)
                 }
             }
-            .padding(10)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
             .accessibilityElement(children: .combine)
         }
         if let sources = it.mediaSources, sources.count > 1 {
@@ -242,9 +267,14 @@ struct ItemDetailView: View {
                     }
                 }
             } label: {
-                Label("Version: \(versionLabel(sources.first { $0.id == (version ?? sources[0].id) } ?? sources[0]))",
-                      systemImage: "square.stack.3d.up")
-                    .font(.sora(.subheadline).weight(.semibold))
+                HStack(spacing: 6) {
+                    Label("Version: \(versionLabel(sources.first { $0.id == (version ?? sources[0].id) } ?? sources[0]))",
+                          systemImage: "square.stack.3d.up")
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.secondaryText)
+                }
+                .font(.sora(.subheadline).weight(.semibold))
             }
             .buttonStyle(SecondaryButtonStyle())
         }
@@ -258,22 +288,46 @@ struct ItemDetailView: View {
         return parts.isEmpty ? "Version" : parts.joined(separator: " · ")
     }
 
+    private var selectedSeasonItem: BaseItem? {
+        seasons.first { $0.id == selectedSeason } ?? seasons.first
+    }
+
     private var seasonSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(seasons) { season in
-                        let selected = season.id == selectedSeason
-                        Button(season.name ?? "Season") {
-                            selectedSeason = season.id
+            HStack(spacing: 12) {
+                Menu {
+                    Picker("Season", selection: Binding(
+                        get: { selectedSeason ?? seasons.first?.id ?? "" },
+                        set: { id in
+                            guard selectedSeason != id else { return }
+                            selectedSeason = id
                             Task { await loadEpisodes() }
                         }
-                        .font(.sora(.subheadline).weight(.semibold))
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(selected ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Theme.card), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Theme.outline.opacity(0.9), lineWidth: 1.25))
-                        .foregroundStyle(selected ? Color.white : Color.primary)
+                    )) {
+                        ForEach(seasons) { season in
+                            Text(season.name ?? "Season").tag(season.id)
+                        }
                     }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(selectedSeasonItem?.name ?? "Season")
+                            .font(.sora(.subheadline).weight(.semibold))
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .huefinGlass(in: Capsule(), interactive: true)
+                }
+                .accessibilityLabel("Select season")
+
+                Spacer(minLength: 0)
+
+                if !episodes.isEmpty {
+                    Text("\(episodes.count) \(episodes.count == 1 ? "Episode" : "Episodes")")
+                        .font(.sora(.caption))
+                        .foregroundStyle(Theme.secondaryText)
                 }
             }
             if !episodes.isEmpty, let client = app.client {
@@ -399,6 +453,7 @@ struct ItemDetailView: View {
 
 struct EpisodeRow: View {
     @Environment(AppState.self) private var app
+    @AppStorage(Accent.key) private var accentId = Accent.defaultID
     let episode: BaseItem
     let onPlay: () -> Void
 
@@ -409,22 +464,38 @@ struct EpisodeRow: View {
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .frame(width: 150)
                     .overlay { RemoteImage(url: app.client?.imageURL(episode.id, maxWidth: 400, tag: episode.imageTag("primary"))) }
-                    .overlay { Image(systemName: "play.circle.fill").font(.sora(.title)).foregroundStyle(.white.opacity(0.9)) }
+                    .overlay {
+                        Image(systemName: "play.circle.fill")
+                            .font(.sora(.title))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
+                    }
                     .overlay(alignment: .bottom) { if let p = episode.progress { ProgressBar(value: p).padding(6) } }
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
             }
             .buttonStyle(CardPressStyle())
 
             NavigationLink(value: episode) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(episode.indexNumber.map { "\($0). " } ?? "")\(episode.name ?? "")")
+                    if let num = episode.indexNumber {
+                        Text("EPISODE \(num)")
+                            .font(.sora(.caption2).weight(.bold))
+                            .tracking(0.9)
+                            .foregroundStyle(Accent.color(for: accentId))
+                    }
+                    Text(episode.name ?? "")
                         .font(.sora(.subheadline).weight(.semibold)).lineLimit(2)
                     HStack(spacing: 6) {
                         if let rt = episode.runtimeText { Text(rt) }
-                        if episode.userData?.played == true { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+                        if episode.userData?.played == true {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Accent.color(for: accentId))
+                        }
                     }
-                    .font(.sora(.caption)).foregroundStyle(.secondary)
-                    if let o = episode.overview { Text(o).font(.sora(.caption)).foregroundStyle(.secondary).lineLimit(2) }
+                    .font(.sora(.caption)).foregroundStyle(Theme.secondaryText)
+                    if let o = episode.overview {
+                        Text(o).font(.sora(.caption)).foregroundStyle(Theme.secondaryText).lineLimit(2)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -436,11 +507,24 @@ struct EpisodeRow: View {
 struct DownloadButton: View {
     @Environment(AppState.self) private var app
     @Environment(DownloadManager.self) private var downloads
+    @AppStorage(Accent.key) private var accentId = Accent.defaultID
     let item: BaseItem
+    var circular: Bool = false
+
+    private func caption(for state: DownloadRecord.State?) -> String {
+        switch state {
+        case .completed?: return "Saved"
+        case .downloading?: return "Downloading"
+        case .queued?: return "Queued"
+        case .paused?: return "Paused"
+        case .failed?: return "Retry"
+        case nil: return "Download"
+        }
+    }
 
     var body: some View {
         let record = downloads.records[item.id]
-        Button {
+        let button = Button {
             guard let client = app.client else { return }
             if record?.state == .failed {
                 Task { await downloads.retry(item.id, client: client) }
@@ -453,32 +537,46 @@ struct DownloadButton: View {
             }
         } label: {
             Group {
-            switch record?.state {
-            case .completed?:
-                Image(systemName: "checkmark.circle.fill")
-            case .downloading?:
-                ZStack {
-                    Circle().stroke(Color.primary.opacity(0.2), lineWidth: 3)
-                    Circle().trim(from: 0, to: record?.progress ?? 0)
-                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
+                switch record?.state {
+                case .completed?:
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Accent.color(for: accentId))
+                case .downloading?:
+                    ZStack {
+                        Circle().stroke(Color.primary.opacity(0.2), lineWidth: 3)
+                        Circle().trim(from: 0, to: record?.progress ?? 0)
+                            .stroke(Accent.color(for: accentId), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 20, height: 20)
+                case .queued?:
+                    Image(systemName: "clock")
+                case .paused?:
+                    Image(systemName: "pause.circle")
+                case .failed?:
+                    Image(systemName: "exclamationmark.arrow.circlepath")
+                case nil:
+                    Image(systemName: "arrow.down.circle")
                 }
-                .frame(width: 20, height: 20)
-            case .queued?:
-                Image(systemName: "clock")
-            case .paused?:
-                Image(systemName: "pause.circle")
-            case .failed?:
-                Image(systemName: "exclamationmark.arrow.circlepath")
-            case nil:
-                Image(systemName: "arrow.down.circle")
-            }
             }
             .font(.sora(.title3))
             .frame(width: 22, height: 22)
         }
-        .buttonStyle(SecondaryButtonStyle())
-        .accessibilityLabel("Download")
+
+        if circular {
+            VStack(spacing: 6) {
+                button
+                    .buttonStyle(GlassCircleButtonStyle(size: 48))
+                    .accessibilityLabel("Download")
+                Text(caption(for: record?.state))
+                    .font(.sora(.caption2).weight(.medium))
+                    .foregroundStyle(Theme.secondaryText)
+            }
+        } else {
+            button
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityLabel("Download")
+        }
     }
 }
 
@@ -503,13 +601,18 @@ struct TechSpecs: View {
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
     }
 
     private func spec(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .top) {
-            Text(label).foregroundStyle(.secondary).frame(width: 84, alignment: .leading)
-            Text(value)
+        VStack(spacing: 8) {
+            HStack(alignment: .top) {
+                Text(label).foregroundStyle(Theme.secondaryText).frame(width: 84, alignment: .leading)
+                Text(value)
+                Spacer(minLength: 0)
+            }
+            .font(.sora(.caption))
+            Divider().overlay(Theme.hairline)
         }
-        .font(.sora(.caption))
     }
 }

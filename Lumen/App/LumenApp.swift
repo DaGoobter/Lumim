@@ -33,19 +33,28 @@ struct LumenApp: App {
     @State private var app = AppState()
     @State private var downloads = DownloadManager.shared
     @AppStorage(Appearance.key) private var appearance = "huefin"
+    @AppStorage(Accent.key) private var accentId = Accent.defaultID
+    @AppStorage(HuefinLayoutPrefs.useSystemFontKey) private var useSystemFont = true
 
     init() {
         EngineGuard.checkLastRun()
-        // Page titles in Huefin's display type.
-        if HuefinFont.available {
+        Self.applyNavBarAppearance(useSystemFont: HuefinLayoutPrefs.useSystemFont)
+    }
+
+    private static func applyNavBarAppearance(useSystemFont: Bool) {
+        let bar = UINavigationBar.appearance()
+        // Page titles in Huefin's display type unless native iOS SF Pro is preferred.
+        if !useSystemFont && HuefinFont.available {
             func font(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
                 let d = UIFontDescriptor(fontAttributes: [.family: HuefinFont.family,
                                                           .traits: [UIFontDescriptor.TraitKey.weight: weight]])
                 return UIFont(descriptor: d, size: size)
             }
-            let bar = UINavigationBar.appearance()
             bar.largeTitleTextAttributes = [.font: font(34, .heavy)]
             bar.titleTextAttributes = [.font: font(17, .bold)]
+        } else {
+            bar.largeTitleTextAttributes = nil
+            bar.titleTextAttributes = nil
         }
     }
 
@@ -56,15 +65,18 @@ struct LumenApp: App {
                 .environment(downloads)
                 .environment(AudioPlayer.shared)
                 .preferredColorScheme(.dark)   // Huefin, glowing: always dark
-            .font(.sora(.body))
-            // Requests: connect from (or share with) your other devices as soon as you're signed in.
-            .task(id: app.session?.key) {
-                guard let s = app.session, let c = app.client else { return }
-                await app.syncTrackPrefs()   // audio & subtitle languages chosen on any of your devices
-                await Seerr.shared.activate(accountKey: s.key, jellyfinURL: s.serverURL, client: c)
-                await RequestWatcher.shared.check()   // new requests waiting for your approval
-            }
-                .tint(Color.accentColor)
+                .font(useSystemFont ? .body : .sora(.body))
+                .onChange(of: useSystemFont) { _, newValue in
+                    Self.applyNavBarAppearance(useSystemFont: newValue)
+                }
+                // Requests: connect from (or share with) your other devices as soon as you're signed in.
+                .task(id: app.session?.key) {
+                    guard let s = app.session, let c = app.client else { return }
+                    await app.syncTrackPrefs()   // audio & subtitle languages chosen on any of your devices
+                    await Seerr.shared.activate(accountKey: s.key, jellyfinURL: s.serverURL, client: c)
+                    await RequestWatcher.shared.check()   // new requests waiting for your approval
+                }
+                .tint(Accent.color(for: accentId))
         }
     }
 }
@@ -152,9 +164,12 @@ struct RootView: View {
 struct MainTabView: View {
     enum TabID: Hashable { case home, library, music, live, search }
     @State private var selection: TabID = .home
+    @AppStorage(Accent.key) private var accentId = Accent.defaultID
+    @AppStorage(Accent.sectionColorsKey) private var sectionColors = false
 
-    /// The tab bar takes the color of the section you're in.
+    /// The tab bar takes the chosen Cinema accent by default, or the section hue when section colours are enabled.
     private var hue: Color {
+        guard sectionColors else { return Accent.color(for: accentId) }
         switch selection {
         case .home: return Theme.home
         case .library: return Theme.library
@@ -186,6 +201,7 @@ struct MainTabView: View {
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
+            .huefinTabBarMinimize()
             .tint(hue)
             .withNowPlaying()
         } else {
@@ -207,6 +223,21 @@ struct MainTabView: View {
     }
 }
 
+private extension View {
+    @ViewBuilder
+    func huefinTabBarMinimize() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
 /// Downloads, from the top of Home and Library (it no longer has its own tab, so Search can).
 struct DownloadsButton: View {
     var size: CGFloat = 34
@@ -215,8 +246,7 @@ struct DownloadsButton: View {
             Image(systemName: "arrow.down.circle")
                 .font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .background(Circle().fill(Theme.card))
-                .outlined(size / 2, line: 1.25)
+                .huefinGlass(in: Circle(), interactive: true)
         }
         .accessibilityLabel("Downloads")
     }
@@ -225,15 +255,19 @@ struct DownloadsButton: View {
 /// Your account bubble: tap for Settings, long-press to switch user or server.
 struct AccountButton: View {
     @Environment(AppState.self) private var app
+    @AppStorage(HuefinLayoutPrefs.useSystemFontKey) private var useSystemFont = true
     var size: CGFloat = 34
 
     var body: some View {
         NavigationLink { SettingsView() } label: {
             Text(String(app.session?.userName.prefix(1) ?? "?").uppercased())
-                .font(.custom("Sora", size: size * 0.47).weight(.heavy)).foregroundStyle(.white)
+                .font(useSystemFont
+                      ? .system(size: size * 0.45, weight: .bold)
+                      : .custom("Sora", size: size * 0.47).weight(.heavy))
+                .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .background(Circle().fill(Theme.gradient))
-                .outlined(size / 2, line: 1.25)
+                .huefinGlass(in: Circle(), interactive: true)
+                .solarEclipse(slot: .profileOrb, in: Circle())
         }
         .contextMenu {
             Button { AppRouter.shared.showProfiles = true } label: { Label("Who's watching?", systemImage: "person.2.crop.square.stack") }

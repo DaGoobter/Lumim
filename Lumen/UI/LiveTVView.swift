@@ -59,7 +59,7 @@ struct LiveTVView: View {
                 .searchable(text: $search, prompt: "Channels or shows")
             }
         }
-        .background(TintedBackdrop(color: ArtColor(hue: 0.98, saturation: 0.7, brightness: 0.8)))
+        .background(Theme.background)
         .navigationTitle("Live TV")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {

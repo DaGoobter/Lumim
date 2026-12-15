@@ -31,7 +31,7 @@ struct DownloadsView: View {
                         Section {
                             ForEach(downloads.smartRules.values.sorted { $0.name < $1.name }, id: \.seriesId) { rule in
                                 HStack {
-                                    Image(systemName: "sparkles").foregroundStyle(Color.accentColor)
+                                    Image(systemName: "sparkles").foregroundStyle(Accent.current)
                                     Text(rule.name)
                                     Spacer()
                                     Text("Next \(rule.count)").foregroundStyle(.secondary)
@@ -65,7 +65,7 @@ struct DownloadsView: View {
                                         } else if record.state == .paused {
                                             Button { downloads.resume(record.itemId) } label: {
                                                 Label("Resume", systemImage: "play.fill")
-                                            }.tint(Color.accentColor)
+                                            }.tint(Accent.current)
                                         }
                                     }
                             }
@@ -87,7 +87,7 @@ struct DownloadsView: View {
                 .scrollContentBackground(.hidden)
             }
         }
-        .background(TintedBackdrop(color: nil))
+        .background(Theme.background)
         .navigationTitle("Downloads")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountButton() } }
         .fullScreenCover(item: $playRequest) { PlayerScreen(request: $0) }
@@ -164,7 +164,7 @@ struct DownloadRow: View {
                 status
             }
             Spacer()
-            if record.state == .completed { Image(systemName: record.item.isBook ? "book.circle.fill" : "play.circle.fill").font(.sora(.title2)).foregroundStyle(Color.accentColor) }
+            if record.state == .completed { Image(systemName: record.item.isBook ? "book.circle.fill" : "play.circle.fill").font(.sora(.title2)).foregroundStyle(Accent.current) }
         }
         .foregroundStyle(.primary)
     }

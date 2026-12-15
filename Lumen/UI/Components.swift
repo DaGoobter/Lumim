@@ -2,8 +2,7 @@ import SwiftUI
 import CoreText
 
 enum Theme {
-    // Huefin palette: six hues. On paper (the Huefin look) everything is outlined in ink with a hard
-    // sticker shadow; on night (the dark option) the same hues glow on a deep, warm background.
+    // Huefin palette: Cinema OLED Neutral surfaces with curated accents and Liquid Glass controls.
     static let red = Color(red: 1.0, green: 0.30, blue: 0.43)        // #FF4D6D
     static let orange = Color(red: 1.0, green: 0.65, blue: 0.17)     // #FFA62B
     static let yellow = Color(red: 1.0, green: 0.89, blue: 0.36)     // #FFE45C
@@ -22,20 +21,20 @@ enum Theme {
         UIColor(red: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: a)
     }
 
-    static let background = look(hex(0x07060F), hex(0x07060F))          // Abyss: true black, colour only as light
-    static let card = look(hex(0x141230), hex(0x141230))                // Deep
-    static let midnight = card                                            // raised surfaces
-    static let ink = Color(red: 0.027, green: 0.024, blue: 0.059)        // #07060F, text on bright hues
-    static let paper = Color(red: 0.965, green: 0.957, blue: 1.0)        // #F6F4FF Cloud, the main button
-    /// Thin borders: ink on paper, a faint line at night.
-    static let hairline = look(hex(0x1B1530, 0.85), UIColor.white.withAlphaComponent(0.08))
-    /// Thick sticker outline (paper) or nothing visible (night).
-    static let outline = look(hex(0x1B1530), .clear)
+    static let background = look(hex(0x000000), hex(0x000000))          // True OLED Cinema black
+    static let card = look(hex(0x14151A), hex(0x14151A))                // Inset grouped OLED card
+    static let midnight = look(hex(0x1C1C1E), hex(0x1C1C1E))            // iOS secondary grouped surface
+    static let ink = Color(red: 0.035, green: 0.039, blue: 0.051)        // #090A0D, text on light/Cloud pills
+    static let paper = Color(red: 0.961, green: 0.961, blue: 0.969)      // #F5F5F7 Apple Cloud White
+    /// Subtle hairline border for OLED cards and glass rims.
+    static let hairline = look(UIColor.white.withAlphaComponent(0.10), UIColor.white.withAlphaComponent(0.10))
+    /// Clear outline in OLED Cinema mode.
+    static let outline = look(.clear, .clear)
     /// Quiet fills behind rows and chips.
-    static let wash = look(hex(0x1B1530, 0.06), UIColor.white.withAlphaComponent(0.07))
-    static let secondaryText = look(hex(0xB9B4D6), hex(0xB9B4D6))          // Haze
+    static let wash = look(UIColor.white.withAlphaComponent(0.08), UIColor.white.withAlphaComponent(0.08))
+    static let secondaryText = look(hex(0x98989D), hex(0x98989D))       // Apple secondary label gray
 
-    /// Each section's hue.
+    /// Each section's hue (used when "Section colours on tabs" is enabled).
     static let home = red, library = blue, live = yellow, downloads = green, search = orange, music = violet
 
     /// The full rainbow: progress, highlights, the brand mark.
@@ -45,17 +44,19 @@ enum Theme {
     static let gradient = LinearGradient(colors: [blue, violet, red],
                                          startPoint: .topLeading, endPoint: .bottomTrailing)
 
-    /// Huefin's type: Sora (bundled), the same on every Huefin app.
-    static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy, relativeTo style: Font.TextStyle = .title) -> Font {
-        HuefinFont.available ? .custom(HuefinFont.family, size: size, relativeTo: style).weight(weight)
-            : .system(size: size, weight: weight, design: .rounded)
+    /// Native Apple SF Pro by default, or bundled Sora when opted into in Settings.
+    static func display(_ size: CGFloat, _ weight: Font.Weight = .bold, relativeTo style: Font.TextStyle = .title) -> Font {
+        if !HuefinLayoutPrefs.useSystemFont && HuefinFont.available {
+            return .custom(HuefinFont.family, size: size, relativeTo: style).weight(weight)
+        }
+        return .system(size: size, weight: weight, design: .default)
     }
 }
 
-/// The chosen look: "huefin" (paper, the default) or "night".
+/// The chosen look: always dark OLED cinema.
 enum Appearance {
     static let key = "huefin.appearance"
-    static var isNight: Bool { true }   // Huefin, glowing: always dark
+    static var isNight: Bool { true }
 }
 
 /// Registers Sora (in Lumen/Fonts) so the app can use it.
@@ -71,19 +72,39 @@ enum HuefinFont {
     }()
 }
 
-// MARK: - Outline & sticker
+// MARK: - Liquid Glass & Outline
 
-/// Cards, posters and tiles on the Huefin look: a fine ink line and a soft shadow. At night: a faint line.
+extension View {
+    /// Applies Apple's native iOS 26 Liquid Glass where supported, falling back cleanly to `.ultraThinMaterial` on iOS 17–18 and Xcode 16 toolchains.
+    @ViewBuilder
+    func huefinGlass<S: InsettableShape>(in shape: S, interactive: Bool = false) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+        } else {
+            self
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+        }
+        #else
+        self
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+        #endif
+    }
+}
+
+/// Cards, posters and tiles: crisp 0.5pt hairline border and calm OLED shadow.
 struct Outlined: ViewModifier {
     @Environment(\.colorScheme) private var scheme
-    var radius: CGFloat = 16
-    var line: CGFloat = 1.5
+    var radius: CGFloat = 12
+    var line: CGFloat = 0.5
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if scheme == .dark {
             content
-                .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
-                .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
+                .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
         } else {
             content
                 .overlay(shape.strokeBorder(Theme.ink.opacity(0.9), lineWidth: line))
@@ -92,7 +113,7 @@ struct Outlined: ViewModifier {
     }
 }
 
-/// Buttons on the Huefin look: a fine ink line on a small, crisp ink offset that closes when pressed.
+/// Subtle hairline border for secondary pills.
 struct Sticker: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     var radius: CGFloat = 16
@@ -101,7 +122,7 @@ struct Sticker: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if scheme == .dark {
-            content.overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
+            content.overlay(shape.strokeBorder(Theme.hairline, lineWidth: 0.5))
         } else {
             content
                 .overlay(shape.strokeBorder(Theme.ink.opacity(0.9), lineWidth: 1.75))
@@ -112,7 +133,7 @@ struct Sticker: ViewModifier {
 }
 
 extension View {
-    func outlined(_ radius: CGFloat = 16, line: CGFloat = 1.5) -> some View { modifier(Outlined(radius: radius, line: line)) }
+    func outlined(_ radius: CGFloat = 12, line: CGFloat = 0.5) -> some View { modifier(Outlined(radius: radius, line: line)) }
     func sticker(_ radius: CGFloat = 16, depth: CGFloat = 2, pressed: Bool = false) -> some View {
         modifier(Sticker(radius: radius, depth: depth, pressed: pressed))
     }
@@ -122,7 +143,7 @@ extension View {
 
 private struct HueKey: EnvironmentKey { static let defaultValue: Color = Theme.red }
 extension EnvironmentValues {
-    /// The hue of the section you're in (Home coral, Library sky, Live TV amber…).
+    /// The hue of the section you're in when Section colours are enabled.
     var hue: Color {
         get { self[HueKey.self] }
         set { self[HueKey.self] = newValue }
@@ -130,31 +151,29 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Colors this part of the app: buttons, tab icon, heading dots and the soft tint at the top.
+    /// Colors this part of the app when Section colours are enabled; otherwise uses the user's chosen accent.
     func sectionHue(_ color: Color) -> some View {
         modifier(SectionHueModifier(color: color))
     }
 }
 
-/// The section's colour for its buttons and headings (or the accent, if section colours are off); system controls
-/// (switches, sliders) take the accent you picked.
+/// The user's chosen accent across controls (or section hue if "Section colours on tabs" is enabled).
 private struct SectionHueModifier: ViewModifier {
     let color: Color
-    @AppStorage(Accent.key) private var accent = "sky"
-    @AppStorage(Accent.sectionColorsKey) private var sectionColors = true
+    @AppStorage(Accent.key) private var accent = Accent.defaultID
+    @AppStorage(Accent.sectionColorsKey) private var sectionColors = false
     func body(content: Content) -> some View {
         let a = Accent.color(for: accent)
         content.environment(\.hue, sectionColors ? color : a).tint(a).accentColor(a)
     }
 }
 
-/// The main buttons' light: they glow in the section's hue, a little less while pressed.
+/// Calm elevation shadow and subtle press scale for primary actions.
 struct HueLift: ViewModifier {
-    @Environment(\.hue) private var hue
     var pressed: Bool
     func body(content: Content) -> some View {
         content
-            .shadow(color: hue.opacity(pressed ? 0.35 : 0.6), radius: pressed ? 8 : 16)
+            .shadow(color: .black.opacity(pressed ? 0.20 : 0.40), radius: pressed ? 6 : 12, y: 4)
             .scaleEffect(pressed ? 0.97 : 1)
     }
 }
@@ -201,7 +220,7 @@ struct ArtHeader: View {
     }
 }
 
-/// A soft, blurred wash of the artwork behind the page, so its colors bleed into the UI.
+/// A subtle, blurred wash of the artwork behind the top of the page for calm cinema depth.
 struct AmbientGlow: View {
     let url: URL?
     let size: CGSize
@@ -210,7 +229,7 @@ struct AmbientGlow: View {
         RemoteImage(url: url)
             .frame(width: size.width, height: size.height * 0.8)
             .blur(radius: 70)
-            .opacity(0.5)
+            .opacity(0.22)
             .clipped()
             .mask(LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom))
             .ignoresSafeArea()
@@ -241,7 +260,7 @@ struct LogoOrTitle: View {
     }
 
     private var titleText: some View {
-        Text(title).font(.system(size: 34, weight: .heavy, design: .rounded)).lineLimit(2)
+        Text(title).font(Theme.display(32, .bold, relativeTo: .largeTitle)).lineLimit(2)
             .shadow(color: .black.opacity(0.5), radius: 8)
     }
 }
@@ -255,17 +274,22 @@ struct PosterCard: View {
     /// When false the card fills its grid cell.
     var fixedWidth = true
 
+    private var subtitleLine: String {
+        let parts = [item.productionYear.map(String.init), item.mediaSources?.first?.badges.first].compactMap { $0 }
+        return parts.isEmpty ? " " : parts.joined(separator: " · ")
+    }
+
     var body: some View {
         let width: CGFloat = sizeClass == .regular ? 180 : 128
         VStack(alignment: .leading, spacing: 6) {
             Color.clear
                 .aspectRatio(2 / 3, contentMode: .fit)
                 .overlay { RemoteImage(url: app.client?.posterURL(for: item)) }
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(alignment: .topTrailing) { WatchedBadge(item: item) }
-                .outlined(16)
+                .outlined(12)
             Text(item.displayTitle).font(.sora(.caption).weight(.semibold)).lineLimit(1)
-            Text(item.productionYear.map(String.init) ?? " ").font(.sora(.caption2)).foregroundStyle(.secondary)
+            Text(subtitleLine).font(.sora(.caption2)).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(width: fixedWidth ? width : nil)
     }
@@ -278,21 +302,46 @@ struct LandscapeCard: View {
     /// Show the title artwork (Thumb) instead of the episode still — used on Home.
     var titleArt = false
 
+    private var eyebrow: String? {
+        if item.progress != nil {
+            return item.timeLeftText.map { "CONTINUE · \($0.uppercased())" } ?? "CONTINUE"
+        }
+        if item.episodeLabel != nil {
+            return "UP NEXT"
+        }
+        return nil
+    }
+
     var body: some View {
         let width: CGFloat = sizeClass == .regular ? 380 : 290
         VStack(alignment: .leading, spacing: 3) {
             Color.clear
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay { RemoteImage(url: titleArt ? app.client?.thumbCardURL(for: item) : app.client?.landscapeURL(for: item)) }
+                .overlay {
+                    LinearGradient(colors: [.black.opacity(0.45), .clear, .black.opacity(0.75)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .allowsHitTesting(false)
+                }
+                .overlay(alignment: .topLeading) {
+                    if let eyebrow {
+                        Text(eyebrow)
+                            .font(.sora(.caption2).weight(.bold))
+                            .tracking(0.6)
+                            .foregroundStyle(Accent.current)
+                            .shadow(color: .black.opacity(0.65), radius: 4)
+                            .padding(.horizontal, 12).padding(.top, 10)
+                    }
+                }
                 .overlay(alignment: .bottom) {
                     if let p = item.progress {
-                        ProgressBar(value: p).padding(.horizontal, 14).padding(.bottom, 12)
+                        ProgressBar(value: p).padding(.horizontal, 12).padding(.bottom, 10)
                             .shadow(color: .black.opacity(0.5), radius: 4)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .outlined(16)
-                .padding(.bottom, 8)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .outlined(14)
+                .padding(.bottom, 6)
             if let top = item.episodeLabel ?? item.productionYear.map(String.init) {
                 Text(top).font(.sora(.caption).weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -310,24 +359,36 @@ struct ProgressBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.18))
+                Capsule().fill(.white.opacity(0.22))
                 AccentProgressFill().frame(width: geo.size.width * value)
             }
         }
-        .frame(height: 4)
+        .frame(height: 3)
     }
 }
 
 struct WatchedBadge: View {
+    @AppStorage(Accent.key) private var accent = Accent.defaultID
     let item: BaseItem
     var body: some View {
+        let fill = Accent.color(for: accent)
+        let fg = Accent.foreground(for: accent)
         if item.userData?.played == true {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 18)).foregroundStyle(.white, Color.accentColor)
+            Image(systemName: "checkmark")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(fg)
+                .frame(width: 22, height: 22)
+                .background(fill, in: Circle())
+                .shadow(color: .black.opacity(0.35), radius: 4)
                 .padding(6)
         } else if let n = item.userData?.unplayedItemCount, n > 0 {
-            Text("\(n)").font(.sora(.caption2).bold()).padding(.horizontal, 7).padding(.vertical, 3)
-                .background(Color.accentColor, in: Capsule()).padding(6)
+            Text("\(n)")
+                .font(.sora(.caption2).weight(.bold))
+                .foregroundStyle(fg)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(fill, in: Capsule())
+                .shadow(color: .black.opacity(0.35), radius: 4)
+                .padding(6)
         }
     }
 }
@@ -335,12 +396,12 @@ struct WatchedBadge: View {
 struct Badge: View {
     let text: String
     var body: some View {
-        let special = text == "Dolby Vision" || text == "Atmos"
         Text(text)
-            .font(.sora(.caption2).weight(.bold))
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(special ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Color.white.opacity(0.14)),
-                        in: RoundedRectangle(cornerRadius: 6))
+            .font(.sora(.caption2).weight(.semibold))
+            .foregroundStyle(Color(red: 0.90, green: 0.90, blue: 0.92))
+            .padding(.horizontal, 7).padding(.vertical, 3.5)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.white.opacity(0.24), lineWidth: 0.75))
     }
 }
 
@@ -348,18 +409,20 @@ struct Badge: View {
 
 struct Shelf<Content: View>: View {
     let title: String
+    var showChevron = false
     let content: Content
 
-    init(_ title: String, @ViewBuilder content: () -> Content) {
+    init(_ title: String, showChevron: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.showChevron = showChevron
         self.content = content()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ShelfTitle(title).padding(.horizontal, 20)
+            ShelfTitle(title, showChevron: showChevron).padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 16) { content }
+                LazyHStack(alignment: .top, spacing: 14) { content }
                     .scrollTargetLayout()
                     .padding(.horizontal, 20)
             }
@@ -369,13 +432,20 @@ struct Shelf<Content: View>: View {
 }
 
 struct ShelfTitle: View {
-    @Environment(\.hue) private var hue
     let title: String
-    init(_ title: String) { self.title = title }
+    var showChevron = false
+    init(_ title: String, showChevron: Bool = false) {
+        self.title = title
+        self.showChevron = showChevron
+    }
     var body: some View {
-        HStack(spacing: 9) {
-            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(hue).frame(width: 10, height: 10)
-            Text(title).font(Theme.display(24, .heavy, relativeTo: .title2))
+        HStack(spacing: 5) {
+            Text(title).font(Theme.display(20, .bold, relativeTo: .title3))
+            if showChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -391,41 +461,37 @@ struct ErrorBanner: View {
         }
         .frame(maxWidth: .infinity)
         .padding()
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .padding(.horizontal)
     }
 }
 
 // MARK: - Buttons
 
-/// A pill filled with the section's hue, dark text, glowing.
+/// A pill filled with the user's chosen accent and high-contrast ink text.
 struct PrimaryButtonStyle: ButtonStyle {
+    @AppStorage(Accent.key) private var accent = Accent.defaultID
     func makeBody(configuration: Configuration) -> some View {
-        HuePrimary(configuration: configuration)
-    }
-    private struct HuePrimary: View {
-        @Environment(\.hue) private var hue
-        let configuration: Configuration
-        var body: some View {
-            configuration.label
-                .font(Theme.display(17, .heavy, relativeTo: .headline))
-                .padding(.horizontal, 22).padding(.vertical, 13)
-                .background(hue, in: Capsule())
-                .foregroundStyle(Theme.ink)
-                .modifier(HueLift(pressed: configuration.isPressed))
-                .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
-        }
+        configuration.label
+            .font(Theme.display(16, .semibold, relativeTo: .headline))
+            .padding(.horizontal, 22).padding(.vertical, 13)
+            .background(Accent.color(for: accent), in: Capsule())
+            .foregroundStyle(Accent.foreground(for: accent))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }
 
-/// The main "Play": a Cloud-white pill glowing in the section's hue.
+/// The main "Play": Cloud White pill with optional Solar Eclipse prism aura.
 struct PlayButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Theme.display(17, .heavy, relativeTo: .headline))
-            .padding(.horizontal, 26).padding(.vertical, 13)
+            .font(Theme.display(16, .bold, relativeTo: .headline))
+            .padding(.horizontal, 24).padding(.vertical, 13)
             .background(Theme.paper, in: Capsule())
             .foregroundStyle(Theme.ink)
+            .solarEclipse(slot: .heroPlay, in: Capsule())
             .modifier(HueLift(pressed: configuration.isPressed))
             .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
     }
@@ -435,22 +501,35 @@ struct PlayButtonStyle: ButtonStyle {
 struct CardPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.95 : 1)
-            .brightness(configuration.isPressed ? 0.06 : 0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.65), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .brightness(configuration.isPressed ? 0.04 : 0)
+            .animation(.spring(response: 0.28, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
 struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Theme.display(17, .heavy, relativeTo: .headline))
+            .font(Theme.display(15, .semibold, relativeTo: .subheadline))
             .padding(.horizontal, 18).padding(.vertical, 12)
-            .background(Color.white.opacity(configuration.isPressed ? 0.16 : 0.08), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
+            .huefinGlass(in: Capsule(), interactive: true)
             .foregroundStyle(.primary)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// Circular Liquid Glass icon button style used for Apple TV action clusters.
+struct GlassCircleButtonStyle: ButtonStyle {
+    var size: CGFloat = 44
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 18, weight: .semibold))
+            .frame(width: size, height: size)
+            .huefinGlass(in: Circle(), interactive: true)
+            .foregroundStyle(.primary)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.24, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 

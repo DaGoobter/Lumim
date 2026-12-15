@@ -31,7 +31,7 @@ struct LibrariesView: View {
                 .padding()
             }
         }
-        .background(TintedBackdrop(color: nil))
+        .background(Theme.background)
         .navigationTitle("Library")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { DownloadsButton() }
@@ -78,8 +78,8 @@ struct LibraryTile: View {
                 }
             }
             .overlay {
-                LinearGradient(colors: [.clear, (color?.background ?? Color.accentColor.opacity(0.5)).opacity(0.95)],
-                               startPoint: .center, endPoint: .bottom)
+                LinearGradient(colors: [.clear, .black.opacity(0.45), (color?.background ?? Theme.card).opacity(0.78)],
+                               startPoint: .top, endPoint: .bottom)
             }
             .overlay(alignment: .bottomLeading) {
                 Text(library.name ?? "").font(Theme.display(24, .heavy, relativeTo: .title2)).padding(16)
@@ -233,11 +233,13 @@ struct LibraryGridView: View {
             HStack(spacing: 6) {
                 Text(text)
                 Image(systemName: "xmark").font(.sora(.caption2).weight(.bold))
+                    .foregroundStyle(Accent.current)
             }
             .font(.sora(.footnote).weight(.semibold))
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(Theme.gradient, in: Capsule())
-            .foregroundStyle(.white)
+            .huefinGlass(in: Capsule(), interactive: true)
+            .overlay(Capsule().strokeBorder(Accent.current.opacity(0.45), lineWidth: 0.75))
+            .foregroundStyle(.primary)
         }
     }
 

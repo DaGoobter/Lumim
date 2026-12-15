@@ -91,9 +91,9 @@ struct StudioTile: View {
         let (a, b) = brand.hues
         ZStack(alignment: .bottomLeading) {
             Theme.card
-            RadialGradient(colors: [Theme.spectrumColors[a], .clear], center: UnitPoint(x: 0.25, y: 0.2),
+            RadialGradient(colors: [Theme.spectrumColors[a].opacity(0.28), .clear], center: UnitPoint(x: 0.25, y: 0.2),
                            startRadius: 0, endRadius: 170)
-            RadialGradient(colors: [Theme.spectrumColors[b].opacity(0.9), .clear], center: UnitPoint(x: 0.85, y: 0.95),
+            RadialGradient(colors: [Theme.spectrumColors[b].opacity(0.20), .clear], center: UnitPoint(x: 0.85, y: 0.95),
                            startRadius: 0, endRadius: 160)
             StudioArt(brand: brand, width: 500, logoPadding: 12, logoBottom: 50)
             LinearGradient(colors: [.clear, .black.opacity(brand.art == nil || brand.art?.isLogo == true ? 0.55 : 0.8)],
@@ -130,9 +130,9 @@ struct StudioHomeCard: View {
                 .background {
                     ZStack {
                         Theme.card
-                        RadialGradient(colors: [Theme.spectrumColors[a], .clear], center: UnitPoint(x: 0.25, y: 0.2),
+                        RadialGradient(colors: [Theme.spectrumColors[a].opacity(0.28), .clear], center: UnitPoint(x: 0.25, y: 0.2),
                                        startRadius: 0, endRadius: 150)
-                        RadialGradient(colors: [Theme.spectrumColors[b].opacity(0.85), .clear], center: UnitPoint(x: 0.85, y: 0.95),
+                        RadialGradient(colors: [Theme.spectrumColors[b].opacity(0.20), .clear], center: UnitPoint(x: 0.85, y: 0.95),
                                        startRadius: 0, endRadius: 140)
                         if brand.art == nil {
                             Text(brand.name).font(.sora(.headline).weight(.heavy)).foregroundStyle(.white)
@@ -276,9 +276,9 @@ struct StudioBrandView: View {
         .background(alignment: .top) {
             ZStack {
                 Theme.background
-                RadialGradient(colors: [Theme.spectrumColors[a].opacity(0.55), .clear], center: UnitPoint(x: 0.2, y: 0),
+                RadialGradient(colors: [Theme.spectrumColors[a].opacity(0.22), .clear], center: UnitPoint(x: 0.2, y: 0),
                                startRadius: 0, endRadius: 320)
-                RadialGradient(colors: [Theme.spectrumColors[b].opacity(0.4), .clear], center: UnitPoint(x: 1, y: 0.15),
+                RadialGradient(colors: [Theme.spectrumColors[b].opacity(0.16), .clear], center: UnitPoint(x: 1, y: 0.15),
                                startRadius: 0, endRadius: 280)
             }
             .frame(height: 320)

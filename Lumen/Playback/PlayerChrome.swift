@@ -11,7 +11,38 @@ enum PlayerChrome {
 
 extension View {
     /// A dark round button face of the given size.
+    @ViewBuilder
     func playerCircle(_ size: CGFloat = PlayerChrome.button) -> some View {
+        #if os(iOS)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self
+                .frame(width: size, height: size)
+                .foregroundStyle(.white)
+                .glassEffect(.regular.tint(Color.black.opacity(0.38)).interactive(), in: Circle())
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
+                .contentShape(Circle())
+        } else {
+            self
+                .frame(width: size, height: size)
+                .background(PlayerChrome.fill, in: Circle())
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
+                .foregroundStyle(.white)
+                .contentShape(Circle())
+        }
+        #else
+        self
+            .frame(width: size, height: size)
+            .background(PlayerChrome.fill, in: Circle())
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
+            .foregroundStyle(.white)
+            .contentShape(Circle())
+        #endif
+        #else
         self
             .frame(width: size, height: size)
             .background(PlayerChrome.fill, in: Circle())
@@ -19,16 +50,46 @@ extension View {
             .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
             .foregroundStyle(.white)
             .contentShape(Circle())
+        #endif
     }
 
     /// The same dark face, stretched into a pill.
+    @ViewBuilder
     func playerPill(height: CGFloat = PlayerChrome.button) -> some View {
+        #if os(iOS)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self
+                .frame(height: height)
+                .foregroundStyle(.white)
+                .glassEffect(.regular.tint(Color.black.opacity(0.38)), in: Capsule())
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
+        } else {
+            self
+                .frame(height: height)
+                .background(PlayerChrome.fill, in: Capsule())
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
+                .foregroundStyle(.white)
+        }
+        #else
+        self
+            .frame(height: height)
+            .background(PlayerChrome.fill, in: Capsule())
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
+            .foregroundStyle(.white)
+        #endif
+        #else
         self
             .frame(height: height)
             .background(PlayerChrome.fill, in: Capsule())
             .overlay(Capsule().strokeBorder(.white.opacity(0.09), lineWidth: 1))
             .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
             .foregroundStyle(.white)
+        #endif
     }
 }
 
@@ -215,7 +276,7 @@ struct SleepTimerMenu: View {
         } label: {
             Image(systemName: timer.isOn ? "moon.zzz.fill" : "moon.zzz")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(timer.isOn ? Color.accentColor : Color.white)
+                .foregroundStyle(timer.isOn ? Accent.current : Color.white)
                 .playerCircle()
         }
         .accessibilityLabel(timer.label(episode: episode))

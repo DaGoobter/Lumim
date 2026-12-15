@@ -116,9 +116,10 @@ struct SettingsView: View {
                     NavigationLink { FamilyView(client: client) } label: {
                         HStack(spacing: 14) {
                             Image(systemName: "figure.2.and.child.holdinghands")
-                                .font(.system(size: 19, weight: .bold)).foregroundStyle(.white)
+                                .font(.system(size: 19, weight: .bold)).foregroundStyle(Accent.current)
                                 .frame(width: 46, height: 46)
-                                .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.gradient))
+                                .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.card))
+                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Family").font(.sora(.headline))
                                 Text("See what everyone's watching, pause it, send a message").font(.sora(.caption)).foregroundStyle(.secondary)
@@ -139,7 +140,8 @@ struct SettingsView: View {
                             Text(String(account.userName.prefix(1)).uppercased())
                                 .font(.sora(.headline).weight(.heavy)).foregroundStyle(.white)
                                 .frame(width: 36, height: 36)
-                                .background(Circle().fill(Theme.gradient))
+                                .background(Circle().fill(Theme.card))
+                                .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: 0.5))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(account.userName).font(.sora(.body).weight(.semibold)).foregroundStyle(.primary)
                                 Text(account.serverName ?? URL(string: account.serverURL)?.host ?? "Jellyfin")
@@ -148,7 +150,7 @@ struct SettingsView: View {
                             Spacer()
                             if ProfileLock.hasPIN(account.key) { Image(systemName: "lock.fill").font(.sora(.caption)).foregroundStyle(.secondary) }
                             if account.key == app.session?.key {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(Accent.current)
                             }
                         }
                     }
@@ -449,7 +451,7 @@ struct SettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(TintedBackdrop(color: nil))
+        .background(Theme.background)
         .navigationTitle("Settings")
         .fullScreenCover(item: $pinTask) { ProfilePINScreen(task: $0) { pinTask = nil; pinTick += 1 } }
         .task(id: app.session?.userName) {
@@ -586,29 +588,48 @@ struct SubtitleStyleSection: View {
 
 
 
-/// Appearance: the accent colour (progress bars, the playhead, sliders, switches) and section colours on tabs.
+/// Appearance: Cinema accents, Solar Eclipse placement, home grid layout, typography, and section tab hues.
 struct AppearanceSection: View {
-    @AppStorage(Accent.key) private var accent = "sky"
-    @AppStorage(Accent.sectionColorsKey) private var sectionColors = true
+    @AppStorage(Accent.key) private var accent = Accent.defaultID
+    @AppStorage(Accent.sectionColorsKey) private var sectionColors = false
+    @AppStorage(SolarEclipsePlacement.key) private var eclipseRaw = SolarEclipsePlacement.heroAndDJ.rawValue
+    @AppStorage(HuefinLayoutPrefs.recentTwoRowKey) private var recentTwoRow = true
+    @AppStorage(HuefinLayoutPrefs.useSystemFontKey) private var useSystemFont = true
+
+    private var selectedAccentID: String {
+        Accent.resolvedID(for: accent)
+    }
+
     var body: some View {
         Section {
             HStack {
                 ForEach(Accent.choices) { c in
+                    let selected = selectedAccentID == c.id
                     Button { accent = c.id } label: {
-                        Circle().fill(c.color).frame(width: 34, height: 34)
-                            .shadow(color: c.color.opacity(0.6), radius: accent == c.id ? 8 : 0)
-                            .overlay(Circle().strokeBorder(Color.white, lineWidth: accent == c.id ? 3 : 0).padding(-5))
+                        Circle().fill(c.color).frame(width: 32, height: 32)
+                            .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: 0.75))
+                            .shadow(color: c.color.opacity(selected ? 0.45 : 0), radius: 6)
+                            .overlay(Circle().strokeBorder(Color.white, lineWidth: selected ? 2.5 : 0).padding(-4))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(c.name)
-                    .accessibilityAddTraits(accent == c.id ? .isSelected : [])
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                     if c.id != Accent.choices.last?.id { Spacer(minLength: 0) }
                 }
             }
             .padding(.vertical, 6)
+
+            Picker("Solar Eclipse", selection: $eclipseRaw) {
+                ForEach(SolarEclipsePlacement.allCases) { mode in
+                    Text(mode.title).tag(mode.rawValue)
+                }
+            }
+
+            Toggle("Two-row Recently Added", isOn: $recentTwoRow)
+            Toggle("Native iOS Font (SF Pro)", isOn: $useSystemFont)
             Toggle("Section colours on tabs", isOn: $sectionColors)
-        } header: { Text("Accent colour") } footer: {
-            Text("Used for progress bars, the playhead, sliders and switches. With section colours off, tabs and headings use it too.")
+        } header: { Text("Appearance") } footer: {
+            Text("Cinema accents colour progress bars, playheads, and active controls. Solar Eclipse adds Huefin's orbiting prism aura to the chosen placement.")
         }
     }
 }

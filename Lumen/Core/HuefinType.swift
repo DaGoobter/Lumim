@@ -4,6 +4,11 @@ import SwiftUI
 /// still following the reader's text-size setting. `.font(.sora(.headline))` in place of `.font(.headline)`.
 extension Font {
     static func sora(_ style: Font.TextStyle) -> Font {
+        #if !os(tvOS)
+        if HuefinLayoutPrefs.useSystemFont {
+            return .system(style)
+        }
+        #endif
         guard HuefinType.available else { return .system(style) }
         let (size, weight) = HuefinType.metrics(style)
         return .custom("Sora", size: size, relativeTo: style).weight(weight)
