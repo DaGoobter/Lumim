@@ -87,8 +87,16 @@ def setup(platform, work):
     for ident in [APP_ID] + EXTENSIONS[platform]:
         bid = bundle_id(ident, "Huefin " + ident.split(".")[-1])
         name = f"Huefin CI {ident} {profile_type}"
+        # Tidy away last build's profile. Apple sometimes refuses that (401/409); a fresh, uniquely named profile
+        # works just as well, so a refusal must not stop the build.
+        leftover = False
         for old in api("GET", f"/profiles?filter[name]={urllib.request.quote(name)}&limit=50")["data"]:
-            api("DELETE", f"/profiles/{old['id']}")
+            try:
+                api("DELETE", f"/profiles/{old['id']}")
+            except urllib.error.HTTPError:
+                leftover = True
+        if leftover:
+            name = f"{name} {int(time.time())}"
         prof = api("POST", "/profiles", {"data": {"type": "profiles", "attributes": {"name": name, "profileType": profile_type},
                                                   "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid}},
                                                                     "certificates": {"data": [{"type": "certificates", "id": cert_id}]}}}})["data"]
