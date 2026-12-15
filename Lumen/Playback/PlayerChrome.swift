@@ -131,34 +131,90 @@ struct PlayerTransport: View {
     var onPreviousEpisode: (() -> Void)? = nil
     var onNextEpisode: (() -> Void)? = nil
     var hasNextEpisode = true
+    /// A phone held upright: slightly smaller circles and tighter spacing so all five fit across the screen.
+    var compact = false
+
+    private var scale: CGFloat { compact ? 0.84 : 1 }
 
     var body: some View {
-        HStack(spacing: onPreviousEpisode == nil ? 30 : 22) {
+        HStack(spacing: (onPreviousEpisode == nil ? 30 : 22) * (compact ? 0.6 : 1)) {
             if let onPreviousEpisode {
                 PlayerCircleButton(symbol: "backward.end.fill", label: "Previous episode",
-                                   size: PlayerChrome.button, iconSize: 18, action: onPreviousEpisode)
+                                   size: PlayerChrome.button * scale, iconSize: 18, action: onPreviousEpisode)
             }
             if showSkips {
                 PlayerCircleButton(symbol: "gobackward.\(PlaybackPrefs.skipBack)", label: "Back \(PlaybackPrefs.skipBack) seconds",
-                                   size: PlayerChrome.skip, iconSize: 27, action: onBack)
+                                   size: PlayerChrome.skip * scale, iconSize: 27 * scale, action: onBack)
             }
             Button(action: onToggle) {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 36, weight: .bold))
+                    .font(.system(size: 36 * scale, weight: .bold))
                     .contentTransition(.symbolEffect(.replace))
-                    .playerCircle(PlayerChrome.play)
+                    .playerCircle(PlayerChrome.play * scale)
             }
             .buttonStyle(PlayerPressStyle())
             .accessibilityLabel(isPlaying ? "Pause" : "Play")
             if showSkips {
                 PlayerCircleButton(symbol: "goforward.\(PlaybackPrefs.skipForward)", label: "Forward \(PlaybackPrefs.skipForward) seconds",
-                                   size: PlayerChrome.skip, iconSize: 27, action: onForward)
+                                   size: PlayerChrome.skip * scale, iconSize: 27 * scale, action: onForward)
             }
             if let onNextEpisode {
                 PlayerCircleButton(symbol: "forward.end.fill", label: "Next episode",
-                                   size: PlayerChrome.button, iconSize: 18, action: onNextEpisode)
+                                   size: PlayerChrome.button * scale, iconSize: 18, action: onNextEpisode)
                     .opacity(hasNextEpisode ? 1 : 0.35)
                     .disabled(!hasNextEpisode)
+            }
+        }
+    }
+}
+
+/// The player's top row. Sideways everything shares one line; held upright the buttons get their own line
+/// and the title sits under them, so neither gets squeezed.
+struct PlayerTopBar<Title: View, Buttons: View>: View {
+    let upright: Bool
+    let onClose: () -> Void
+    @ViewBuilder var title: () -> Title
+    @ViewBuilder var buttons: () -> Buttons
+
+    var body: some View {
+        if upright {
+            VStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    PlayerCircleButton(symbol: "chevron.down", label: "Close", iconSize: 21, action: onClose)
+                    Spacer(minLength: 0)
+                    buttons()
+                }
+                title().frame(maxWidth: .infinity)
+            }
+        } else {
+            HStack(alignment: .center, spacing: 12) {
+                PlayerCircleButton(symbol: "chevron.down", label: "Close", iconSize: 21, action: onClose)
+                title().frame(maxWidth: .infinity)
+                buttons()
+            }
+        }
+    }
+}
+
+/// The player's bottom row. Held upright the progress bar gets the full width with the buttons on a line below.
+struct PlayerBottomBar<Progress: View, Buttons: View>: View {
+    let upright: Bool
+    @ViewBuilder var progress: () -> Progress
+    @ViewBuilder var buttons: () -> Buttons
+
+    var body: some View {
+        if upright {
+            VStack(spacing: 12) {
+                progress()
+                HStack(spacing: 10) {
+                    Spacer(minLength: 0)
+                    buttons()
+                }
+            }
+        } else {
+            HStack(spacing: 10) {
+                progress()
+                buttons()
             }
         }
     }

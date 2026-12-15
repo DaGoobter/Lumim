@@ -34,7 +34,7 @@ final class EpisodeExtras {
     }
 }
 
-/// Paused, once the controls fade: what's playing, its story and its cast, over a dark wash on the left.
+/// Paused, once the controls fade: what's playing, its story and its cast, over a dark wash (on the left, or along the bottom with the phone upright).
 struct PausedInfoView: View {
     let details: BaseItem
     let client: JellyfinClient?
@@ -50,58 +50,86 @@ struct PausedInfoView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            LinearGradient(stops: [.init(color: .black.opacity(0.88), location: 0), .init(color: .black.opacity(0.6), location: 0.5),
-                                   .init(color: .clear, location: 0.85)], startPoint: .leading, endPoint: .trailing)
+        GeometryReader { geo in
+            // A phone held upright: the details sit across the bottom over a rising shade, sized to the screen.
+            let upright = geo.size.height > geo.size.width
+            #if os(tvOS)
+            let scale: CGFloat = 1
+            #else
+            let scale: CGFloat = upright ? 0.88 : 1
+            #endif
+            let pad: CGFloat = upright ? 20 : lead
+            let room = min(width * scale, geo.size.width - pad * 2)
+            let faceSize = face * scale
+            let slot = faceSize * 1.3, gap = faceSize * 0.25
+            let fits = max(0, Int((room + gap) / (slot + gap)))
+            ZStack(alignment: upright ? .bottomLeading : .leading) {
+                Group {
+                    if upright {
+                        LinearGradient(stops: [.init(color: .black.opacity(0.92), location: 0), .init(color: .black.opacity(0.65), location: 0.45),
+                                               .init(color: .clear, location: 0.8)], startPoint: .bottom, endPoint: .top)
+                    } else {
+                        LinearGradient(stops: [.init(color: .black.opacity(0.88), location: 0), .init(color: .black.opacity(0.6), location: 0.5),
+                                               .init(color: .clear, location: 0.85)], startPoint: .leading, endPoint: .trailing)
+                    }
+                }
                 .ignoresSafeArea()
-            VStack(alignment: .leading, spacing: lineSize * 0.55) {
-                Text("PAUSED").font(.system(size: lineSize * 0.7, weight: .bold)).tracking(3).foregroundStyle(.white.opacity(0.55))
-                if details.type == "Episode" {
-                    Text(details.seriesName ?? "").font(.system(size: titleSize, weight: .heavy)).lineLimit(2)
-                    if let label = details.episodeLabel {
-                        Text(label).font(.system(size: lineSize, weight: .semibold)).foregroundStyle(.white.opacity(0.9)).lineLimit(2)
-                    }
-                } else {
-                    Text(details.name ?? "").font(.system(size: titleSize, weight: .heavy)).lineLimit(2)
-                }
-                let meta = [details.productionYear.map(String.init), details.officialRating, details.runtimeText].compactMap { $0 }
-                if !meta.isEmpty {
-                    Text(meta.joined(separator: "  ·  ")).font(.system(size: bodySize * 0.9)).foregroundStyle(.white.opacity(0.6))
-                }
-                if let overview = details.overview, !overview.isEmpty {
-                    Text(overview).font(.system(size: bodySize)).foregroundStyle(.white.opacity(0.88)).lineLimit(5)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !cast.isEmpty {
-                    HStack(alignment: .top, spacing: face * 0.25) {
-                        ForEach(cast, id: \.self) { p in
-                            VStack(spacing: 4) {
-                                Circle().fill(.white.opacity(0.12)).frame(width: face, height: face)
-                                    .overlay {
-                                        if let id = p.id, let tag = p.primaryImageTag, let client {
-                                            CachedImage(url: client.imageURL(id, type: "Primary", maxWidth: Int(face * 3), tag: tag))
-                                                .clipShape(Circle())
-                                        }
-                                    }
-                                Text(p.name ?? "").font(.system(size: bodySize * 0.78, weight: .semibold)).lineLimit(2)
-                                    .multilineTextAlignment(.center)
-                                if let role = p.role, !role.isEmpty {
-                                    Text(role).font(.system(size: bodySize * 0.7)).foregroundStyle(.white.opacity(0.55)).lineLimit(2)
-                                        .multilineTextAlignment(.center)
-                                }
-                            }
-                            .frame(width: face * 1.3)
-                        }
-                    }
-                    .padding(.top, lineSize * 0.4)
-                }
+                infoBlock(scale: scale, faceSize: faceSize, castCount: min(cast.count, fits), upright: upright)
+                    .frame(width: room, alignment: .leading)
+                    .padding(.leading, pad)
+                    .padding(.bottom, upright ? 48 : 0)
             }
-            .foregroundStyle(.white)
-            .frame(maxWidth: width, alignment: .leading)
-            .padding(.leading, lead)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: upright ? .bottomLeading : .leading)
         }
         .allowsHitTesting(false)
         .transition(.opacity)
+    }
+
+    private func infoBlock(scale: CGFloat, faceSize: CGFloat, castCount: Int, upright: Bool) -> some View {
+        let title = titleSize * scale, line = lineSize * scale, text = bodySize * scale
+        return VStack(alignment: .leading, spacing: line * 0.55) {
+            Text("PAUSED").font(.system(size: line * 0.7, weight: .bold)).tracking(3).foregroundStyle(.white.opacity(0.55))
+            if details.type == "Episode" {
+                Text(details.seriesName ?? "").font(.system(size: title, weight: .heavy)).lineLimit(2)
+                if let label = details.episodeLabel {
+                    Text(label).font(.system(size: line, weight: .semibold)).foregroundStyle(.white.opacity(0.9)).lineLimit(2)
+                }
+            } else {
+                Text(details.name ?? "").font(.system(size: title, weight: .heavy)).lineLimit(2)
+            }
+            let meta = [details.productionYear.map(String.init), details.officialRating, details.runtimeText].compactMap { $0 }
+            if !meta.isEmpty {
+                Text(meta.joined(separator: "  ·  ")).font(.system(size: text * 0.9)).foregroundStyle(.white.opacity(0.6))
+            }
+            if let overview = details.overview, !overview.isEmpty {
+                Text(overview).font(.system(size: text)).foregroundStyle(.white.opacity(0.88)).lineLimit(upright ? 6 : 5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if castCount > 0 {
+                HStack(alignment: .top, spacing: faceSize * 0.25) {
+                    ForEach(cast.prefix(castCount), id: \.self) { p in
+                        VStack(spacing: 4) {
+                            Circle().fill(.white.opacity(0.12)).frame(width: faceSize, height: faceSize)
+                                .overlay {
+                                    if let id = p.id, let tag = p.primaryImageTag, let client {
+                                        CachedImage(url: client.imageURL(id, type: "Primary", maxWidth: Int(faceSize * 3), tag: tag))
+                                            .clipShape(Circle())
+                                    }
+                                }
+                            Text(p.name ?? "").font(.system(size: text * 0.78, weight: .semibold)).lineLimit(2)
+                                .multilineTextAlignment(.center)
+                            if let role = p.role, !role.isEmpty {
+                                Text(role).font(.system(size: text * 0.7)).foregroundStyle(.white.opacity(0.55)).lineLimit(2)
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
+                        .frame(width: faceSize * 1.3)
+                    }
+                }
+                .padding(.top, line * 0.4)
+            }
+        }
+        .foregroundStyle(.white)
     }
 }
 

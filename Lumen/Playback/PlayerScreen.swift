@@ -293,8 +293,7 @@ struct AppleVideoPlayerScreen: View {
 
             VStack(spacing: 0) {
                 // Top: close, title, then picture size, Picture in Picture and AirPlay.
-                HStack(alignment: .center, spacing: 12) {
-                    PlayerCircleButton(symbol: "chevron.down", label: "Close", iconSize: 21) { close() }
+                PlayerTopBar(upright: !wide, onClose: { close() }) {
                     VStack(spacing: 3) {
                         Text(model.item.displayTitle).font(.sora(.headline).weight(.bold)).lineLimit(2)
                             .multilineTextAlignment(.center)
@@ -320,7 +319,7 @@ struct AppleVideoPlayerScreen: View {
                             .accessibilityLabel("Stream info: \(diag)")
                         }
                     }
-                    .frame(maxWidth: .infinity)
+                } buttons: {
                     if model.item.type == "Episode" && !model.isLive {
                         PlayerCircleButton(symbol: "list.bullet", label: "Episodes") { showEpisodes = true }
                     }
@@ -351,12 +350,12 @@ struct AppleVideoPlayerScreen: View {
                                     scheduleHide()
                                 } : nil,
                                 onNextEpisode: episode ? { Task { await model.playNextEpisode() }; scheduleHide() } : nil,
-                                hasNextEpisode: model.nextEpisode != nil)
+                                hasNextEpisode: model.nextEpisode != nil, compact: !wide)
 
                 Spacer()
 
                 // Bottom: the progress pill, then speed, chapters, audio & subtitles, and more.
-                HStack(spacing: 10) {
+                PlayerBottomBar(upright: !wide) {
                     if model.isLive {
                         HStack(spacing: 10) {
                             Text("LIVE")
@@ -383,6 +382,9 @@ struct AppleVideoPlayerScreen: View {
                                 guard scrubbing else { scrubThumb = nil; return }
                                 if let img = await model.thumbnail(at: scrubValue) { scrubThumb = img }
                             }
+                    }
+                } buttons: {
+                    if !model.isLive {
                         PlayerSpeedMenu(speed: model.speed) { model.setSpeed($0); scheduleHide() }
                         if wide && model.chapters.count > 1 {
                             ChapterMenu(model: model, timeString: timeString) { scheduleHide() }

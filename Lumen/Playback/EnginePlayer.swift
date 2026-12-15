@@ -778,6 +778,10 @@ struct EnginePlayerScreen: View {
     var handToApple: ((PlaybackRequest) -> Void)? = nil
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+    /// A phone held upright: the controls stack so nothing gets squeezed.
+    private var upright: Bool { hSize == .compact && vSize == .regular }
     @State private var model: EnginePlayerModel?
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
@@ -939,8 +943,7 @@ struct EnginePlayerScreen: View {
         ZStack {
             Color.black.opacity(0.28).ignoresSafeArea().allowsHitTesting(false)
             VStack(spacing: 0) {
-                HStack(alignment: .center, spacing: 12) {
-                    PlayerCircleButton(symbol: "chevron.down", label: "Close", iconSize: 21) { close() }
+                PlayerTopBar(upright: upright, onClose: { close() }) {
                     VStack(spacing: 3) {
                         Text(m.item.displayTitle).font(.sora(.headline).weight(.bold)).lineLimit(2).multilineTextAlignment(.center)
                         // Says which player is running (Apple's player and the engine share the same controls).
@@ -948,7 +951,7 @@ struct EnginePlayerScreen: View {
                                 .compactMap { $0 }.joined(separator: " · "))
                             .font(.sora(.subheadline).weight(.semibold)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                     }
-                    .frame(maxWidth: .infinity)
+                } buttons: {
                     if m.item.type == "Episode" {
                         PlayerCircleButton(symbol: "list.bullet", label: "Episodes") { showEpisodes = true }
                     }
@@ -994,11 +997,11 @@ struct EnginePlayerScreen: View {
                                     scheduleHide()
                                 } : nil,
                                 onNextEpisode: episode ? { Task { await m.playNextEpisode() }; scheduleHide() } : nil,
-                                hasNextEpisode: m.nextEpisode != nil)
+                                hasNextEpisode: m.nextEpisode != nil, compact: upright)
 
                 Spacer()
 
-                HStack(spacing: 10) {
+                PlayerBottomBar(upright: upright) {
                     PlayerScrubPill(current: m.currentTime, duration: m.duration,
                                     scrubbing: $scrubbing, scrubValue: $scrubValue,
                                     onCommit: { m.seek(to: $0); scheduleHide() },
@@ -1012,6 +1015,7 @@ struct EnginePlayerScreen: View {
                             guard scrubbing, let t = m.thumbs else { scrubThumb = nil; return }
                             if let img = await t.thumbnail(at: scrubValue) { scrubThumb = img }
                         }
+                } buttons: {
                     PlayerSpeedMenu(speed: m.speed) { m.setSpeed($0); scheduleHide() }
                     SleepTimerMenu(timer: m.sleepTimer, episode: m.item.type == "Episode", allowsEnd: true) { scheduleHide() }
                     Menu {

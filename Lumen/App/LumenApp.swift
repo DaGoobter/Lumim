@@ -181,8 +181,18 @@ struct MainTabView: View {
         }
     }
 
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// The glow traces iOS 26's floating dock (a pill of tabs plus a round Search button), iPhone upright only:
+    /// older iOS has a flat full-width bar and landscape uses a different, smaller dock.
     private var showTabHalo: Bool {
-        sizeClass == .compact && eclipseRaw == SolarEclipsePlacement.tabBar.rawValue
+        #if compiler(>=6.2)   // built with the iOS 26 SDK (older SDKs keep the old flat tab bar even on iOS 26)
+        guard #available(iOS 26.0, *) else { return false }
+        return sizeClass == .compact && verticalSizeClass != .compact
+            && eclipseRaw == SolarEclipsePlacement.tabBar.rawValue
+        #else
+        return false
+        #endif
     }
 
     @ViewBuilder
@@ -208,7 +218,7 @@ struct MainTabView: View {
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
-            .huefinTabBarMinimize()
+            // The dock stays put while scrolling (shrinking it on scroll hid the other tabs and left the glow behind).
         } else {
             TabView(selection: $selection) {
                 NavigationStack { HomeView() }.withMiniPlayer().sectionHue(Theme.home)
@@ -231,25 +241,9 @@ struct MainTabView: View {
             .overlay(alignment: .bottom) {
                 if showTabHalo {
                     SolarEclipseTabHalo()
-                        .ignoresSafeArea(.keyboard)
                 }
             }
             .withNowPlaying()
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func huefinTabBarMinimize() -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            self.tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            self
-        }
-        #else
-        self
-        #endif
     }
 }
 

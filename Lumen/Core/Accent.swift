@@ -162,26 +162,38 @@ struct SolarEclipseModifier<S: InsettableShape>: ViewModifier {
 struct SolarEclipseTabHalo: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    // iOS 26's iPhone dock: 21 pt in from each side, 60 pt tall, about 21 pt above the bottom edge of a Face ID
+    // iPhone, with the tabs in a pill and Search in its own circle 8 pt to the right.
+    private let side: CGFloat = 21, height: CGFloat = 60, gap: CGFloat = 8
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
-            let degrees: Double = reduceMotion
-                ? 35
-                : (context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 7.5) / 7.5) * 360.0
-            let gradient = AngularGradient(colors: SolarEclipsePalette.colors, center: .center, angle: .degrees(degrees))
-            ZStack {
-                Capsule()
-                    .stroke(gradient, lineWidth: 6)
-                    .blur(radius: 16)
-                    .opacity(0.65)
-                Capsule()
-                    .stroke(gradient, lineWidth: 1.75)
-                    .blur(radius: 2)
-                    .opacity(0.70)
+        GeometryReader { geo in
+            let bottomInset = geo.safeAreaInsets.bottom
+            let lift = bottomInset > 0 ? max(bottomInset - 13, 8) : 8
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+                let degrees: Double = reduceMotion
+                    ? 35
+                    : (context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 7.5) / 7.5) * 360.0
+                let gradient = AngularGradient(colors: SolarEclipsePalette.colors, center: .center, angle: .degrees(degrees))
+                HStack(spacing: gap) {
+                    ring(Capsule(), gradient)
+                    ring(Circle(), gradient).frame(width: height)
+                }
+                .frame(height: height)
+                .padding(.horizontal, side)
+                .padding(.bottom, lift)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
-            .frame(height: 58)
-            .padding(.horizontal, 14)
-            .padding(.bottom, 6)
-            .allowsHitTesting(false)
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .ignoresSafeArea(.keyboard)
+        .allowsHitTesting(false)
+    }
+
+    private func ring<S: Shape>(_ shape: S, _ gradient: AngularGradient) -> some View {
+        ZStack {
+            shape.stroke(gradient, lineWidth: 6).blur(radius: 16).opacity(0.65)
+            shape.stroke(gradient, lineWidth: 1.75).blur(radius: 2).opacity(0.70)
         }
     }
 }

@@ -197,7 +197,7 @@ struct SettingsView: View {
             } header: {
                 Text("Accounts")
             } footer: {
-                Text("Tap to switch. A PIN keeps others (like kids) from opening a profile on this device; what each profile may watch is set per user in your Jellyfin server's Dashboard → Users → Parental control. Quick Connect approves a code shown on a TV or another device so it signs in as you, no password typing.")
+                Text("Tap a profile to switch. A PIN stops others from opening it on this device. Quick Connect signs in a TV with the code it shows.")
             }
 
             if let s = app.session {
@@ -248,7 +248,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Connection")
                 } footer: {
-                    Text("At home Huefin talks to your server directly over Wi‑Fi (faster, full quality, no internet needed); everywhere else it uses your remote address. It switches automatically. Leave the home address empty to auto-detect it.")
+                    Text("At home Huefin connects straight to your server over Wi‑Fi; away it uses the remote address. It switches by itself. Leave the home address empty to find it automatically.")
                 }
             }
 
@@ -271,8 +271,8 @@ struct SettingsView: View {
                 Text("Playback")
             } footer: {
                 Text(app.autoQuality
-                     ? "Huefin tests the connection to your server when it opens and whenever your network changes. When it's fast enough, files play untouched (full quality, Dolby Vision); when it isn't, the server sends a lighter stream so playback doesn't stutter. Downloads always use full quality."
-                     : "Keep this at Maximum for untouched Direct Play. Lower it only if remote playback stutters; the server will then re-encode, which loses Dolby Vision. Downloads always use full quality.")
+                     ? "Huefin checks your connection and plays full quality when it's fast enough, or a lighter stream when it isn't. Downloads are always full quality."
+                     : "Keep this at Maximum for the best picture. Lower it only if playback stutters away from home. Downloads are always full quality.")
             }
 
             Section {
@@ -289,7 +289,7 @@ struct SettingsView: View {
             } header: {
                 Text("Audio & Subtitles")
             } footer: {
-                Text("Used for everything you play, on every device you sign in to (they're saved on your Jellyfin account). Change tracks in the player for one show and Huefin remembers that show's choice. Applied automatically when something starts playing; change tracks anytime with the captions button in the player. Picture-based subtitles (PGS, VobSub) are only used when you pick them yourself, because they force the server to re-encode the video and Dolby Vision is lost. To search OpenSubtitles from the player, install the Open Subtitles plugin on your Jellyfin server (Dashboard → Plugins → Catalog) and sign in with your opensubtitles.com account.")
+                Text("Your defaults for everything you watch, on all your devices. Change them for one show in the player and Huefin remembers it.")
             }
 
             Section {
@@ -300,7 +300,7 @@ struct SettingsView: View {
             } header: {
                 Text("Player")
             } footer: {
-                Text("Pinch the video to zoom, or double-tap to switch between Fit and Fill.")
+                Text("Pinch to zoom, or double-tap to switch between Fit and Fill.")
             }
 
             Section {
@@ -390,7 +390,7 @@ struct SettingsView: View {
             } header: {
                 Text("Playback engine")
             } footer: {
-                Text("The native engine plays MKV and MP4 files itself through Apple's own video system: true Dolby Vision, Atmos and Picture in Picture, with nothing converted by the server. Anything it can't show as intended (like Dolby Vision Profile 7) plays in Huefin's mpv engine instead. Automatic uses Apple's player whenever it can play the original (best for Dolby Vision, HDR, AirPlay and Picture in Picture). For files it can't, like many MKV, AVI, DTS or TrueHD files, Huefin switches to its own engine and plays the original instead of making your server convert it. Each title's page shows which will happen. Huefin Sharp enlarges DVD-quality and 720p video on the GPU with detail-preserving sharpening, for a crisper picture on big screens; HDR is left as it is.")
+                Text("Automatic picks the best player for each file, so your server rarely has to convert anything. Huefin Sharp makes DVD and 720p video look crisper.")
             }
 
             Section {
@@ -412,7 +412,7 @@ struct SettingsView: View {
             } header: {
                 Text("Skipping")
             } footer: {
-                Text("Auto-skip shows a \"Watch it\" button during the wait so you can keep an intro you like. Needs intro/credits markers on the server (Intro Skipper plugin).")
+                Text("A \"Watch it\" button lets you keep an intro you like. Needs the Intro Skipper plugin on your server.")
             }
 
             Section {
@@ -420,7 +420,7 @@ struct SettingsView: View {
                     get: { PlaybackDiary.enabled },
                     set: { UserDefaults.standard.set($0, forKey: PlaybackDiary.enabledKey) }))
             } footer: {
-                Text("When something won't play, stalls or fails, Huefin sends a short note of what happened to your own Jellyfin server (Dashboard → Logs). Nothing goes anywhere else.")
+                Text("If something won't play, Huefin sends a short note to your own server's logs. Nothing goes anywhere else.")
             }
 
             Section("This device") {
@@ -516,14 +516,14 @@ struct SettingsView: View {
         switch djEngine {
         case .server:
             return serverDJState == "not-installed"
-                ? "Your Jellyfin server doesn't have the Huefin DJ plugin yet. Whoever runs the server can add it in Dashboard → Plugins → Repositories with this address: https://github.com/DaGoobter/Lumim/releases/download/huefin-dj/manifest.json. Until then the DJ uses the iPhone voice."
-                : "Free and private: a natural voice made by your own Jellyfin server, with nothing to set up here. Works at home and away."
+                ? "Your server doesn't have the Huefin DJ plugin yet, so the DJ uses the iPhone voice. To add it, go to Dashboard → Plugins → Repositories on your server and add: https://github.com/DaGoobter/Lumim/releases/download/huefin-dj/manifest.json"
+                : "A natural voice from your own server. Free and private, nothing to set up."
         case .kokoro:
-            return "Free and private: a natural-sounding voice running on your own PC. Run the Kokoro installer on your PC once, then enter your PC's address above (port 8880). Try a few voices and paces; Michael + Puck or Heart + Bella sound most like radio. "
+            return "A natural voice running on your own PC. Free and private. Enter your PC's address above (port 8880)."
         case .openAI:
-            return "Very human voices that act like a radio DJ. Uses your OpenAI API key; DJ intros cost roughly a cent per few minutes of talking."
+            return "Very human voices. Uses your OpenAI key; costs about a cent per few minutes of talking."
         case .elevenLabs:
-            return "The most lifelike voices. ElevenLabs has a free monthly allowance that easily covers DJ intros."
+            return "The most lifelike voices. ElevenLabs' free monthly allowance easily covers the DJ."
         case .iPhone:
             return "Uses the iPhone's built-in speech. For a better iPhone voice, download an Enhanced or Premium English voice in Settings → Accessibility → Spoken Content → Voices."
         }
@@ -581,7 +581,7 @@ struct SubtitleStyleSection: View {
         } header: {
             Text("Subtitles")
         } footer: {
-            Text("Applies to the subtitles Huefin draws (most subtitles in both players). Styled anime subtitles and Blu-ray picture subtitles keep their own look.")
+            Text("Styled anime and Blu-ray subtitles keep their own look.")
         }
     }
 }
@@ -629,7 +629,7 @@ struct AppearanceSection: View {
             Toggle("Native iOS Font (SF Pro)", isOn: $useSystemFont)
             Toggle("Section colours on tabs", isOn: $sectionColors)
         } header: { Text("Appearance") } footer: {
-            Text("Cinema accents colour progress bars, playheads, and active controls. Solar Eclipse adds Huefin's orbiting prism aura to the chosen placement.")
+            Text("The accent colours progress bars and buttons. Solar Eclipse adds a moving rainbow glow where you choose.")
         }
     }
 }

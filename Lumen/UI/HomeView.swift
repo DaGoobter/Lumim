@@ -162,6 +162,13 @@ struct HomeView: View {
             }
             // Artwork runs to the very top, under the Dynamic Island.
             .ignoresSafeArea(edges: .top)
+            // A soft shade behind the clock so text scrolling up under it stays out of the way of the time and battery.
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [Theme.background.opacity(0.9), Theme.background.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 16)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
             .background(alignment: .top) {
                 ZStack(alignment: .top) {
                     TintedBackdrop(color: heroColor)
