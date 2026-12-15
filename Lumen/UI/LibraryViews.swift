@@ -2,57 +2,242 @@ import SwiftUI
 
 struct LibrariesView: View {
     @Environment(AppState.self) private var app
-    @State private var views: [BaseItem] = []
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    enum Tab: String, CaseIterable, Identifiable {
+        case movies = "Movies", shows = "Shows", books = "Books"
+        var id: String { rawValue }
+    }
+
+    enum BrowseSort: String, CaseIterable, Identifiable {
+        case name = "Name"
+        case added = "Date Added"
+        case released = "Release Date"
+        case rating = "Rating"
+        case brand = "Brand"
+
+        var id: String { rawValue }
+
+        func label(for tab: Tab) -> String {
+            guard self == .brand else { return rawValue }
+            return tab == .shows ? "Networks" : "Studios"
+        }
+
+        static func choices(for tab: Tab) -> [BrowseSort] {
+            tab == .books ? [.name, .added, .released, .rating] : allCases
+        }
+
+        var api: (String, String) {
+            switch self {
+            case .name, .brand: return ("SortName", "Ascending")
+            case .added: return ("DateCreated,SortName", "Descending")
+            case .released: return ("PremiereDate,SortName", "Descending")
+            case .rating: return ("CommunityRating,SortName", "Descending")
+            }
+        }
+    }
+
+    /// Movies, Shows, or Books; remembered between launches.
+    @AppStorage("huefin.libraryTab") private var tabRaw = Tab.movies.rawValue
+    @State private var sort: BrowseSort = .name
+    @State private var filter: LibraryGridView.Filter = .all
+    @State private var genre: String?
+    @State private var genreList: [String] = []
+    @State private var items: [BaseItem] = []
+    @State private var total = Int.max
+    @State private var loading = false
     @State private var error: String?
-    /// Libraries, Studios or Networks; remembered between launches.
-    @AppStorage("huefin.libraryMode") private var mode = "libraries"
+    @State private var generation = 0
+
+    private var tab: Tab { Tab(rawValue: tabRaw) ?? .movies }
+
+    private var tabBinding: Binding<Tab> {
+        Binding(
+            get: { tab },
+            set: { next in
+                tabRaw = next.rawValue
+                if next == .books {
+                    if sort == .brand { sort = .name }
+                    filter = .all
+                    genre = nil
+                }
+            }
+        )
+    }
+
+    private var filtering: Bool {
+        tab != .books && sort != .brand && (filter != .all || genre != nil)
+    }
+
+    private var itemTypes: String {
+        switch tab {
+        case .movies: return "Movie"
+        case .shows: return "Series"
+        case .books: return "Book,AudioBook"
+        }
+    }
+
+    private var queryKey: String {
+        "\(tab.rawValue)|\(sort.rawValue)|\(filter.rawValue)|\(genre ?? "")"
+    }
 
     var body: some View {
         ScrollView {
-            Picker("Browse by", selection: $mode) {
-                Text("Libraries").tag("libraries")
-                Text("Studios").tag("studios")
-                Text("Networks").tag("networks")
+            Picker("Library", selection: tabBinding) {
+                ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             .padding(.horizontal).padding(.top, 4)
 
-            switch mode {
-            case "studios": StudioGridView(kind: .studio).padding(.vertical)
-            case "networks": StudioGridView(kind: .network).padding(.vertical)
-            default:
-                if let error { ErrorBanner(message: error) { Task { await load() } }.padding(.top) }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 14)], spacing: 14) {
-                    ForEach(views) { lib in
-                        NavigationLink(value: lib) { LibraryTile(library: lib) }
+            if sort == .brand && tab != .books {
+                activeChipBar {
+                    activeChip("Sorted by \(tab == .shows ? "Networks" : "Studios")") { sort = .name }
+                }
+                StudioGridView(kind: tab == .movies ? .studio : .network)
+                    .padding(.vertical, 8)
+            } else {
+                if filtering {
+                    activeChipBar {
+                        if filter != .all { activeChip(filter.rawValue) { filter = .all } }
+                        if let genre { activeChip(genre) { self.genre = nil } }
+                    }
+                }
+                if let error { ErrorBanner(message: error) { Task { await reload() } }.padding(.top) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: sizeClass == .regular ? 150 : 104), spacing: 12)],
+                          spacing: 18) {
+                    ForEach(items) { item in
+                        NavigationLink(value: item) { PosterCard(item: item, fixedWidth: false) }
                             .buttonStyle(CardPressStyle())
+                            .overlay(alignment: .topLeading) {
+                                if tab == .books && item.isAudiobook {
+                                    Image(systemName: "headphones").font(.sora(.caption).bold())
+                                        .foregroundStyle(.white)
+                                        .padding(6).huefinGlass(in: Circle()).padding(6)
+                                }
+                            }
+                            .onAppear { if item.id == items.last?.id { Task { await loadMore() } } }
                     }
                 }
                 .padding()
+                if loading { ProgressView().padding() }
+                if !loading && items.isEmpty && error == nil {
+                    ContentUnavailableView(
+                        filtering ? "Nothing matches" : "No \(tab.rawValue.lowercased()) found",
+                        systemImage: filtering ? "line.3.horizontal.decrease.circle" : (tab == .books ? "books.vertical" : "film.stack"),
+                        description: Text(filtering ? "Try a different filter." : "Add \(tab.rawValue.lowercased()) on your Jellyfin server to browse them here.")
+                    )
+                    .padding(.top, 60)
+                }
             }
         }
         .background(Theme.background)
         .navigationTitle("Library")
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(BrowseSort.choices(for: tab)) { choice in
+                            Text(choice.label(for: tab)).tag(choice)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down.circle")
+                }
+                .accessibilityLabel("Sort \(tab.rawValue)")
+            }
+            if tab != .books && sort != .brand {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Show", selection: $filter) {
+                            ForEach(LibraryGridView.Filter.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        if !genreList.isEmpty {
+                            Picker("Genre", selection: $genre) {
+                                Text("Any genre").tag(String?.none)
+                                ForEach(genreList, id: \.self) { Text($0).tag(String?.some($0)) }
+                            }
+                            .pickerStyle(.menu)
+                        }
+                    } label: {
+                        Image(systemName: filtering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    }
+                    .accessibilityLabel("Filter \(tab.rawValue)")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) { DownloadsButton() }
             ToolbarItem(placement: .topBarTrailing) { AccountButton() }
         }
-        .task { if views.isEmpty { await load() } }
+        .task(id: queryKey) {
+            if sort == .brand && tab != .books {
+                if let c = app.client { await StudioCatalog.shared.load(c) }
+            } else {
+                await reload()
+            }
+        }
+        .task { if genreList.isEmpty, let client = app.client { genreList = await client.genres(parentId: nil) } }
         .refreshable {
-            if mode == "libraries" { await load() }
-            else if let c = app.client { await StudioCatalog.shared.load(c, force: true) }
+            if sort == .brand && tab != .books, let c = app.client {
+                await StudioCatalog.shared.load(c, force: true)
+            } else {
+                await reload()
+            }
         }
         .navigationDestination(for: BaseItem.self) { ItemRouter(item: $0) }
         .navigationDestination(for: StudioBrand.self) { StudioBrandView(brand: $0) }
     }
 
-    private func load() async {
-        guard let client = app.client else { return }
+    private func activeChipBar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                content()
+            }
+            .padding(.horizontal).padding(.top, 6)
+        }
+    }
+
+    private func activeChip(_ text: String, clear: @escaping () -> Void) -> some View {
+        Button(action: clear) {
+            HStack(spacing: 6) {
+                Text(text)
+                Image(systemName: "xmark").font(.sora(.caption2).weight(.bold))
+                    .foregroundStyle(Accent.current)
+            }
+            .font(.sora(.footnote).weight(.semibold))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .huefinGlass(in: Capsule(), interactive: true)
+            .overlay(Capsule().strokeBorder(Accent.current.opacity(0.45), lineWidth: 0.75))
+            .foregroundStyle(.primary)
+        }
+    }
+
+    private func reload() async {
+        generation += 1
+        items = []
+        total = Int.max
+        loading = false
+        await loadMore()
+    }
+
+    private func loadMore() async {
+        guard let client = app.client, !loading, items.count < total else { return }
+        loading = true
+        let gen = generation
+        defer { if gen == generation { loading = false } }
         do {
-            views = try await client.userViews()
+            let (sortBy, order) = sort.api
+            let r = try await client.items(parentId: nil, types: itemTypes,
+                                           recursive: true,
+                                           sortBy: sortBy, sortOrder: order, start: items.count, limit: 100,
+                                           filters: filtering ? filter.api : nil,
+                                           genres: filtering ? genre : nil)
+            guard gen == generation else { return }
+            items += r.items
+            total = r.totalRecordCount ?? items.count
             error = nil
         } catch {
+            guard gen == generation else { return }
             self.error = error.localizedDescription
+            total = items.count
         }
     }
 }

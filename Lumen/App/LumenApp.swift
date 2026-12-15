@@ -163,9 +163,11 @@ struct RootView: View {
 
 struct MainTabView: View {
     enum TabID: Hashable { case home, library, music, live, search }
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: TabID = .home
     @AppStorage(Accent.key) private var accentId = Accent.defaultID
     @AppStorage(Accent.sectionColorsKey) private var sectionColors = false
+    @AppStorage(SolarEclipsePlacement.key) private var eclipseRaw = SolarEclipsePlacement.heroAndDJ.rawValue
 
     /// The tab bar takes the chosen Cinema accent by default, or the section hue when section colours are enabled.
     private var hue: Color {
@@ -179,7 +181,12 @@ struct MainTabView: View {
         }
     }
 
-    var body: some View {
+    private var showTabHalo: Bool {
+        sizeClass == .compact && eclipseRaw == SolarEclipsePlacement.tabBar.rawValue
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
         if #available(iOS 18.0, *) {
             // Tab bar on iPhone; on iPad it can expand into a sidebar. Four sections and Search: an iPhone tab bar
             // holds five, and a sixth pushed the last ones into a "More" menu. Downloads is a button on Home and Library.
@@ -202,8 +209,6 @@ struct MainTabView: View {
             }
             .tabViewStyle(.sidebarAdaptable)
             .huefinTabBarMinimize()
-            .tint(hue)
-            .withNowPlaying()
         } else {
             TabView(selection: $selection) {
                 NavigationStack { HomeView() }.withMiniPlayer().sectionHue(Theme.home)
@@ -217,9 +222,19 @@ struct MainTabView: View {
                 NavigationStack { SearchView() }.withMiniPlayer().sectionHue(Theme.search)
                     .tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(TabID.search)
             }
-            .tint(hue)
-            .withNowPlaying()
         }
+    }
+
+    var body: some View {
+        tabContent
+            .tint(hue)
+            .overlay(alignment: .bottom) {
+                if showTabHalo {
+                    SolarEclipseTabHalo()
+                        .ignoresSafeArea(.keyboard)
+                }
+            }
+            .withNowPlaying()
     }
 }
 

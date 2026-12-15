@@ -25,7 +25,8 @@ struct BooksLibraryView: View {
                         .overlay(alignment: .topLeading) {
                             if book.isAudiobook {
                                 Image(systemName: "headphones").font(.sora(.caption).bold())
-                                    .padding(6).background(Theme.gradient, in: Circle()).padding(6)
+                                    .foregroundStyle(.white)
+                                    .padding(6).huefinGlass(in: Circle()).padding(6)
                             }
                         }
                         .onAppear { if book.id == items.last?.id { Task { await loadMore() } } }
@@ -34,7 +35,7 @@ struct BooksLibraryView: View {
             .padding()
             if loading { ProgressView().padding() }
         }
-        .background(TintedBackdrop(color: ArtColor(hue: 0.08, saturation: 0.7, brightness: 0.8)))
+        .background(Theme.background)
         .navigationTitle(library.name ?? "Books")
         .task { if items.isEmpty { await loadMore() } }
         .refreshable { await reload() }

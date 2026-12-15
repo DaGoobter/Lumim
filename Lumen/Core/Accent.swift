@@ -67,6 +67,7 @@ enum SolarEclipsePlacement: String, CaseIterable, Identifiable {
     case heroAndDJ = "hero-dj"
     case profileOrb = "profile-orb"
     case nowPlaying = "now-playing"
+    case tabBar = "tab-bar"
     case off = "off"
 
     static let key = "huefin.solarEclipse"
@@ -77,9 +78,21 @@ enum SolarEclipsePlacement: String, CaseIterable, Identifiable {
         case .heroAndDJ: return "Hero Play & Active DJ"
         case .profileOrb: return "Account Avatar Ring"
         case .nowPlaying: return "Now Playing Only"
+        case .tabBar: return "Bottom Tab Bar"
         case .off: return "Off"
         }
     }
+}
+
+private enum SolarEclipsePalette {
+    static let colors: [Color] = [
+        Color(red: 1.000, green: 0.463, blue: 0.580), // #FF7694
+        Color(red: 1.000, green: 0.831, blue: 0.400), // #FFD466
+        Color(red: 0.408, green: 0.910, blue: 0.635), // #68E8A2
+        Color(red: 0.376, green: 0.729, blue: 1.000), // #60BAFF
+        Color(red: 0.729, green: 0.573, blue: 1.000), // #BA92FF
+        Color(red: 1.000, green: 0.463, blue: 0.580), // #FF7694
+    ]
 }
 
 enum SolarEclipseSlot {
@@ -112,19 +125,10 @@ struct SolarEclipseModifier<S: InsettableShape>: ViewModifier {
             return slot == .profileOrb
         case .nowPlaying:
             return slot == .djCard || slot == .miniPlayer || slot == .nowPlayingArt || slot == .playerDiagnostics
-        case .off:
+        case .tabBar, .off:
             return false
         }
     }
-
-    private static let prismColors: [Color] = [
-        Color(red: 1.000, green: 0.463, blue: 0.580), // #FF7694
-        Color(red: 1.000, green: 0.831, blue: 0.400), // #FFD466
-        Color(red: 0.408, green: 0.910, blue: 0.635), // #68E8A2
-        Color(red: 0.376, green: 0.729, blue: 1.000), // #60BAFF
-        Color(red: 0.729, green: 0.573, blue: 1.000), // #BA92FF
-        Color(red: 1.000, green: 0.463, blue: 0.580), // #FF7694
-    ]
 
     func body(content: Content) -> some View {
         if shouldGlow {
@@ -132,7 +136,7 @@ struct SolarEclipseModifier<S: InsettableShape>: ViewModifier {
                 let degrees: Double = reduceMotion
                     ? 35
                     : (context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 7.5) / 7.5) * 360.0
-                let gradient = AngularGradient(colors: Self.prismColors, center: .center, angle: .degrees(degrees))
+                let gradient = AngularGradient(colors: SolarEclipsePalette.colors, center: .center, angle: .degrees(degrees))
                 content
                     .background {
                         shape
@@ -149,6 +153,34 @@ struct SolarEclipseModifier<S: InsettableShape>: ViewModifier {
             }
         } else {
             content
+        }
+    }
+}
+
+/// Pure SwiftUI orbiting prismatic halo positioned behind the compact bottom tab bar without blocking system controls.
+struct SolarEclipseTabHalo: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+            let degrees: Double = reduceMotion
+                ? 35
+                : (context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 7.5) / 7.5) * 360.0
+            let gradient = AngularGradient(colors: SolarEclipsePalette.colors, center: .center, angle: .degrees(degrees))
+            ZStack {
+                Capsule()
+                    .stroke(gradient, lineWidth: 6)
+                    .blur(radius: 16)
+                    .opacity(0.65)
+                Capsule()
+                    .stroke(gradient, lineWidth: 1.75)
+                    .blur(radius: 2)
+                    .opacity(0.70)
+            }
+            .frame(height: 58)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 6)
+            .allowsHitTesting(false)
         }
     }
 }
