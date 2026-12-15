@@ -139,6 +139,16 @@ export interface BaseItem {
   channelNumber?: string;
   currentProgram?: ProgramInfo;
   path?: string;
+  /** Cast and crew; only on a single item from getItem. */
+  people?: BaseItemPerson[];
+}
+
+export interface BaseItemPerson {
+  id: string;
+  name?: string;
+  role?: string;
+  type?: string;
+  primaryImageTag?: string;
 }
 
 export interface ItemsResult {

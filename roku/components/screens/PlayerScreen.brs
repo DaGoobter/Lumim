@@ -28,6 +28,12 @@ sub init()
     m.upNext = m.top.findNode("upNext")
     m.upNextName = m.top.findNode("upNextName")
     m.upNextCount = m.top.findNode("upNextCount")
+    m.pausedInfo = m.top.findNode("pausedInfo")
+    m.pTitle = m.top.findNode("pTitle")
+    m.pEp = m.top.findNode("pEp")
+    m.pMeta = m.top.findNode("pMeta")
+    m.pOver = m.top.findNode("pOver")
+    m.pCast = m.top.findNode("pCast")
     m.thumbBox = m.top.findNode("thumbBox")
     m.thumbFrame = m.top.findNode("thumbFrame")
     m.thumbBg = m.top.findNode("thumbBg")
@@ -140,6 +146,9 @@ end sub
 sub startItem()
     m.isLive = m.item.Type = "TvChannel"
     m.nextEp = invalid
+    m.showEps = invalid
+    m.details = invalid
+    m.pausedInfo.visible = false
     m.started = false
     m.seekTarget = -1.0
     m.seekAcc = 0
@@ -168,11 +177,127 @@ sub startItem()
     m.thumbBox.visible = false
     if not m.isLive
         jfGet("MediaSegments/" + m.item.Id, invalid, "seg:" + m.item.Id, "onSegments")
-        jfGet("Users/" + m.global.userId + "/Items/" + m.item.Id, { fields: "Trickplay" }, "trick:" + m.item.Id, "onTrickInfo")
+        jfGet("Users/" + m.global.userId + "/Items/" + m.item.Id, { fields: "Trickplay,People,Overview" }, "trick:" + m.item.Id, "onTrickInfo")
     end if
     if m.item.Type = "Episode" and m.item.SeriesId <> invalid and m.queue = invalid
         jfGet("Shows/" + m.item.SeriesId + "/Episodes", { userId: m.global.userId, startItemId: m.item.Id, limit: 2, fields: "Overview" }, "next:" + m.item.Id, "onNextEp")
+        ' The whole show, for Previous episode and the season's episode list.
+        jfGet("Shows/" + m.item.SeriesId + "/Episodes", { userId: m.global.userId, fields: "Overview", enableUserData: "true" }, "eps:" + m.item.Id, "onShowEpisodes")
     end if
+end sub
+
+sub onShowEpisodes(e as Object)
+    r = e.getData()
+    if m.item = invalid or r.tag <> "eps:" + m.item.Id then return
+    if r.code <> 200 or r.json = invalid or r.json.Items = invalid then return
+    m.showEps = r.json.Items
+end sub
+
+' Where the current episode sits in the whole show's list (-1 if unknown).
+function currentEpIndex() as Integer
+    if m.showEps = invalid then return -1
+    for i = 0 to m.showEps.Count() - 1
+        if m.showEps[i].Id = m.item.Id then return i
+    end for
+    return -1
+end function
+
+function previousEpisode() as Dynamic
+    k = currentEpIndex()
+    if k > 0 then return m.showEps[k - 1]
+    return invalid
+end function
+
+' ---- Paused: the story and cast, once the controls fade ----
+sub showPausedInfo()
+    d = m.details
+    if d = invalid or m.isLive or m.closing or m.asking or m.optionsOpen then return
+    if m.video.state <> "paused" then return
+    if d.Type = "Episode"
+        m.pTitle.text = strOrEmpty(d.SeriesName)
+        ep = episodeLabel(d)
+        if d.Name <> invalid then ep = ep + "   " + d.Name
+        m.pEp.text = ep
+    else
+        m.pTitle.text = strOrEmpty(d.Name)
+        m.pEp.text = ""
+    end if
+    meta = []
+    if d.ProductionYear <> invalid then meta.Push(d.ProductionYear.ToStr())
+    if d.OfficialRating <> invalid then meta.Push(d.OfficialRating)
+    if d.RunTimeTicks <> invalid and d.RunTimeTicks > 0 then meta.Push(Int(d.RunTimeTicks / 600000000).ToStr() + " min")
+    m.pMeta.text = meta.Join("    ")
+    m.pOver.text = strOrEmpty(d.Overview)
+    m.pCast.removeChildrenIndex(m.pCast.getChildCount(), 0)
+    x = 0
+    shown = 0
+    if d.People <> invalid
+        for each p in d.People
+            if shown >= 6 then exit for
+            if p.Type = "Actor" or p.Type = "GuestStar"
+                g = m.pCast.createChild("Group")
+                g.translation = [x, 0]
+                bg = g.createChild("Rectangle")
+                bg.width = 140
+                bg.height = 140
+                bg.color = "0xFFFFFF1F"
+                if p.PrimaryImageTag <> invalid
+                    pic = g.createChild("Poster")
+                    pic.width = 140
+                    pic.height = 140
+                    pic.loadDisplayMode = "scaleToZoom"
+                    pic.uri = imageUrl(p.Id, "Primary", 200)
+                end if
+                nm = g.createChild("Label")
+                nm.translation = [0, 150]
+                nm.width = 150
+                nm.height = 30
+                nm.color = "0xF6F4FFFF"
+                nm.text = strOrEmpty(p.Name)
+                nm.font = "font:SmallestBoldSystemFont"
+                if p.Role <> invalid
+                    rl = g.createChild("Label")
+                    rl.translation = [0, 182]
+                    rl.width = 150
+                    rl.height = 28
+                    rl.color = "0xB9B4D6FF"
+                    rl.text = p.Role
+                    rl.font = "font:SmallestSystemFont"
+                end if
+                x = x + 170
+                shown = shown + 1
+            end if
+        end for
+    end if
+    m.pausedInfo.visible = true
+end sub
+
+sub showEpisodeList()
+    k = currentEpIndex()
+    if k < 0
+        toast("The episode list is still loading.")
+        return
+    end if
+    labels = []
+    acts = []
+    for i = 0 to m.showEps.Count() - 1
+        ep = m.showEps[i]
+        if ep.SeasonId = m.item.SeasonId
+            l = ""
+            if ep.IndexNumber <> invalid then l = ep.IndexNumber.ToStr() + ". "
+            l = l + strOrEmpty(ep.Name)
+            if i = k
+                l = l + "  (playing)"
+            else if ep.UserData <> invalid and ep.UserData.Played = true
+                l = l + "  ✓"
+            end if
+            labels.Push(l)
+            acts.Push("ep:" + i.ToStr())
+        end if
+    end for
+    title = "Episodes"
+    if m.item.ParentIndexNumber <> invalid then title = "Season " + m.item.ParentIndexNumber.ToStr()
+    showOptionList(title, labels, acts)
 end sub
 
 function titleText(it as Object) as String
@@ -231,6 +356,7 @@ end sub
 sub onTrickInfo(e as Object)
     r = e.getData()
     if m.item = invalid or r.tag <> "trick:" + m.item.Id then return
+    if r.code = 200 and r.json <> invalid then m.details = r.json
     if r.code <> 200 or r.json = invalid or r.json.Trickplay = invalid then return
     best = invalid
     bestSource = ""
@@ -427,6 +553,7 @@ sub onState()
     if m.closing then return
     st = m.video.state
     if st = "playing"
+        m.pausedInfo.visible = false
         m.status.visible = false
         if not m.started
             m.started = true
@@ -804,6 +931,7 @@ end sub
 
 ' The controls show on any key and hide by themselves after 5 seconds without one, paused or not.
 sub showChrome()
+    m.pausedInfo.visible = false
     m.chrome.visible = true
     renderChrome()
     restartChromeTimer()
@@ -823,6 +951,7 @@ sub onChromeDone()
     end if
     m.chrome.visible = false
     m.thumbBox.visible = false
+    showPausedInfo()
 end sub
 
 function totalSecs() as Float
@@ -943,10 +1072,20 @@ sub openOptions()
         labels.Push("Previous: " + titleText(m.queue[m.queueIndex - 1]))
         acts.Push("prev")
     end if
+    pe = invalid
+    if m.queue = invalid and m.item.Type = "Episode" then pe = previousEpisode()
+    if pe <> invalid
+        labels.Push("Previous episode: " + episodeLabel(pe))
+        acts.Push("prevEp")
+    end if
     n = nextItem()
     if n <> invalid
         if n.Type = "Episode" then labels.Push("Next episode: " + episodeLabel(n)) else labels.Push("Next: " + titleText(n))
         acts.Push("next")
+    end if
+    if m.queue = invalid and m.item.Type = "Episode" and m.item.SeriesId <> invalid
+        labels.Push("Episodes in this season")
+        acts.Push("eps")
     end if
     labels.Push("Close")
     acts.Push("close")
@@ -1044,6 +1183,21 @@ sub onOption()
     else if a = "prev"
         closeOptions()
         playPrevious()
+    else if a = "prevEp"
+        pe = previousEpisode()
+        closeOptions()
+        if pe <> invalid then switchTo(pe, 0)
+    else if a = "eps"
+        showEpisodeList()
+    else if Left(a, 3) = "ep:"
+        k = Mid(a, 4).ToInt()
+        closeOptions()
+        if m.showEps <> invalid and k >= 0 and k < m.showEps.Count() and m.showEps[k].Id <> m.item.Id
+            ep = m.showEps[k]
+            ticks = 0
+            if ep.UserData <> invalid and ep.UserData.Played <> true and ep.UserData.PlaybackPositionTicks <> invalid then ticks = ep.UserData.PlaybackPositionTicks
+            switchTo(ep, ticks)
+        end if
     else if a = "sub:off"
         m.video.globalCaptionMode = "Off"
         rememberTrack("sub", invalid)

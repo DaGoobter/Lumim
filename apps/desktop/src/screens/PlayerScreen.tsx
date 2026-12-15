@@ -18,15 +18,30 @@ import {
   Users,
   Volume2,
   VolumeX,
+  ListVideo,
   X,
 } from 'lucide-react';
-import { huefinTrickplayUrl, ipc, isTauri } from '../ipc/bridge';
+import { huefinBackdropUrl, huefinCacheImageUrl, huefinTrickplayUrl, ipc, isTauri } from '../ipc/bridge';
 import { mockArtworkSvgDataUri } from '../ipc/mockData';
-import type { SubtitleStyleSettings } from '../ipc/types';
+import type { BaseItem, SubtitleStyleSettings } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { WindowControls } from '../components/WindowControls';
 
-type PlayerPopover = null | 'info' | 'tracks' | 'speed' | 'aspect' | 'audio' | 'sleep';
+type PlayerPopover = null | 'info' | 'tracks' | 'speed' | 'aspect' | 'audio' | 'sleep' | 'episodes';
+
+function episodeCode(item: BaseItem): string {
+  const s = item.parentIndexNumber;
+  const e = item.indexNumber;
+  if (s != null && e != null) return `S${s} · E${e}`;
+  if (e != null) return `Episode ${e}`;
+  return '';
+}
+
+function runtimeLabel(ticks?: number): string {
+  if (!ticks) return '';
+  const mins = Math.round(ticks / 600_000_000);
+  return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+}
 
 function formatClock(secs: number): string {
   const s = Math.max(0, Math.floor(secs));
@@ -50,7 +65,13 @@ export function PlayerScreen({
     openWatchTogether,
     stopVideo,
     pushNotice,
+    playItem,
+    session,
   } = useAppStore();
+  const baseUrl = session?.activeUrl ?? '';
+  // Full details of what's playing (overview and cast), for the paused screen and the episode list.
+  const [details, setDetails] = useState<BaseItem | null>(null);
+  const [seasonEpisodes, setSeasonEpisodes] = useState<BaseItem[]>([]);
 
   const [hudVisible, setHudVisible] = useState(initialHudVisible);
   const [popover, setPopover] = useState<PlayerPopover>(null);
@@ -95,6 +116,30 @@ export function PlayerScreen({
   }, [player?.itemId]);
 
   useEffect(() => {
+    const id = player?.itemId;
+    setDetails(null);
+    setSeasonEpisodes([]);
+    if (!id || player?.isLive) return;
+    let cancelled = false;
+    ipc
+      .getItem(id)
+      .then((item) => {
+        if (cancelled) return;
+        setDetails(item);
+        if (item.type === 'Episode' && item.seriesId && item.seasonId) {
+          ipc
+            .getEpisodes(item.seriesId, item.seasonId)
+            .then((eps) => !cancelled && setSeasonEpisodes(eps))
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [player?.itemId, player?.isLive]);
+
+  useEffect(() => {
     if (aspectLocked && player?.videoAspect) {
       ipc.windowSetAspectLock(true).catch(() => {});
     }
@@ -109,11 +154,12 @@ export function PlayerScreen({
   const resetIdleTimer = () => {
     setHudVisible(true);
     if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    const paused = !!player?.isPaused;
     idleTimerRef.current = setTimeout(() => {
-      if (!popover && !watchTogetherItem && player && !player.isPaused) {
+      if (!popover && !watchTogetherItem && player) {
         setHudVisible(false);
       }
-    }, 3500);
+    }, paused ? 5000 : 3500);
   };
 
   useEffect(() => {
@@ -350,6 +396,61 @@ export function PlayerScreen({
       )}
 
       {/* ZERO-INTERFERENCE IDLE HDR: Unmount entire backdrop-filter HUD + window controls when idle */}
+      {/* Paused: what you're watching, its story and its cast (shows once the controls fade) */}
+      {player?.isPaused && !hudVisible && !popover && details && (
+        <div className="absolute inset-0 z-20 pointer-events-none">
+          <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-transparent" />
+          <div className="absolute left-[6%] top-1/2 -translate-y-1/2 max-w-[560px] space-y-4">
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[#9CA3B2]">Paused</div>
+            {details.type === 'Episode' ? (
+              <>
+                <div className="text-3xl font-bold text-[#F4F5F7] leading-tight">{details.seriesName}</div>
+                <div className="text-base font-semibold text-[#F4F5F7]/90">
+                  {episodeCode(details)}
+                  {episodeCode(details) && details.name ? ' · ' : ''}
+                  {details.name}
+                </div>
+              </>
+            ) : (
+              <div className="text-3xl font-bold text-[#F4F5F7] leading-tight">{details.name}</div>
+            )}
+            <div className="flex items-center gap-3 text-xs text-[#9CA3B2]">
+              {details.productionYear && <span>{details.productionYear}</span>}
+              {details.officialRating && (
+                <span className="px-1.5 py-0.5 rounded border border-white/25">{details.officialRating}</span>
+              )}
+              {details.runTimeTicks ? <span>{runtimeLabel(details.runTimeTicks)}</span> : null}
+            </div>
+            {details.overview && (
+              <p className="text-sm text-[#F4F5F7]/85 leading-relaxed line-clamp-5">{details.overview}</p>
+            )}
+            {(() => {
+              const cast = (details.people ?? []).filter((p) => p.type === 'Actor' || p.type === 'GuestStar').slice(0, 6);
+              if (!cast.length) return null;
+              return (
+                <div className="flex gap-4 pt-2">
+                  {cast.map((p) => (
+                    <div key={p.id || p.name} className="w-[76px] text-center">
+                      <div className="w-[64px] h-[64px] mx-auto rounded-full overflow-hidden bg-white/10">
+                        {p.primaryImageTag && p.id && (
+                          <img
+                            src={huefinCacheImageUrl(baseUrl, p.id, 'Primary', 160, p.primaryImageTag)}
+                            alt=""
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                      </div>
+                      <div className="mt-1.5 text-[11px] font-semibold text-[#F4F5F7] leading-tight line-clamp-2">{p.name}</div>
+                      {p.role && <div className="text-[10px] text-[#9CA3B2] leading-tight line-clamp-2">{p.role}</div>}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       {hudVisible && (
         <div
           id="player-hud-layer"
@@ -863,6 +964,49 @@ export function PlayerScreen({
                     </div>
                   )}
 
+                  {popover === 'episodes' && (
+                    <div className="space-y-2">
+                      <div className="font-semibold text-[#F4F5F7]">
+                        {details?.seriesName ?? 'Episodes'}
+                        {details?.parentIndexNumber != null ? ` · Season ${details.parentIndexNumber}` : ''}
+                      </div>
+                      {seasonEpisodes.length === 0 && <div className="text-[#9CA3B2]">Loading episodes…</div>}
+                      {seasonEpisodes.map((ep) => {
+                        const current = ep.id === player?.itemId;
+                        return (
+                          <button
+                            key={ep.id}
+                            type="button"
+                            disabled={current}
+                            onClick={() => {
+                              setPopover(null);
+                              playItem(ep);
+                            }}
+                            className={`w-full flex gap-3 items-center text-left p-1.5 rounded-[10px] ${
+                              current ? 'bg-white/20' : 'hover:bg-white/10'
+                            }`}
+                          >
+                            <img
+                              src={huefinBackdropUrl(baseUrl, ep, 240)}
+                              alt=""
+                              className="w-[88px] h-[50px] rounded-[6px] object-cover bg-white/10 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-[#F4F5F7] font-semibold truncate">
+                                {ep.indexNumber != null ? `${ep.indexNumber}. ` : ''}
+                                {ep.name}
+                              </div>
+                              <div className="text-[#9CA3B2]">
+                                {current ? 'Playing now' : runtimeLabel(ep.runTimeTicks)}
+                                {!current && ep.userData?.played ? ' · Watched' : ''}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {popover === 'sleep' && (
                     <div className="space-y-2">
                       <div className="font-semibold text-[#F4F5F7]">Sleep Timer</div>
@@ -1075,6 +1219,19 @@ export function PlayerScreen({
                       title="Next episode"
                     >
                       <SkipForward className="w-4 h-4" />
+                    </button>
+                  )}
+                  {player?.isEpisode && (
+                    <button
+                      type="button"
+                      onClick={() => setPopover(popover === 'episodes' ? null : 'episodes')}
+                      className={`w-9 h-9 rounded-full flex items-center justify-center ${
+                        popover === 'episodes' ? 'bg-white/20 text-[#F4F5F7]' : 'text-[#F4F5F7] hover:bg-white/10'
+                      }`}
+                      aria-label="Episodes"
+                      title="Episodes in this season"
+                    >
+                      <ListVideo className="w-4 h-4" />
                     </button>
                   )}
                 </div>

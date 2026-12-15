@@ -446,6 +446,25 @@ pub struct BaseItem {
     pub current_program: Option<ProgramInfo>,
     #[serde(alias = "Path")]
     pub path: Option<String>,
+    /// Cast and crew. Jellyfin sends this for a single item (Items/{id}), not in lists.
+    #[serde(alias = "People", default, skip_serializing_if = "Option::is_none")]
+    pub people: Option<Vec<BaseItemPerson>>,
+}
+
+/// One cast or crew member on an item.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseItemPerson {
+    #[serde(alias = "Id", default)]
+    pub id: String,
+    #[serde(alias = "Name")]
+    pub name: Option<String>,
+    #[serde(alias = "Role")]
+    pub role: Option<String>,
+    #[serde(rename = "type", alias = "Type")]
+    pub person_type: Option<String>,
+    #[serde(alias = "PrimaryImageTag")]
+    pub primary_image_tag: Option<String>,
 }
 
 impl BaseItem {

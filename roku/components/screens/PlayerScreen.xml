@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- Playing a movie, episode or live channel with Roku's player and Huefin's own controls:
-     OK pause, left / right skip, down or * options. Live TV: up / down change channel. -->
+     OK pause, left / right skip, down or * options (previous / next episode, the season's episodes). Live TV: up / down
+     change channel. Paused, once the controls fade, the show's or film's story and cast appear. -->
 <component name="PlayerScreen" extends="Group">
   <interface>
     <field id="params" type="assocarray" onChange="onParams" />
@@ -13,6 +14,19 @@
     <Rectangle width="1920" height="1080" color="0x000000FF" />
     <Group id="videoHolder">
       <Video id="video" width="1920" height="1080" enableUI="false" />
+    </Group>
+
+    <!-- Paused: what's playing, its story and cast (shows once the controls fade) -->
+    <Group id="pausedInfo" visible="false">
+      <Rectangle width="760" height="1080" color="0x07060FE6" />
+      <Rectangle translation="[760,0]" width="380" height="1080" color="0x07060FA0" />
+      <Rectangle translation="[1140,0]" width="240" height="1080" color="0x07060F50" />
+      <Label translation="[120,200]" width="1000" height="34" color="0x8D88A3FF" text="PAUSED"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="22" /></Label>
+      <Label id="pTitle" translation="[120,246]" width="1000" height="80" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="56" /></Label>
+      <Label id="pEp" translation="[120,334]" width="1000" height="44" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="30" /></Label>
+      <Label id="pMeta" translation="[120,386]" width="1000" height="36" color="0xB9B4D6FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="24" /></Label>
+      <Label id="pOver" translation="[120,440]" width="1000" height="230" wrap="true" maxLines="6" lineSpacing="6" color="0xE6E3F5FF"><Font role="font" uri="pkg:/fonts/Sora-Regular.ttf" size="25" /></Label>
+      <Group id="pCast" translation="[120,700]" />
     </Group>
 
     <!-- Controls: title, timeline, times. Shown on any key, hidden after 5 s without one (paused too). -->

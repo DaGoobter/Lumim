@@ -2,7 +2,7 @@
 // that's what gives true Dolby Vision, HDR10, HLG and Atmos, with the TV switching modes by itself. Anything else
 // the server converts (only what has to be), and the TV plays its HLS stream.
 //
-// Remote: any key shows the controls (they hide again after 5 s without one, paused too). OK pauses/plays, ◀ ▶ skip 10 s (hold to go faster), ▼ opens Audio / Subtitles / Info, Back closes.
+// Remote: any key shows the controls (they hide again after 5 s without one, paused too; paused, the show's story and cast then appear). OK pauses/plays, ◀ ▶ skip 10 s (hold to go faster), ▼ opens Audio / Subtitles / Previous & Next Episode / Episodes / Info, Back closes.
 
 interface Cue { start: number; end: number; text: string; }
 
@@ -102,7 +102,8 @@ const Player = (() => {
         const skipBox = h('div', { class: 'skip' });
         const infoBox = h('div', { class: 'info hidden' });
         const upNextBox = h('div', { class: 'upnext hidden' });
-        const el = h('div', { class: 'player' }, video, subsEl, chrome, seekHint, thumb, skipBox, upNextBox, infoBox, spinner);
+        const pausedBox = h('div', { class: 'paused hidden' });
+        const el = h('div', { class: 'player' }, video, subsEl, pausedBox, chrome, seekHint, thumb, skipBox, upNextBox, infoBox, spinner);
 
         let src: MediaSource | null = null;
         let playSession = '';
@@ -230,6 +231,64 @@ const Player = (() => {
             if (q) Player.open(n, 0, undefined, { items: q.items, index: q.index + 1, name: q.name });
             else Player.open(n, resumeTicks(n));
         }
+        // ---- A show's episodes: previous episode, and the whole season to pick from ----
+        let showEpisodes: Item[] | null = null;
+        function allEpisodes(): Promise<Item[]> {
+            if (showEpisodes) return Promise.resolve(showEpisodes);
+            if (!item.SeriesId) return Promise.resolve([]);
+            return api.episodes(item.SeriesId).then(list => (showEpisodes = list)).catch(() => []);
+        }
+        function playPreviousEpisode(): void {
+            allEpisodes().then(list => {
+                let k = -1;
+                for (let i = 0; i < list.length; i++) if (list[i].Id === item.Id) k = i;
+                if (k > 0) Player.open(list[k - 1], 0);
+                else { seekTo(0); toast('This is the first episode.'); }
+            });
+        }
+        function pickEpisode(): void {
+            allEpisodes().then(list => {
+                const season = list.filter(e => item.SeasonId ? e.SeasonId === item.SeasonId : e.ParentIndexNumber === item.ParentIndexNumber);
+                if (!season.length) { toast('No other episodes found.'); return; }
+                menu((item.SeriesName || 'Episodes') + (item.ParentIndexNumber != null ? ' · Season ' + item.ParentIndexNumber : ''), season.map(e => ({
+                    label: (e.IndexNumber != null ? e.IndexNumber + '. ' : '') + (e.Name || ''),
+                    sub: e.Id === item.Id ? 'Playing now' : [runtimeText(e.RunTimeTicks), e.UserData && e.UserData.Played ? 'Watched' : null].filter(Boolean).join(' · ') || undefined,
+                    on: e.Id === item.Id,
+                    action: () => { if (e.Id !== item.Id) Player.open(e, resumeTicks(e)); },
+                })));
+            });
+        }
+
+        // ---- Paused: the show or film, its story and cast, once the controls fade ----
+        let details: Item | null = null;
+        if (!isLive && !isAudio) api.item(item.Id).then(d => { details = d; }).catch(() => undefined);
+        function showPaused(): void {
+            if (isLive || isAudio || !details || !video.paused || closed) return;
+            const d = details;
+            clear(pausedBox);
+            const box = h('div', { class: 'pbox' });
+            box.appendChild(h('div', { class: 'plabel' }, 'Paused'));
+            if (d.Type === 'Episode') {
+                box.appendChild(h('div', { class: 'ptitle2' }, d.SeriesName || ''));
+                box.appendChild(h('div', { class: 'pep' }, [episodeLabel(d), d.Name].filter(Boolean).join(' · ')));
+            } else box.appendChild(h('div', { class: 'ptitle2' }, d.Name || ''));
+            const meta = [d.ProductionYear ? String(d.ProductionYear) : null, d.OfficialRating || null, runtimeText(d.RunTimeTicks)].filter(Boolean).join('   ·   ');
+            if (meta) box.appendChild(h('div', { class: 'pmeta' }, meta));
+            if (d.Overview) box.appendChild(h('div', { class: 'pover' }, d.Overview));
+            const cast = (d.People || []).filter(p => p.Type === 'Actor' || p.Type === 'GuestStar').slice(0, 6);
+            if (cast.length) {
+                const row = h('div', { class: 'pcast' });
+                cast.forEach(p => row.appendChild(h('div', { class: 'pperson' },
+                    h('div', { class: 'pface' }, p.PrimaryImageTag ? img(api.image(p.Id, 'Primary', p.PrimaryImageTag, 200)) : null),
+                    h('div', { class: 'pname' }, p.Name),
+                    p.Role ? h('div', { class: 'prole' }, p.Role) : null)));
+                box.appendChild(row);
+            }
+            pausedBox.appendChild(box);
+            pausedBox.classList.remove('hidden');
+        }
+        function hidePaused(): void { pausedBox.classList.add('hidden'); }
+
         function playQueueAt(k: number): void {
             if (!q || k < 0 || k >= q.items.length) return;
             Player.open(q.items[k], 0, undefined, { items: q.items, index: k, name: q.name });
@@ -442,6 +501,7 @@ const Player = (() => {
         let shownAt = 0, busyAt = 0;
         function armHide(ms: number): void { clearTimeout(hideTimer); hideTimer = window.setTimeout(() => hideChrome(), ms); }
         function showChrome(): void {
+            hidePaused();
             chrome.classList.remove('off');
             subsEl.classList.add('up');
             shownAt = Date.now();
@@ -459,6 +519,7 @@ const Player = (() => {
             chrome.classList.add('off'); subsEl.classList.remove('up');
             infoBox.classList.add('hidden');
             if (controlsOpen) closeControls();
+            showPaused();
         }
 
         function render(): void {
@@ -625,7 +686,11 @@ const Player = (() => {
             if (q) {
                 if (q.index > 0) items.push(button('Previous', () => playQueueAt(q.index - 1), { icon: '⏮' }));
                 if (q.index < q.items.length - 1) items.push(button('Next', () => playQueueAt(q.index + 1), { icon: '⏭' }));
-            } else if (item.Type === 'Episode') items.push(button('Next Episode', () => api.episodeAfter(item).then(n => { if (n) Player.open(n, resumeTicks(n)); else toast('This is the last episode.'); }), { icon: '⏭' }));
+            } else if (item.Type === 'Episode') {
+                items.push(button('Previous Episode', playPreviousEpisode, { icon: '⏮' }));
+                items.push(button('Next Episode', () => api.episodeAfter(item).then(n => { if (n) Player.open(n, resumeTicks(n)); else toast('This is the last episode.'); }), { icon: '⏭' }));
+                items.push(button('Episodes', pickEpisode, { icon: '☰' }));
+            }
             if (!isLive && !isAudio) items.push(button(SyncPlay.inGroup() ? 'Together · On' : 'Watch Together', () => { closeControls(); SyncPlay.openMenu(sync, itemTitle(item)); }, { icon: '⇄' }));
             items.push(button(Sleep.label(), pickSleep, { icon: '☾' }));
             items.push(button('Info', toggleInfo, { icon: 'ⓘ' }));
