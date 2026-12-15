@@ -13,6 +13,10 @@ on:
   push:
     branches: [testflight]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Which kind of GitHub Mac to use (macos-15-intel, macos-15 or macos-26)
+        default: macos-15-intel
 
 jobs:
   upload:
@@ -24,7 +28,7 @@ jobs:
             scheme: Lumen
           - platform: tvOS
             scheme: HuefinTV
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
