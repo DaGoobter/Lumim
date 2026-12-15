@@ -423,6 +423,37 @@ async function mockCall<T>(cmd: string, args: Record<string, unknown>): Promise<
     }
     case 'audio_snapshot':
       return structuredClone(mockState.audio) as T;
+    case 'audio_play_index': {
+      const i = Number(args.index);
+      mockState.audio.currentIndex = i;
+      mockState.audio.currentItem = mockState.audio.queue[i];
+      return undefined as T;
+    }
+    case 'audio_remove_at': {
+      const i = Number(args.index);
+      if (i === mockState.audio.currentIndex) return undefined as T;
+      mockState.audio.queue.splice(i, 1);
+      if (i < mockState.audio.currentIndex) mockState.audio.currentIndex -= 1;
+      return undefined as T;
+    }
+    case 'audio_move_item': {
+      const from = Number(args.from), to = Number(args.to);
+      const q = mockState.audio.queue;
+      const cur = q[mockState.audio.currentIndex];
+      const [x] = q.splice(from, 1);
+      q.splice(to, 0, x);
+      mockState.audio.currentIndex = q.indexOf(cur);
+      return undefined as T;
+    }
+    case 'audio_enqueue': {
+      const items = structuredClone(args.items as BaseItem[]);
+      if (args.next) mockState.audio.queue.splice(mockState.audio.currentIndex + 1, 0, ...items);
+      else mockState.audio.queue.push(...items);
+      return structuredClone(mockState.audio) as T;
+    }
+    case 'audio_clear_upcoming':
+      mockState.audio.queue = mockState.audio.queue.slice(0, mockState.audio.currentIndex + 1);
+      return undefined as T;
     case 'audio_toggle_pause':
       mockState.audio.isPaused = !mockState.audio.isPaused;
       return undefined as T;
@@ -676,6 +707,13 @@ export const ipc = {
   audioSetShuffle: (on: boolean) => call<void>('audio_set_shuffle', { on }),
   audioCycleRepeat: () => call<void>('audio_cycle_repeat'),
   audioStop: () => call<void>('audio_stop'),
+  /** Queue: jump to a song, remove one, move one, "Play next" / "Add to queue", clear what's coming up. */
+  audioPlayIndex: (index: number) => call<void>('audio_play_index', { index }),
+  audioRemoveAt: (index: number) => call<void>('audio_remove_at', { index }),
+  audioMoveItem: (from: number, to: number) => call<void>('audio_move_item', { from, to }),
+  audioEnqueue: (items: BaseItem[], next: boolean) => call<AudioSnapshot>('audio_enqueue', { items, next }),
+  audioClearUpcoming: () => call<void>('audio_clear_upcoming'),
+  getPlaylistItems: (playlistId: string) => call<BaseItem[]>('get_playlist_items', { playlistId }),
   getDjVoiceSettings: () => call<DjVoiceSettings>('get_dj_voice_settings'),
   saveDjVoiceSettings: (settings: DjVoiceSettings) => call<void>('save_dj_voice_settings', { settings }),
   testDjVoice: (sample?: string) => call<void>('test_dj_voice', { sample }),

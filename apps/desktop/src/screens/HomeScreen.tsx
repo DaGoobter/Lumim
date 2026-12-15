@@ -6,7 +6,7 @@ import { useAppStore } from '../state/useAppStore';
 import { LandscapeCard, PosterCard, formatTicks, itemBadges } from '../components/MediaCard';
 import { ArtworkImg } from '../components/ArtworkImg';
 
-function HorizontalShelf({
+export function HorizontalShelf({
   title,
   sectionId,
   action,

@@ -1,10 +1,10 @@
-import { Disc3, Pause, Play, SkipForward, X } from 'lucide-react';
+import { Disc3, ListMusic, Pause, Play, SkipForward, X } from 'lucide-react';
 import { huefinCacheImageUrl, ipc } from '../ipc/bridge';
 import { useAppStore } from '../state/useAppStore';
 
 export function MiniPlayer() {
-  const { audio, session, view, navigate } = useAppStore();
-  if (!audio?.active || !audio.currentItem || view === 'music' || view === 'player') {
+  const { audio, session, view, nowPlayingOpen, openNowPlaying } = useAppStore();
+  if (!audio?.active || !audio.currentItem || view === 'player' || nowPlayingOpen) {
     return null;
   }
 
@@ -16,9 +16,9 @@ export function MiniPlayer() {
     <div className="fixed bottom-4 right-5 z-30 rounded-full liquid-glass-strong pl-2 pr-3 py-1.5 flex items-center gap-3 max-w-[360px] shadow-2xl">
       <button
         type="button"
-        onClick={() => navigate('music')}
+        onClick={() => openNowPlaying({ queue: false })}
         className="flex items-center gap-2.5 min-w-0 text-left"
-        title="Open Music Now Playing"
+        title="Open Now Playing"
       >
         <img
           src={thumb}
@@ -53,6 +53,15 @@ export function MiniPlayer() {
         </button>
         <button
           type="button"
+          onClick={() => openNowPlaying({ queue: true })}
+          className="w-7 h-7 rounded-full hover:bg-white/10 text-[#F4F5F7] flex items-center justify-center"
+          aria-label="Queue"
+          title="Queue"
+        >
+          <ListMusic className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
           onClick={() => ipc.audioStop()}
           className="w-7 h-7 rounded-full hover:bg-white/10 text-[#9CA3B2] flex items-center justify-center"
           aria-label="Stop music"
@@ -65,11 +74,12 @@ export function MiniPlayer() {
 }
 
 export function NoticeBanner() {
-  const { notices, dismissNotice } = useAppStore();
+  const { notices, dismissNotice, nowPlayingOpen } = useAppStore();
   if (notices.length === 0) return null;
 
+  // Over Now Playing they sit at the bottom, clear of its buttons and the queue's header.
   return (
-    <div className="fixed top-4 right-5 z-50 flex flex-col gap-2 w-[320px] pointer-events-none">
+    <div className={`fixed ${nowPlayingOpen ? 'bottom-6 left-1/2 -translate-x-1/2' : 'top-4 right-5'} z-50 flex flex-col gap-2 w-[320px] pointer-events-none`}>
       {notices.map((n) => (
         <div
           key={n.id}

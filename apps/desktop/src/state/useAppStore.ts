@@ -93,6 +93,23 @@ interface AppStoreState {
   pushNotice: (title: string, message: string) => void;
   dismissNotice: (id: number) => void;
   setPinPromptAccount: (acc?: { key: string; name: string }) => void;
+
+  /** The full-window Now Playing screen, and its Queue panel. */
+  nowPlayingOpen: boolean;
+  queueOpen: boolean;
+  openNowPlaying: (opts?: { queue?: boolean }) => void;
+  closeNowPlaying: () => void;
+  setQueueOpen: (open: boolean) => void;
+  /** An album, artist or playlist open on the Music page (from anywhere: a song's menu, Now Playing, Home). */
+  musicDetail: MusicDetail | null;
+  openMusicDetail: (detail: MusicDetail | null) => void;
+}
+
+export interface MusicDetail {
+  kind: 'album' | 'artist' | 'playlist';
+  id: string;
+  /** Shown while the full item loads. */
+  item?: BaseItem;
 }
 
 const DEFAULT_APPEARANCE: UiAppearanceSettings = {
@@ -113,6 +130,13 @@ let noticeSeq = 1;
 export const useAppStore = create<AppStoreState>((set, get) => ({
   booted: false,
   view: 'home',
+  nowPlayingOpen: false,
+  queueOpen: false,
+  musicDetail: null,
+  openNowPlaying: (opts) => set((s) => ({ nowPlayingOpen: true, searchOpen: false, queueOpen: opts?.queue ?? s.queueOpen })),
+  closeNowPlaying: () => set({ nowPlayingOpen: false }),
+  setQueueOpen: (open) => set({ queueOpen: open }),
+  openMusicDetail: (detail) => set({ musicDetail: detail, nowPlayingOpen: false, view: 'music', searchOpen: false }),
   libraryKind: 'movies',
   settingsTab: 'appearance',
   heroIndex: 0,

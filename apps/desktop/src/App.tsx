@@ -6,6 +6,7 @@ import { SpotlightModal } from './components/SpotlightModal';
 import { startRequestWatcher } from './components/AdminRequests';
 import { PinGateModal, WatchTogetherModal } from './components/Modals';
 import { MiniPlayer, NoticeBanner } from './components/MiniPlayer';
+import { NowPlayingScreen } from './components/NowPlaying';
 import { LoginScreen, ProfilePickerScreen } from './screens/AuthScreens';
 import { HomeScreen } from './screens/HomeScreen';
 import { LibraryScreen, StudiosScreen } from './screens/LibraryScreen';
@@ -21,7 +22,7 @@ import { AdminScreen } from './screens/AdminScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 
 export function App() {
-  const { view, searchOpen, booted, boot, openSpotlight, navigate } = useAppStore();
+  const { view, searchOpen, booted, boot, openSpotlight, navigate, nowPlayingOpen } = useAppStore();
 
   useEffect(() => {
     boot();
@@ -36,6 +37,7 @@ export function App() {
       if (e.isComposing || e.keyCode === 229) return;
       if (searchOpen) return;
       if (view === 'login' || view === 'profiles' || view === 'player') return;
+      if (useAppStore.getState().nowPlayingOpen) return;   // Now Playing has its own keys
       // Ctrl+K or Ctrl+F opens search from anywhere (even while typing in a box).
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K' || e.key === 'f' || e.key === 'F')) {
         e.preventDefault();
@@ -101,6 +103,7 @@ export function App() {
         }}
       />
       <MiniPlayer />
+      {nowPlayingOpen && <NowPlayingScreen />}
       <NoticeBanner />
     </ShellChrome>
   );
