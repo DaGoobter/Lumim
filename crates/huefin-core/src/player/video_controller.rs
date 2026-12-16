@@ -1276,6 +1276,9 @@ impl VideoController {
         *guard = Some(tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_millis(250));
             let mut ticks = 0u32;
+            // mpv runs with keep-open (it holds the last frame instead of going black), so a file that plays to the
+            // end never sends END_FILE; it just sets eof-reached. Act on that once per file.
+            let mut eof_handled = false;
             loop {
                 interval.tick().await;
                 if this.stop_flag.load(Ordering::Relaxed) {
@@ -1326,6 +1329,15 @@ impl VideoController {
                                 let _ = mpv.command(&["sub-add", u, "auto", title]);
                             }
                         }
+                    }
+                    if file_loaded {
+                        eof_handled = false;
+                    }
+                    if !ended && !eof_handled && mpv.get_flag("eof-reached").unwrap_or(false) {
+                        ended = true;
+                    }
+                    if ended {
+                        eof_handled = true;
                     }
                     let pos = mpv.get_double("time-pos").unwrap_or(0.0);
                     let dur = mpv.get_double("duration").unwrap_or(0.0);
