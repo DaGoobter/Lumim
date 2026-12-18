@@ -18,10 +18,15 @@ struct TVMusicView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 56) {
-                Picker("Music", selection: $tab) {
-                    ForEach(TVMusicTab.allCases) { Text($0.rawValue).tag($0) }
+                HStack(spacing: 30) {
+                    Picker("Music", selection: $tab) {
+                        ForEach(TVMusicTab.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    NavigationLink { TVMusicSearchView(libraryId: lib?.id) } label: {
+                        Label("Search", systemImage: "magnifyingglass")
+                    }
                 }
-                .pickerStyle(.segmented)
                 .padding(.horizontal, 80)
 
                 if tab == .home {
@@ -891,6 +896,47 @@ struct TVProfilePicker: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { app.switchTo(a); dismiss() }
                 return true
             }, cancel: { unlocking = nil })
+        }
+    }
+}
+
+
+/// Search inside Music: artists, albums and songs, as you type.
+struct TVMusicSearchView: View {
+    let libraryId: String?
+    @Environment(AppState.self) private var app
+    @State private var query = ""
+    @State private var artists: [BaseItem] = []
+    @State private var albums: [BaseItem] = []
+    @State private var songs: [BaseItem] = []
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 40) {
+                if !artists.isEmpty { TVShelf(title: "Artists") { ForEach(artists) { TVPosterCard(item: $0) } } }
+                if !albums.isEmpty { TVShelf(title: "Albums") { ForEach(albums) { TVPosterCard(item: $0) } } }
+                if !songs.isEmpty {
+                    TVShelf(title: "Songs") {
+                        ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
+                            TVLandscapeCard(item: song, width: 300) { AudioPlayer.shared.play(songs, startAt: i, client: app.client) }
+                        }
+                    }
+                }
+            }.padding(.vertical, 40)
+        }
+        .searchable(text: $query, prompt: "Songs, albums, artists")
+        .itemDestinations()
+        .task(id: query) {
+            let q = query.trimmingCharacters(in: .whitespaces)
+            guard q.count >= 2, let c = app.client else { artists = []; albums = []; songs = []; return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            async let ar = try? c.browse(["searchTerm": q, "includeItemTypes": "MusicArtist", "recursive": "true", "limit": "20"])
+            async let al = try? c.browse(["searchTerm": q, "parentId": libraryId, "includeItemTypes": "MusicAlbum", "recursive": "true", "limit": "30"])
+            async let so = try? c.browse(["searchTerm": q, "parentId": libraryId, "includeItemTypes": "Audio", "recursive": "true", "limit": "60"])
+            let (a, b, d) = await (ar, al, so)
+            guard !Task.isCancelled else { return }
+            artists = a?.items ?? []; albums = b?.items ?? []; songs = d?.items ?? []
         }
     }
 }

@@ -315,6 +315,23 @@ fun MusicLibraryScreen(library: BaseItem, nav: NavHostController) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
+    // Search inside Music: artists, albums and songs, as you type.
+    var query by rememberSaveable { mutableStateOf("") }
+    var foundArtists by remember { mutableStateOf(emptyList<BaseItem>()) }
+    var foundAlbums by remember { mutableStateOf(emptyList<BaseItem>()) }
+    var foundSongs by remember { mutableStateOf(emptyList<BaseItem>()) }
+    val searching = query.trim().length >= 2
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length < 2) { foundArtists = emptyList(); foundAlbums = emptyList(); foundSongs = emptyList(); return@LaunchedEffect }
+        kotlinx.coroutines.delay(300)   // wait for a pause in typing
+        val c = AppState.client ?: return@LaunchedEffect
+        runCatching {
+            foundArtists = c.browse(mapOf("searchTerm" to q, "includeItemTypes" to "MusicArtist", "recursive" to "true", "limit" to "20")).items
+            foundAlbums = c.browse(mapOf("searchTerm" to q, "parentId" to library.id, "includeItemTypes" to "MusicAlbum", "recursive" to "true", "limit" to "30")).items
+            foundSongs = c.browse(mapOf("searchTerm" to q, "parentId" to library.id, "includeItemTypes" to "Audio", "recursive" to "true", "limit" to "60")).items
+        }
+    }
     fun loadMore() {
         val c = AppState.client ?: return
         if (loading || items.size >= total || section == MusicSection.ForYou) return
@@ -335,10 +352,34 @@ fun MusicLibraryScreen(library: BaseItem, nav: NavHostController) {
     }
     LaunchedEffect(section) { loadMore() }
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar(library.name ?: "Music", nav) }) { pad ->
-        LazyVerticalGrid(gridColumns(if (section == MusicSection.Songs) 1000 else if (section == MusicSection.Artists) 110 else 150),
+        LazyVerticalGrid(gridColumns(if (searching) 130 else if (section == MusicSection.Songs) 1000 else if (section == MusicSection.Artists) 110 else 150),
             Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hue.violet.copy(alpha = 0.2f), Hue.night, Hue.night))),
             contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    placeholder = { Text("Search songs, albums, artists") },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear") } },
+                    shape = RoundedCornerShape(14.dp))
+            }
+            if (searching) {
+                if (foundArtists.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Text("Artists", fontWeight = FontWeight.Bold) }
+                    gridItemsIndexed(foundArtists, key = { _, it -> "a" + it.id }) { _, it -> SquareCard(it, { nav.openItem(it) }, width = Dp.Unspecified, circle = true) }
+                }
+                if (foundAlbums.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Text("Albums", fontWeight = FontWeight.Bold) }
+                    gridItemsIndexed(foundAlbums, key = { _, it -> "b" + it.id }) { _, it -> SquareCard(it, { nav.openItem(it) }, width = Dp.Unspecified) }
+                }
+                if (foundSongs.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Text("Songs", fontWeight = FontWeight.Bold) }
+                    gridItemsIndexed(foundSongs, key = { _, it -> "s" + it.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { i, it ->
+                        TrackRow(it, null, showArt = true) { AudioPlayer.play(ctx, foundSongs, i) }
+                    }
+                }
+                return@LazyVerticalGrid
+            }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(MusicSection.entries) { s ->

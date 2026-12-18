@@ -17,9 +17,13 @@ struct MusicLibraryView: View {
     @State private var total = Int.max
     @State private var loading = false
     @State private var error: String?
+    @State private var query = ""
 
     var body: some View {
         ScrollView {
+            if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                MusicSearchResults(library: library, query: query)
+            } else {
             Picker("Show", selection: $section) {
                 ForEach(MusicSection.allCases) { Text($0.rawValue).tag($0) }
             }
@@ -70,9 +74,11 @@ struct MusicLibraryView: View {
                 .padding()
             }
             if loading { ProgressView().padding() }
+            }
         }
         .background(Theme.background)
         .navigationTitle(library.name ?? "Music")
+        .searchable(text: $query, prompt: "Songs, albums, artists")
         .task { if items.isEmpty { await loadMore() } }
         .onChange(of: section) { Task { await reload() } }
     }
@@ -118,6 +124,70 @@ struct MusicLibraryView: View {
         } catch {
             self.error = error.localizedDescription
             total = items.count
+        }
+    }
+}
+
+/// Search inside Music: artists, albums and songs, as you type.
+struct MusicSearchResults: View {
+    @Environment(AppState.self) private var app
+    let library: BaseItem
+    let query: String
+    @State private var artists: [BaseItem] = []
+    @State private var albums: [BaseItem] = []
+    @State private var songs: [BaseItem] = []
+    @State private var searching = false
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 18) {
+            if !artists.isEmpty {
+                Text("Artists").font(.headline).padding(.horizontal)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 14) {
+                        ForEach(artists) { a in
+                            NavigationLink(value: a) { ArtistCard(artist: a).frame(width: 110) }.buttonStyle(CardPressStyle())
+                        }
+                    }.padding(.horizontal)
+                }
+            }
+            if !albums.isEmpty {
+                Text("Albums").font(.headline).padding(.horizontal)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 14) {
+                        ForEach(albums) { a in
+                            NavigationLink(value: a) { AlbumCard(album: a).frame(width: 150) }.buttonStyle(CardPressStyle())
+                        }
+                    }.padding(.horizontal)
+                }
+            }
+            if !songs.isEmpty {
+                Text("Songs").font(.headline).padding(.horizontal)
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
+                        TrackRow(track: song, number: nil, showArt: true) {
+                            AudioPlayer.shared.play(songs, startAt: i, client: app.client)
+                        }
+                    }
+                }
+            }
+            if searching && artists.isEmpty && albums.isEmpty && songs.isEmpty { ProgressView().frame(maxWidth: .infinity).padding() }
+            else if !searching && artists.isEmpty && albums.isEmpty && songs.isEmpty {
+                Text("No music matches “\(query)”.").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+            }
+        }
+        .padding(.vertical)
+        .task(id: query) {
+            try? await Task.sleep(for: .milliseconds(300))   // wait for a pause in typing
+            guard !Task.isCancelled, let c = app.client else { return }
+            searching = true
+            defer { searching = false }
+            let term = query.trimmingCharacters(in: .whitespaces)
+            async let ar = try? c.browse(["searchTerm": term, "includeItemTypes": "MusicArtist", "recursive": "true", "limit": "20"])
+            async let al = try? c.browse(["searchTerm": term, "parentId": library.id, "includeItemTypes": "MusicAlbum", "recursive": "true", "limit": "30"])
+            async let so = try? c.browse(["searchTerm": term, "parentId": library.id, "includeItemTypes": "Audio", "recursive": "true", "limit": "60"])
+            let (a, b, d) = await (ar, al, so)
+            guard !Task.isCancelled else { return }
+            artists = a?.items ?? []; albums = b?.items ?? []; songs = d?.items ?? []
         }
     }
 }

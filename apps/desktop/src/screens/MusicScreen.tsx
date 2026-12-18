@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Mic, X } from 'lucide-react';
+import { Mic, Search, X } from 'lucide-react';
 import { ipc } from '../ipc/bridge';
 import type { BaseItem, DjVoiceSettings } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { GlassSelect } from '../components/GlassSelect';
-import { MusicDetailView, MusicGrid, musicLibraryId, TrackList } from '../components/MusicLibrary';
+import { MusicDetailView, MusicGrid, musicLibraryId, MusicSearchResults, TrackList } from '../components/MusicLibrary';
 import { MusicHome } from '../components/MusicHome';
 
 type Tab = 'home' | 'albums' | 'artists' | 'songs' | 'playlists';
@@ -94,6 +94,8 @@ export function MusicScreen() {
   const { appearance, musicDetail, openMusicDetail } = useAppStore();
   const [tab, setTabState] = useState<Tab>(lastTab);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const searching = query.trim().length >= 2;
   const setTab = (t: Tab) => {
     lastTab = t;
     setTabState(t);
@@ -106,6 +108,18 @@ export function MusicScreen() {
       <div className="hf-page-pad flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-3xl font-extrabold text-[#F4F5F7]">Music</h1>
         <div className="flex items-center gap-2">
+          <label className="glass-control h-9 rounded-full flex items-center gap-2 px-3 text-[#9CA3B2] focus-within:text-[#F4F5F7]">
+            <Search className="w-4 h-4 shrink-0" />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape') { setQuery(''); e.stopPropagation(); } }}
+              placeholder="Search music" aria-label="Search music"
+              className="bg-transparent outline-none text-sm text-[#F4F5F7] placeholder:text-[#9CA3B2] w-40" />
+            {query && (
+              <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="hover:text-[#F4F5F7]">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </label>
           <div className="hf-segmented" role="group" aria-label="Music view">
             {(
               [
@@ -131,6 +145,8 @@ export function MusicScreen() {
 
       {musicDetail ? (
         <div className="hf-page-pad"><MusicDetailView detail={musicDetail} /></div>
+      ) : searching ? (
+        <div className="hf-page-pad"><MusicSearchResults query={query} /></div>
       ) : tab === 'home' ? (
         <MusicHome />
       ) : (

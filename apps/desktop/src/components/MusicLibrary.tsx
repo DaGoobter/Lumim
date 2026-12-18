@@ -278,3 +278,62 @@ export function MusicGrid({ kind }: { kind: 'albums' | 'artists' | 'playlists' }
     </div>
   );
 }
+
+
+/** Search inside Music: artists, albums and songs, as you type. */
+export function MusicSearchResults({ query }: { query: string }) {
+  const { openMusicDetail } = useAppStore();
+  const [res, setRes] = useState<{ artists: BaseItem[]; albums: BaseItem[]; songs: BaseItem[] } | null>(null);
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) { setRes(null); return; }
+    let live = true;
+    const t = setTimeout(async () => {
+      const parentId = (await musicLibraryId().catch(() => undefined)) ?? undefined;
+      const base = { searchTerm: q, recursive: 'true' } as Record<string, string>;
+      const withLib = parentId ? { ...base, parentId } : base;
+      const [a, b, c] = await Promise.all([
+        ipc.browseItems({ ...base, includeItemTypes: 'MusicArtist', limit: '20' }).catch(() => ({ items: [] as BaseItem[] })),
+        ipc.browseItems({ ...withLib, includeItemTypes: 'MusicAlbum', limit: '30' }).catch(() => ({ items: [] as BaseItem[] })),
+        ipc.browseItems({ ...withLib, includeItemTypes: 'Audio', limit: '60' }).catch(() => ({ items: [] as BaseItem[] })),
+      ]);
+      if (live) setRes({ artists: a.items, albums: b.items, songs: c.items });
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [query]);
+  if (query.trim().length < 2) return null;
+  if (res === null) return <div className="py-16 text-center text-xs text-[#9CA3B2]">Searching your music…</div>;
+  if (!res.artists.length && !res.albums.length && !res.songs.length)
+    return <div className="py-16 text-center text-sm text-[#9CA3B2]">No music matches “{query.trim()}”.</div>;
+  const grid = { gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' };
+  return (
+    <div className="space-y-7">
+      {res.artists.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold text-[#F4F5F7]">Artists</h2>
+          <div className="grid gap-5" style={grid}>
+            {res.artists.map((it) => <Tile key={it.id} item={it} round onOpen={() => openMusicDetail({ kind: 'artist', id: it.id, item: it })} />)}
+          </div>
+        </section>
+      )}
+      {res.albums.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold text-[#F4F5F7]">Albums</h2>
+          <div className="grid gap-5" style={grid}>
+            {res.albums.map((it) => (
+              <Tile key={it.id} item={it} subtitle={it.albumArtist}
+                onOpen={() => openMusicDetail({ kind: 'album', id: it.id, item: it })}
+                onPlay={() => ipc.getAlbumTracks(it.id).then((t) => ipc.audioPlayTracks(t, 0)).catch(() => {})} />
+            ))}
+          </div>
+        </section>
+      )}
+      {res.songs.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold text-[#F4F5F7]">Songs</h2>
+          <TrackList tracks={res.songs} showArt numbered={false} />
+        </section>
+      )}
+    </div>
+  );
+}
