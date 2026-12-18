@@ -292,6 +292,8 @@ struct SettingsView: View {
                 Text("Your defaults for everything you watch, on all your devices. Change them for one show in the player and Huefin remembers it.")
             }
 
+            MusicStreamingSection()
+
             Section {
                 Toggle("Brightness slider (left side)", isOn: $app.showBrightnessSlider)
                 Toggle("Volume slider (right side)", isOn: $app.showVolumeSlider)
@@ -557,6 +559,37 @@ struct SettingsView: View {
 }
 
 /// Settings → Subtitles: how subtitles look, with a live preview.
+/// Music quality on Wi‑Fi and cellular, and the songs Huefin keeps on the phone for dead zones.
+struct MusicStreamingSection: View {
+    @Bindable private var music = MusicStreaming.shared
+    private let cache = MusicCache.shared
+
+    var body: some View {
+        Section {
+            Picker("On Wi‑Fi", selection: $music.wifiQuality) { options }
+            Picker("On cellular", selection: $music.cellularQuality) { options }
+            Toggle("Save favorites & most played", isOn: $music.smartCache)
+            Picker("Space for saved music", selection: $music.cacheLimitMB) {
+                ForEach([500, 1024, 2048, 5120, 10240], id: \.self) { mb in
+                    Text(mb < 1024 ? "\(mb) MB" : "\(mb / 1024) GB").tag(mb)
+                }
+            }
+            LabeledContent("Saved now", value: ByteCountFormatter.string(fromByteCount: cache.usedBytes, countStyle: .file))
+            Button("Clear saved music", role: .destructive) { cache.clear() }
+        } header: {
+            Text("Music")
+        } footer: {
+            Text("Automatic matches your signal. The next few songs save as you listen, so music keeps playing through dead zones. Favorites save on Wi‑Fi only.")
+        }
+    }
+
+    @ViewBuilder private var options: some View {
+        ForEach(MusicQuality.allCases) { q in
+            Text(q.kbps.map { "\(q.label) (\($0) kbps)" } ?? q.label).tag(q)
+        }
+    }
+}
+
 struct SubtitleStyleSection: View {
     @AppStorage(SubtitleStyle.keys.size) private var size = "medium"
     @AppStorage(SubtitleStyle.keys.color) private var color = "white"

@@ -82,6 +82,7 @@ final class AppState {
             await MainActor.run {
                 guard let self else { return }
                 self.measuredBitrate = Int(speed)
+                MusicStreaming.shared.measuredBitrate = Int(speed)
                 self.lastSpeedTest = Date()
                 self.speedStatus = Self.describe(bitrate: Int(speed))
             }
@@ -232,6 +233,13 @@ final class AppState {
         if let c = client { let key = s.key; Task { await ProfileLock.refreshLimit(client: c, account: key) } }
         // Back online: resume queued downloads and push any offline watch progress.
         if let client { DownloadManager.shared.attach(client: client) }
+        // Music: keep the player on the working address, let it ask for a re-check when the signal struggles,
+        // and (on Wi‑Fi) save favorites and most-played songs for later.
+        if let client {
+            AudioPlayer.shared.updateClient(client)
+            AudioPlayer.shared.onNeedRoute = { [weak self] in Task { await self?.refreshRoute() } }
+            MusicCache.shared.smartFill(client: client)
+        }
 
         // The first local connection triggers iOS's "Local Network" permission prompt and may time out
         // while it's on screen, so check once more shortly after.

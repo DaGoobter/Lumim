@@ -35,6 +35,12 @@ final class AudioPlayer {
     private(set) var station: Station?
     /// What the DJ said for the current set (shown on Now Playing).
     private(set) var djLine: String?
+    /// How the current song is being heard when it isn't the untouched original (nil = original quality).
+    private(set) var playingQuality: MusicQuality?
+    /// The current song plays from a copy saved on this device.
+    private(set) var playingSaved = false
+    /// A short note when the connection is struggling ("Reconnecting…", "Offline · playing saved songs").
+    private(set) var connectionNote: String?
     var showNowPlaying = false
 
     enum RepeatMode { case off, all, one }
@@ -62,6 +68,16 @@ final class AudioPlayer {
     @ObservationIgnored private var refilling = false
     @ObservationIgnored private var djSpeaking = false
     @ObservationIgnored private var fadeTask: Task<Void, Never>?
+    /// The current song is coming over the network (not a file on this device).
+    @ObservationIgnored private var streaming = false
+    @ObservationIgnored private var stallStart: Date?
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var retryDelay: Double = 2
+    @ObservationIgnored private var steadySince = Date()
+    @ObservationIgnored private var currentFile: URL?
+    @ObservationIgnored private var lastRouteCheck = Date.distantPast
+    /// Asks the app to re-check which server address works (home or away).
+    @ObservationIgnored var onNeedRoute: (() -> Void)?
 
     private init() {
         player.automaticallyWaitsToMinimizeStalling = true
@@ -78,6 +94,23 @@ final class AudioPlayer {
                 await self.advance()
             }
         }
+        NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification,
+                                               object: nil, queue: .main) { [weak self] note in
+            let item = note.object as? AVPlayerItem
+            Task { @MainActor [weak self] in
+                guard let self, item === self.player.currentItem else { return }
+                self.recover()
+            }
+        }
+        // Signal back: carry on right away instead of waiting for the next retry.
+        MusicStreaming.shared.onBackOnline = { [weak self] in
+            Task { @MainActor [weak self] in self?.retryNow() }
+        }
+    }
+
+    /// The app found a better server address (or signed in again): use it for what comes next.
+    func updateClient(_ client: JellyfinClient) {
+        self.client = client
     }
 
     func setDJVoice(_ on: Bool) {
@@ -255,6 +288,9 @@ final class AudioPlayer {
         guard current != nil else { return }
         Task { await report(stopped: true) }
         stopSpeech()
+        retryTask?.cancel()
+        retryTask = nil
+        connectionNote = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         queue = []
@@ -281,7 +317,13 @@ final class AudioPlayer {
             return
         }
         if index + 1 < queue.count {
-            index += 1
+            // No signal: skip ahead to the next song that's saved on this device.
+            if !MusicStreaming.shared.isOnline, let saved = nextSavedIndex(after: index), saved != index + 1 {
+                index = saved
+                connectionNote = "Offline · playing saved songs"
+            } else {
+                index += 1
+            }
             loadCurrent(startAt: 0)
         } else {
             player.pause()
@@ -300,26 +342,56 @@ final class AudioPlayer {
         queue.append(contentsOf: more)
     }
 
-    private func loadCurrent(startAt seconds: Double, allowIntro: Bool = true) {
+    /// Starts the current queue entry. `resume` picks the song back up after a connection problem (same spot,
+    /// no DJ, no new "started playing" report).
+    private func loadCurrent(startAt seconds: Double, allowIntro: Bool = true, resume: Bool = false) {
         guard queue.indices.contains(index) else { return }
         let entry = queue[index]
         let item = entry.item
         playedIds.insert(item.id)
+        retryTask?.cancel()
+        retryTask = nil
+        stallStart = nil
+        let net = MusicStreaming.shared
         let asset: AVURLAsset
+        currentFile = nil
         if let local = DownloadManager.shared.localFile(for: item.id) {
             asset = AVURLAsset(url: local)                       // downloaded: plays offline
+            streaming = false
+            playingSaved = true
+            playingQuality = nil
+        } else if !item.isAudiobook, let saved = MusicCache.shared.playable(item.id) {
+            asset = AVURLAsset(url: saved.url)                   // saved ahead of time: no signal needed
+            currentFile = saved.url
+            streaming = false
+            playingSaved = true
+            playingQuality = saved.quality == .lossless ? nil : saved.quality
         } else if let client {
-            asset = AVURLAsset(url: client.audioURL(itemId: item.id), options: [
+            // Audiobooks stay untouched (long files, exact resume points); music follows the quality settings.
+            let quality: MusicQuality = item.isAudiobook ? .lossless : net.quality
+            asset = AVURLAsset(url: net.streamURL(client: client, itemId: item.id, quality: quality), options: [
                 "AVURLAssetHTTPHeaderFieldsKey": ["Authorization": client.authorizationHeader],
             ])
+            streaming = true
+            playingSaved = false
+            playingQuality = quality == .lossless ? nil : quality
         } else {
             return
         }
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.audioTimePitchAlgorithm = .timeDomain   // natural voice at 1.5×/2×
+        // Hold more music in memory on the go, so short dead zones pass unnoticed.
+        playerItem.preferredForwardBufferDuration = net.onCellular ? 60 : 0
         player.replaceCurrentItem(with: playerItem)
         if seconds > 1 { player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
         currentTime = seconds
+        prepareAhead()
+        if resume {
+            player.playImmediately(atRate: rate)
+            tick()
+            return
+        }
+        connectionNote = net.isOnline ? nil : connectionNote
         duration = item.runTimeTicks.map { Double($0) / 10_000_000 } ?? 0
         artwork = nil
         if commandsInstalled { refreshCommandAvailability() }
@@ -356,6 +428,122 @@ final class AudioPlayer {
         Task { await refillIfNeeded() }
     }
 
+    // MARK: Bad signal
+
+    /// Save the next few songs (and this one, if it's streaming) so they play even without signal.
+    private func prepareAhead() {
+        guard let client, !isAudiobook else { return }
+        let ahead = upcoming.prefix(3).map(\.item)
+        MusicCache.shared.keep = Set(([current].compactMap { $0 } + ahead).map(\.id))
+        let list = (streaming ? [current].compactMap { $0 } : []) + ahead
+        if !list.isEmpty { MusicCache.shared.loadAhead(list, client: client) }
+    }
+
+    /// The next queue entry after `i` that's saved on this device, if any.
+    private func nextSavedIndex(after i: Int) -> Int? {
+        guard i + 1 < queue.count else { return nil }
+        return queue.indices[(i + 1)...].first { j in
+            let id = queue[j].item.id
+            return DownloadManager.shared.localFile(for: id) != nil || MusicCache.shared.saved(id) != nil
+        }
+    }
+
+    /// The song stopped or stalled because of the connection: switch to a saved copy, a lighter stream, a working
+    /// address or the next saved song, and pick up from the same spot.
+    private func recover() {
+        guard let item = current, retryTask == nil else { return }
+        let net = MusicStreaming.shared
+        let spot = currentTime
+        // A saved copy that won't play (a format this device can't handle): drop it and stream instead.
+        if let file = currentFile, player.currentItem?.status == .failed {
+            MusicCache.shared.discard(file)
+            loadCurrent(startAt: spot, allowIntro: false, resume: true)
+            return
+        }
+        // A converted stream the server couldn't send as HLS: use a plain stream from now on.
+        if streaming, playingQuality != nil, player.currentItem?.status == .failed, net.isOnline, net.hlsWorks {
+            net.hlsWorks = false
+            loadCurrent(startAt: spot, allowIntro: false, resume: true)
+            return
+        }
+        // A copy finished saving in the meantime: carry on from it.
+        if streaming, !item.isAudiobook, MusicCache.shared.saved(item.id) != nil {
+            loadCurrent(startAt: spot, allowIntro: false, resume: true)
+            return
+        }
+        if !net.isOnline {
+            if let next = nextSavedIndex(after: index) {
+                connectionNote = "Offline · playing saved songs"
+                Task { await report(stopped: true) }
+                index = next
+                loadCurrent(startAt: 0, allowIntro: false)
+            } else {
+                connectionNote = "No connection · will carry on when it's back"
+                player.pause()
+                scheduleRetry(at: spot)
+            }
+            return
+        }
+        if !item.isAudiobook, net.stepDownForWeakSignal() {
+            connectionNote = "Weak signal · lighter stream"
+            retryDelay = 0.5
+        } else {
+            connectionNote = "Reconnecting…"
+        }
+        // Maybe the other server address works better from here (at most every 30 seconds).
+        if Date().timeIntervalSince(lastRouteCheck) > 30 {
+            lastRouteCheck = Date()
+            onNeedRoute?()
+        }
+        scheduleRetry(at: spot)
+    }
+
+    private func scheduleRetry(at spot: Double) {
+        let delay = retryDelay
+        retryDelay = min(max(retryDelay * 2, 2), 30)
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            self.retryTask = nil
+            self.loadCurrent(startAt: spot, allowIntro: false, resume: true)
+        }
+    }
+
+    /// The connection is back: retry now rather than at the next scheduled attempt.
+    private func retryNow() {
+        guard retryTask != nil, current != nil else { return }
+        retryTask?.cancel()
+        retryTask = nil
+        retryDelay = 2
+        loadCurrent(startAt: currentTime, allowIntro: false, resume: true)
+    }
+
+    /// Called twice a second: notices a song that failed or has been stuck buffering.
+    private func watchConnection() {
+        guard current != nil else { return }
+        if player.currentItem?.status == .failed { recover(); return }
+        switch player.timeControlStatus {
+        case .waitingToPlayAtSpecifiedRate where streaming:
+            if let since = stallStart {
+                if Date().timeIntervalSince(since) > 8 { stallStart = nil; recover() }
+            } else {
+                stallStart = Date()
+            }
+        case .playing:
+            stallStart = nil
+            if retryTask == nil, connectionNote != nil, MusicStreaming.shared.isOnline { connectionNote = nil }
+            retryDelay = 2
+            // Five quiet minutes: try a step better again.
+            if Date().timeIntervalSince(steadySince) > 300 {
+                steadySince = Date()
+                MusicStreaming.shared.signalSteady()
+            }
+        default:
+            stallStart = nil
+        }
+        if player.timeControlStatus != .playing && stallStart == nil { steadySince = Date() }
+    }
+
     // MARK: DJ voice
 
     private func stopSpeech() {
@@ -382,6 +570,7 @@ final class AudioPlayer {
         if t.isFinite { currentTime = t }
         if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { duration = d }
         isPlaying = player.timeControlStatus != .paused
+        watchConnection()
         updateNowPlaying()
         if Date().timeIntervalSince(lastReport) > 10, isPlaying { Task { await report() } }
     }

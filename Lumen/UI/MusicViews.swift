@@ -526,7 +526,27 @@ struct NowPlayingView: View {
                     Spacer()
                     heart(item, size: 24)
                 }
-                if let quality { qualityBadges(quality) }
+                if let q = audio.playingQuality, let kbps = q.kbps {
+                    // Not the original file right now: say what's playing and whether it's saved on the phone.
+                    HStack(spacing: 8) {
+                        Text("\(kbps) KBPS").font(.sora(.caption2).weight(.heavy)).tracking(0.6)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.5), lineWidth: 1.5))
+                        Text(audio.playingSaved ? "Saved on this phone" : "Streaming · \(q.label)")
+                            .font(.sora(.caption2).weight(.bold))
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .accessibilityElement(children: .combine)
+                } else if let quality {
+                    qualityBadges(quality)
+                }
+                if let note = audio.connectionNote {
+                    Label(note, systemImage: "wifi.exclamationmark")
+                        .font(.sora(.caption).weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .transition(.opacity)
+                }
                 if let line = audio.djLine {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "mic.fill").font(.system(size: 12, weight: .bold))
@@ -541,6 +561,7 @@ struct NowPlayingView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.4), value: audio.djLine)
+            .animation(.easeInOut(duration: 0.3), value: audio.connectionNote)
             .padding(.horizontal, 24)
             .padding(.top, 24)
             Spacer(minLength: 16)
