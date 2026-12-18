@@ -57,7 +57,7 @@
                     <div class="fieldDescription">Recently spoken lines are kept on disk so repeats play instantly.</div>
                 </div>
                 <h2 class="sectionTitle" style="margin-top:2em">Requests (Seerr)</h2>
-                <div class="fieldDescription" style="margin-bottom:1em">Connect Seerr (Jellyseerr) here once and everyone signed in to Huefin can request movies and shows with no second sign-in. People who aren't in Seerr yet are added from Jellyfin automatically, and Seerr still decides what each person may do. The API key stays on this server.</div>
+                <div class="fieldDescription" style="margin-bottom:1em">Everyone signed in to Jellyfin can request movies and shows in Huefin with no Seerr sign-in. Every Jellyfin user is added to Seerr automatically. If Seerr is already connected in the Jellyfin Enhanced plugin, leave these empty.</div>
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="SeerrAddress">Seerr address</label>
                     <input id="SeerrAddress" name="SeerrAddress" type="text" is="emby-input" placeholder="http://localhost:5055" />
@@ -66,7 +66,7 @@
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="SeerrApiKey">Seerr API key</label>
                     <input id="SeerrApiKey" name="SeerrApiKey" type="password" is="emby-input" autocomplete="off" />
-                    <div class="fieldDescription">In Seerr: Settings → General → API Key.</div>
+                    <div class="fieldDescription">In Seerr: Settings → General → API Key. Empty uses Jellyfin Enhanced's.</div>
                 </div>
                 <div id="hdjSeerrStatus" class="fieldDescription" style="margin:0 0 2em;"></div>
                 <div>
