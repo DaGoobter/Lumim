@@ -52,12 +52,21 @@ public sealed class SeerrAutoImport : IHostedService, IDisposable
         });
     }
 
+    /// <summary>Every Jellyfin user's id. Jellyfin 10.11 renamed this along the way, so ask for whichever exists.</summary>
+    private IEnumerable<Guid> AllUserIds()
+    {
+        var t = users.GetType();
+        if (t.GetMethod("GetUsersIds", Type.EmptyTypes)?.Invoke(users, null) is IEnumerable<Guid> a) { return a; }
+        if (t.GetProperty("UsersIds")?.GetValue(users) is IEnumerable<Guid> b) { return b; }
+        return Array.Empty<Guid>();
+    }
+
     private async Task SweepAsync()
     {
         if (SeerrBridge.Key is null) { return; }
         try
         {
-            var ids = users.Users.Select(u => u.Id.ToString("N")).ToList();
+            var ids = AllUserIds().Select(u => u.ToString("N")).ToList();
             await SeerrBridge.EnsureUsers(ids, log).ConfigureAwait(false);
         }
         catch (Exception ex) { log.LogWarning(ex, "Huefin DJ: Seerr user sweep failed"); }
