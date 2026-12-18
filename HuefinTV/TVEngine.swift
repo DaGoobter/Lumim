@@ -19,10 +19,29 @@ enum EngineMenus {
     static let buttons: [(title: String, symbol: String)] = [("Subtitles", "captions.bubble"), ("Audio", "speaker.wave.2"),
                                                              ("Speed & report", "gauge.with.dots.needle.67percent"), ("Subtitle timing", "timer"),
                                                              ("Sleep timer", "moon.zzz")]
-    /// Episodes get one more button: previous / next episode and the season's episodes.
+    /// Episodes get one more button: the season's episodes.
     static let episodesButton = (title: "Episodes", symbol: "list.bullet")
+    /// Button ids that do something straight away instead of opening a pop-up.
+    static let previousID = 10, nextID = 11
+    /// What each button in the row is, left to right: ⏮ Previous and ⏭ Next episode (when there is one), then the
+    /// pop-up buttons (their id is the pop-up's number).
+    @MainActor static func slots(_ m: EnginePlayerModel) -> [Int] {
+        guard m.item.type == "Episode" else { return Array(buttons.indices) }
+        var ids: [Int] = []
+        if m.extras.previous != nil { ids.append(previousID) }
+        if m.nextEpisode != nil { ids.append(nextID) }
+        return ids + Array(buttons.indices) + [5]
+    }
+    static func info(_ id: Int) -> (title: String, symbol: String) {
+        switch id {
+        case previousID: return ("Previous episode", "backward.end.fill")
+        case nextID: return ("Next episode", "forward.end.fill")
+        case 5: return episodesButton
+        default: return buttons[id]
+        }
+    }
     @MainActor static func visibleButtons(_ m: EnginePlayerModel) -> [(title: String, symbol: String)] {
-        m.item.type == "Episode" ? buttons + [episodesButton] : buttons
+        slots(m).map(info)
     }
     /// The Episodes pop-up: Previous episode, Next episode, then the season. Each row knows what it plays.
     @MainActor static func episodeRows(_ m: EnginePlayerModel) -> [(name: String, on: Bool, play: BaseItem?, next: Bool)] {
@@ -412,8 +431,21 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
             reveal(); return
         }
         if let b = ui.button, ui.showControls {
-            ui.menu = b
-            ui.row = b == 3 ? 3 : (EngineMenus.options(b, model).firstIndex(where: \.on) ?? 0)
+            let ids = EngineMenus.slots(model)
+            guard ids.indices.contains(b) else { ui.button = nil; reveal(); return }
+            let id = ids[b]
+            if id == EngineMenus.previousID, let prev = model.extras.previous {
+                ui.button = nil
+                Task { await model.playEpisode(prev, startTicks: EpisodeExtras.resumeTicks(prev)) }
+                reveal(); return
+            }
+            if id == EngineMenus.nextID {
+                ui.button = nil
+                Task { await model.playNextEpisode() }
+                reveal(); return
+            }
+            ui.menu = id
+            ui.row = id == 3 ? 3 : (EngineMenus.options(id, model).firstIndex(where: \.on) ?? 0)
             hideTask?.cancel(); return
         }
         if model.upNextCountdown != nil { Task { await model.playNextEpisode() } }
@@ -576,8 +608,10 @@ private struct EngineOverlay: View {
                     Spacer()
                     HStack(spacing: 10) {
                         let buttons = EngineMenus.visibleButtons(m)
+                        let ids = EngineMenus.slots(m)
                         ForEach(buttons.indices, id: \.self) { i in
                             let on = ui.button == i
+                            let id = ids.indices.contains(i) ? ids[i] : -1
                             Image(systemName: buttons[i].symbol)
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(on ? Color.black : Color.white.opacity(0.9))
@@ -585,7 +619,7 @@ private struct EngineOverlay: View {
                                 .background(on ? Color.white : Color.white.opacity(0.14), in: Circle())
                                 .scaleEffect(on ? 1.1 : 1)
                                 .overlay(alignment: .bottomTrailing) {
-                                    if ui.menu == i { menuCard(i, m).fixedSize().offset(y: -62) }
+                                    if ui.menu == id { menuCard(id, m).fixedSize().offset(y: -62) }
                                 }
                         }
                     }
@@ -598,7 +632,7 @@ private struct EngineOverlay: View {
                     if ui.scrubTime != nil {
                         Text("Click to jump · Back to cancel").foregroundStyle(.tertiary)
                         Spacer()
-                    } else if let b = ui.button, ui.menu == nil {
+                    } else if let b = ui.button, ui.menu == nil, EngineMenus.visibleButtons(m).indices.contains(b) {
                         Text(EngineMenus.visibleButtons(m)[b].title).foregroundStyle(.secondary)
                         Spacer()
                     }

@@ -23,6 +23,8 @@ final class PlayerModel {
     private(set) var currentTime: Double = 0
     @ObservationIgnored var onClose: (() -> Void)?
     @ObservationIgnored var onActionsChanged: (() -> Void)?
+    /// Paused: the player shows ⏮ Previous / ⏭ Next episode as buttons on screen.
+    @ObservationIgnored var pausedForActions = false
     /// The video is ready: the screen can put Apple's player up.
     @ObservationIgnored var onReadyForPicture: (() -> Void)?
     @ObservationIgnored var playerOnScreen: (() -> Bool)?
@@ -152,6 +154,10 @@ final class PlayerModel {
             }.store(in: &cancellables)
         player.publisher(for: \.timeControlStatus).sink { [weak self] _ in
             Task { @MainActor in
+                if let self {
+                    let paused = self.player.timeControlStatus == .paused
+                    if paused != self.pausedForActions { self.pausedForActions = paused; self.onActionsChanged?() }
+                }
                 self?.updatePausedInfo()
                 await self?.report("Sessions/Playing/Progress", force: true)
             }
@@ -760,24 +766,39 @@ struct TVPlayerView: UIViewControllerRepresentable {
             actions.append(UIAction(title: "Next Episode · \(next.episodeLabel ?? next.name ?? "")", image: UIImage(systemName: "forward.end.fill")) { _ in
                 Task { await model.playNext() }
             })
+        } else if model.pausedForActions, model.item.type == "Episode", !model.isLive, model.activeSkip == nil {
+            // Paused on an episode: Previous / Next episode as buttons on screen, where they're easy to find.
+            if let prev = model.extras.previous {
+                actions.append(UIAction(title: "Previous Episode", image: UIImage(systemName: "backward.end.fill")) { _ in
+                    Task { await model.playEpisode(prev) }
+                })
+            }
+            if model.nextEpisode != nil {
+                actions.append(UIAction(title: "Next Episode", image: UIImage(systemName: "forward.end.fill")) { _ in
+                    Task { await model.playNext() }
+                })
+            }
         }
         vc.contextualActions = actions
-        vc.transportBarCustomMenuItems = episodeMenus() + subtitleMenus() + reactionMenu() + [sleepMenu()] + [
-            UIAction(title: "Send a playback report", image: UIImage(systemName: "paperplane")) { [weak vc] _ in
-                let m = vc?.view.window?.avDisplayManager
-                let item = model.player.currentItem
-                var info = "Apple's player · TV refresh \(UIScreen.main.maximumFramesPerSecond) Hz · Match Content \(m?.isDisplayCriteriaMatchingEnabled == true ? "on" : "off")"
-                if let c = m?.preferredDisplayCriteria { info += " · asked the TV for a matching mode (\(c))" }
-                else { info += " · asked the TV for nothing (no frame-rate switch)" }
-                if let item {
-                    info += " · picture \(Int(item.presentationSize.width))×\(Int(item.presentationSize.height))"
-                    if let ev = item.accessLog()?.events.last {
-                        info += String(format: " · dropped frames %d · stream %.1f Mbps", ev.numberOfDroppedVideoFrames, ev.indicatedBitrate / 1_000_000)
-                    }
+        let report = UIAction(title: "Send a playback report", image: UIImage(systemName: "paperplane")) { [weak vc] _ in
+            let m = vc?.view.window?.avDisplayManager
+            let item = model.player.currentItem
+            var info = "Apple's player · TV refresh \(UIScreen.main.maximumFramesPerSecond) Hz · Match Content \(m?.isDisplayCriteriaMatchingEnabled == true ? "on" : "off")"
+            if let c = m?.preferredDisplayCriteria { info += " · asked the TV for a matching mode (\(c))" }
+            else { info += " · asked the TV for nothing (no frame-rate switch)" }
+            if let item {
+                info += " · picture \(Int(item.presentationSize.width))×\(Int(item.presentationSize.height))"
+                if let ev = item.accessLog()?.events.last {
+                    info += String(format: " · dropped frames %d · stream %.1f Mbps", ev.numberOfDroppedVideoFrames, ev.indicatedBitrate / 1_000_000)
                 }
-                model.sendReport(info)
             }
-        ]
+            model.sendReport(info)
+        }
+        // Previous / Next episode come first so they're always in view; the rarely used extras share one "More" menu,
+        // because tvOS hides buttons when the bar gets crowded.
+        let more = UIMenu(title: "More", image: UIImage(systemName: "ellipsis.circle"),
+                          children: reactionMenu() + [sleepMenu(), report])
+        vc.transportBarCustomMenuItems = episodeMenus() + subtitleMenus() + [more]
     }
 
     /// Episodes: previous and next episode buttons, and the season's episodes to pick from.

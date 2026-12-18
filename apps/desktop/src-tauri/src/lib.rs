@@ -264,6 +264,7 @@ pub fn run() {
             commands::player::player_toggle_passthrough,
             commands::player::player_set_sleep_timer,
             commands::player::player_dismiss_still_watching,
+            commands::player::player_user_activity,
             commands::player::player_skip_segment,
             commands::player::player_play_next_episode,
             commands::player::player_play_previous_episode,

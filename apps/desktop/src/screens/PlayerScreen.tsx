@@ -151,8 +151,15 @@ export function PlayerScreen({
     volumeTimerRef.current = setTimeout(() => setVolumeToast(null), 1150);
   };
 
+  const lastActivityRef = useRef(0);
   const resetIdleTimer = () => {
     setHudVisible(true);
+    // Tell the player someone's here (at most every 20 s), so "Are you still watching?" doesn't ask.
+    const now = Date.now();
+    if (now - lastActivityRef.current > 20_000) {
+      lastActivityRef.current = now;
+      ipc.playerUserActivity().catch(() => {});
+    }
     if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
     const paused = !!player?.isPaused;
     idleTimerRef.current = setTimeout(() => {

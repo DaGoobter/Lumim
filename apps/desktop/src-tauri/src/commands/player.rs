@@ -180,6 +180,13 @@ pub async fn player_set_sleep_timer(
     Ok(())
 }
 
+/// Someone moved the mouse, clicked or pressed a key in the player: resets "Are you still watching?".
+#[tauri::command]
+pub async fn player_user_activity(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
+    core.video.note_user_input().await;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn player_dismiss_still_watching(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
     core.video.dismiss_still_watching().await;

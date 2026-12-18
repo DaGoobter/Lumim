@@ -719,6 +719,7 @@ export const ipc = {
   playerTogglePassthrough: () => call<void>('player_toggle_passthrough'),
   playerSetSleepTimer: (mins: number | null) => call<void>('player_set_sleep_timer', { mins }),
   playerDismissStillWatching: () => call<void>('player_dismiss_still_watching'),
+  playerUserActivity: () => call<void>('player_user_activity'),
   playerSkipSegment: () => call<void>('player_skip_segment'),
   playerPlayNextEpisode: () => call<void>('player_play_next_episode'),
   playerPlayPreviousEpisode: () => call<void>('player_play_previous_episode'),

@@ -22,7 +22,10 @@ use crate::player::mpv_ffi::{
 };
 use crate::state::prefs::{PrefsStore, keys};
 
+/// "Are you still watching?" only asks after this many episodes started on their own in a row...
 pub const STILL_WATCHING_EPISODES: i32 = 3;
+/// ...and this long without anyone touching the player (no key, click, mouse or remote).
+pub const STILL_WATCHING_IDLE_SECS: u64 = 2 * 3600;
 pub const STILL_WATCHING_LIVE_SECS: u64 = 3 * 3600;
 pub const STILL_WATCHING_PROMPT_SECS: u64 = 60;
 const PREFETCH_DEDUP_SECS: u64 = 60;
@@ -112,8 +115,12 @@ struct InnerVideoState {
     up_next_item: Option<BaseItem>,
     previous_item: Option<BaseItem>,
     sleep_deadline: Option<Instant>,
+    /// Episodes that started by themselves (autoplay) since someone last touched the player.
     episodes_since_confirm: i32,
+    /// When someone last touched the player (key, click, mouse, remote) or started something themselves.
     session_started_at: Option<Instant>,
+    /// The next start is autoplay at the end of an episode, not someone's pick.
+    autoplay_next: bool,
     still_watching_since: Option<Instant>,
     is_direct_play: bool,
     playback_method: String,
@@ -544,12 +551,19 @@ impl VideoController {
 
         {
             let mut st = self.state.write().await;
-            let ep_inc = if st.active && item.item_type.as_deref() == Some("Episode") {
+            // Only episodes that start by themselves count toward "Are you still watching?". Picking one yourself
+            // (Next / Previous / an episode from the list) shows you're there, so the count and the clock start over.
+            let automatic = std::mem::take(&mut st.autoplay_next);
+            let ep_inc = if automatic && st.active && item.item_type.as_deref() == Some("Episode") {
                 st.episodes_since_confirm + 1
             } else {
                 0
             };
-            let started = st.session_started_at.unwrap_or_else(Instant::now);
+            let started = if automatic {
+                st.session_started_at.unwrap_or_else(Instant::now)
+            } else {
+                Instant::now()
+            };
 
             st.active = true;
             st.item = Some(item.clone());
@@ -1101,6 +1115,17 @@ impl VideoController {
         self.emit_snapshot().await;
     }
 
+    /// Someone touched the player (key, click, mouse move, remote button): they're watching, so the
+    /// "Are you still watching?" count and clock start over. Doesn't answer a question already on screen.
+    pub async fn note_user_input(&self) {
+        let mut st = self.state.write().await;
+        if st.still_watching_since.is_some() {
+            return;
+        }
+        st.episodes_since_confirm = 0;
+        st.session_started_at = Some(Instant::now());
+    }
+
     pub async fn dismiss_still_watching(&self) {
         {
             let mut st = self.state.write().await;
@@ -1430,7 +1455,9 @@ impl VideoController {
                     }
 
                     // Still Watching threshold
-                    let triggered = st.episodes_since_confirm >= STILL_WATCHING_EPISODES
+                    let idle_secs = st.session_started_at.map_or(0, |s| s.elapsed().as_secs());
+                    let triggered = (st.episodes_since_confirm >= STILL_WATCHING_EPISODES
+                        && idle_secs >= STILL_WATCHING_IDLE_SECS)
                         || (st.is_live
                             && st.session_started_at.is_some_and(|s| {
                                 s.elapsed().as_secs() >= STILL_WATCHING_LIVE_SECS
@@ -1528,6 +1555,7 @@ impl VideoController {
                 if ended {
                     let has_next = this.state.read().await.up_next_item.is_some();
                     if has_next {
+                        this.state.write().await.autoplay_next = true;
                         let _ = this.play_next_episode().await;
                     } else {
                         this.stop().await;
