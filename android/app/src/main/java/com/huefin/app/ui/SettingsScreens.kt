@@ -191,6 +191,7 @@ fun SettingsScreen(nav: NavHostController) {
                 FormPicker("Jump forward", Prefs.skipForward, listOf(5, 10, 15, 30).map { it to "$it seconds" }) { set(Prefs.Keys.forward, it) }
             }
         }
+        item { MusicStreamingSection() }
         item { DJVoiceSection() }
         item {
             val caps = remember { DeviceProfile.capabilities(ctx) }
@@ -225,6 +226,24 @@ fun SettingsScreen(nav: NavHostController) {
     }
     if (showAdd) Dialog({ showAdd = false }, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Hue.night) { LoginScreen(adding = true) { showAdd = false } }
+    }
+}
+
+/** Music quality on Wi‑Fi and mobile data, and the songs Huefin keeps on the phone for dead zones. */
+@Composable
+private fun MusicStreamingSection() {
+    val music = com.huefin.app.playback.MusicStreaming
+    val cache = com.huefin.app.playback.MusicCache
+    val qualities = com.huefin.app.playback.MusicQuality.entries.map { it to it.optionLabel }
+    LaunchedEffect(Unit) { cache.refreshSize() }
+    FormSection("Music", "Automatic matches your signal. The next few songs save as you listen, so music keeps playing through dead zones. Favorites save on Wi‑Fi only.") {
+        FormPicker("On Wi‑Fi", music.wifiQuality, qualities) { music.wifiQuality = it; music.save() }; FormDivider()
+        FormPicker("On mobile data", music.cellularQuality, qualities) { music.cellularQuality = it; music.save() }; FormDivider()
+        FormToggle("Save favorites & most played", music.smartCache) { music.smartCache = it; music.save() }; FormDivider()
+        FormPicker("Space for saved music", music.cacheLimitMb, listOf(500, 1024, 2048, 5120, 10240).map { it to if (it < 1024) "$it MB" else "${it / 1024} GB" }) {
+            music.cacheLimitMb = it; music.save() }; FormDivider()
+        FormRow("Saved now", value = android.text.format.Formatter.formatShortFileSize(LocalContext.current, cache.usedBytes)); FormDivider()
+        FormRow("Clear saved music", titleColor = Hue.coral, onClick = { cache.clear() })
     }
 }
 

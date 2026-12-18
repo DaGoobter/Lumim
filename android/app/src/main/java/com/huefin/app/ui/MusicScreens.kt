@@ -220,6 +220,14 @@ private fun Artwork(item: BaseItem, modifier: Modifier = Modifier) {
 private fun ArtworkSquare(item: BaseItem, modifier: Modifier) {
     Box(modifier) {
         RemoteImage(AppState.client?.albumArtURL(item, 900), Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)))
+        // Connection trouble, or what's playing when it isn't the original file (e.g. "128 kbps · saved on this phone").
+        val note = AudioPlayer.connectionNote ?: AudioPlayer.playingQuality?.kbps?.let {
+            "$it kbps · " + if (AudioPlayer.playingSaved) "saved on this phone" else "streaming"
+        }
+        AnimatedVisibility(note != null, Modifier.align(Alignment.TopStart)) {
+            Text(note ?: "", Modifier.padding(12.dp).clip(RoundedCornerShape(10.dp)).background(Hue.ink.copy(alpha = 0.78f))
+                .padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium, color = Color.White)
+        }
         AnimatedVisibility(AudioPlayer.djLine != null, Modifier.align(Alignment.BottomCenter)) {
             Row(Modifier.padding(12.dp).clip(RoundedCornerShape(16.dp)).background(Hue.ink.copy(alpha = 0.88f)).padding(14.dp)) {
                 Icon(Icons.Filled.Mic, null, tint = Hue.violet)

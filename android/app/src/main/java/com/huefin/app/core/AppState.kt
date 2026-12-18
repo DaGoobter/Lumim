@@ -259,5 +259,7 @@ object AppState {
         if (client?.baseUrl != target) client = JellyfinClient(target, s.token, s.userId)
         checkSpeed(force = changed || measuredBitrate == null)
         client?.let { com.huefin.app.downloads.DownloadManager.attach(it) }
+        // On Wi‑Fi, save favorites and most-played songs so music keeps going through dead zones later.
+        client?.let { com.huefin.app.playback.MusicCache.smartFill(it) }
     }
 }

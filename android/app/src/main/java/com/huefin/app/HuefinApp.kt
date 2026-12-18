@@ -22,6 +22,7 @@ class HuefinApp : Application(), ImageLoaderFactory {
         nm.createNotificationChannel(NotificationChannel("downloads", "Downloads", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel("messages", "Family messages", NotificationManager.IMPORTANCE_HIGH))
         DownloadManager.init(this)
+        com.huefin.app.playback.MusicStreaming.init(this)
         AppState.init()
     }
 
