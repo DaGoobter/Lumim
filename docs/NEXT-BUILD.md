@@ -46,3 +46,5 @@ Things the owner asked for that go into the next build. Remove an item once it s
   added songs, then the album continues), instead of only after the whole album.
 - **Music search** in the Music section (search your library's songs, albums, artists). Requests (Seerr) can't
   request music; consider Lidarr later.
+
+- **Build machines:** re-export the App Store signing certificate (.p12) so the newer macOS 26 GitHub Macs can read it (they fail with "MAC verification failed during PKCS12 import"). That gives us a third machine type to race for faster TestFlight uploads.
