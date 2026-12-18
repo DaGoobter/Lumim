@@ -55,7 +55,8 @@ final class AppState {
         guard autoQuality, let m = measuredBitrate else { return maxBitrate }
         // Plenty of speed (home network): no limit, so everything plays untouched.
         if m >= 150_000_000 { return maxBitrate }
-        return min(maxBitrate, max(1_500_000, Int(Double(m) * 0.7)))
+        // Never below 0.7 Mbps: with a higher minimum, video never started on a connection carrying about 1 Mbps.
+        return min(maxBitrate, max(700_000, Int(Double(m) * 0.7)))
     }
 
     /// Speed test against the server. Runs at app open, after network changes, and at most every 10 minutes

@@ -476,7 +476,7 @@ final class JellyfinClient {
         // With a real limit (Automatic quality on a slower connection, or one picked in Settings), tell the server
         // the most the picture may use. Without it the server copies the channel as-is whatever its size, and a
         // 4+ Mbps channel never starts on a connection that only carries 2–3 Mbps. No limit: copied untouched.
-        let videoBitrate: String? = maxBitrate < 100_000_000 ? String(max(1_000_000, maxBitrate - 400_000)) : nil
+        let videoBitrate: String? = maxBitrate < 100_000_000 ? String(max(300_000, maxBitrate - 400_000)) : nil
         return url("Videos/\(channelId)/master.m3u8", query: [
             "VideoBitrate": videoBitrate,
             "MediaSourceId": mediaSourceId,
