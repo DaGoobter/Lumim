@@ -86,7 +86,12 @@ impl HuefinCore {
             Arc::clone(&syncplay),
         ));
         let dj_voice = Arc::new(DjVoiceService::new(speech_backend));
-        let audio = AudioPlayer::new(Arc::clone(&prefs), events.clone(), Arc::clone(&dj_voice));
+        let audio = AudioPlayer::new(
+            Arc::clone(&prefs),
+            events.clone(),
+            Arc::clone(&dj_voice),
+            paths.root_dir.join("music-cache"),
+        );
         let video = VideoController::new(
             Arc::clone(&prefs),
             events.clone(),

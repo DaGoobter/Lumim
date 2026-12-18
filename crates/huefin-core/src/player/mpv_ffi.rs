@@ -40,6 +40,8 @@ pub struct MpvEvent {
 
 /// The file played to its end (the only end that should start the next episode).
 pub const MPV_END_FILE_REASON_EOF: c_int = 0;
+/// The file stopped because of an error (for example, the network went away).
+pub const MPV_END_FILE_REASON_ERROR: c_int = 4;
 
 type FnCreate = unsafe extern "C" fn() -> *mut c_void;
 type FnInitialize = unsafe extern "C" fn(*mut c_void) -> c_int;

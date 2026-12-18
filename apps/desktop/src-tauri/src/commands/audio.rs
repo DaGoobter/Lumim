@@ -187,3 +187,63 @@ pub async fn audio_clear_upcoming(core: State<'_, Arc<HuefinCore>>) -> Result<()
     core.audio.clear_upcoming().await;
     Ok(())
 }
+
+/// Music quality, room for saved songs, and whether favorites save automatically at home.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicSettings {
+    pub quality: String,
+    pub cache_mb: i32,
+    pub smart_cache: bool,
+    /// Room used right now (read only).
+    #[serde(default)]
+    pub used_bytes: u64,
+}
+
+fn music_settings_now(core: &HuefinCore) -> MusicSettings {
+    use huefin_core::player::music_stream::{PREF_CACHE_MB, PREF_QUALITY, PREF_SMART};
+    MusicSettings {
+        quality: core
+            .prefs
+            .string(PREF_QUALITY)
+            .unwrap_or_else(|| "auto".into()),
+        cache_mb: core.prefs.int(PREF_CACHE_MB, 2048),
+        smart_cache: core.prefs.bool(PREF_SMART, true),
+        used_bytes: core.audio.music_cache().used_bytes(),
+    }
+}
+
+#[tauri::command]
+pub async fn music_settings(core: State<'_, Arc<HuefinCore>>) -> Result<MusicSettings, String> {
+    Ok(music_settings_now(&core))
+}
+
+#[tauri::command]
+pub async fn music_set_settings(
+    core: State<'_, Arc<HuefinCore>>,
+    settings: MusicSettings,
+) -> Result<MusicSettings, String> {
+    use huefin_core::player::music_stream::{
+        MusicQuality, PREF_CACHE_MB, PREF_QUALITY, PREF_SMART,
+    };
+    let quality = MusicQuality::from_key(&settings.quality)
+        .map(|q| q.key())
+        .unwrap_or("auto");
+    core.prefs
+        .set_string(PREF_QUALITY, Some(quality))
+        .map_err(err)?;
+    core.prefs
+        .set_int(PREF_CACHE_MB, settings.cache_mb.clamp(100, 102_400))
+        .map_err(err)?;
+    core.prefs
+        .set_bool(PREF_SMART, settings.smart_cache)
+        .map_err(err)?;
+    core.audio.music_cache().trim(settings.cache_mb);
+    Ok(music_settings_now(&core))
+}
+
+#[tauri::command]
+pub async fn music_clear_cache(core: State<'_, Arc<HuefinCore>>) -> Result<MusicSettings, String> {
+    core.audio.music_cache().clear();
+    Ok(music_settings_now(&core))
+}

@@ -110,6 +110,12 @@ pub struct AudioSnapshot {
     pub dj_speaking: bool,
     pub lyrics: Vec<LyricLine>,
     pub error: Option<String>,
+    /// e.g. "128 kbps" when the song isn't the untouched original.
+    pub playing_quality: Option<String>,
+    /// The song plays from a copy saved on this computer.
+    pub playing_saved: bool,
+    /// A short note when the connection struggles ("Reconnecting…").
+    pub connection_note: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

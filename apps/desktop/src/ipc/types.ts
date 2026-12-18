@@ -274,6 +274,19 @@ export interface AudioSnapshot {
   djSpeaking: boolean;
   lyrics: LyricLine[];
   error?: string;
+  /** e.g. "128 kbps" when the song isn't the untouched original. */
+  playingQuality?: string;
+  /** The song plays from a copy saved on this computer. */
+  playingSaved?: boolean;
+  /** A short note when the connection struggles ("Reconnecting…"). */
+  connectionNote?: string;
+}
+
+export interface MusicSettings {
+  quality: 'auto' | 'lossless' | 'high' | 'normal' | 'saver' | string;
+  cacheMb: number;
+  smartCache: boolean;
+  usedBytes: number;
 }
 
 export interface StationInfo {

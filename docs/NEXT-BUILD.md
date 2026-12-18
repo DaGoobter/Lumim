@@ -24,3 +24,25 @@ Things the owner asked for that go into the next build. Remove an item once it s
   - Fix: only count episodes that start automatically (autoplay at the end); reset the count and the live timer on
     any user action in the player (manual next/previous/episode pick, seek, pause/play, track changes, key or mouse
     input from the UI). Check the same rule on the other apps.
+
+## From the owner's list (2026-12-17)
+
+- **Shorter settings descriptions everywhere.** iPhone done; still to do on Android, Apple TV, Windows/Linux, LG and Roku.
+- **Dolby (Vision / Atmos): make it as good as possible without breaking any rules** (licensing and trademark
+  wording, no unlicensed decoding or logos), on every app.
+- **Say "Huefin" everywhere.** Old names (Lumen, Lumim, Prism, CoreTube…) still show in places: app names, bundle
+  display names, settings, notices, folders users can see, logs.
+- **Quality pass** (owner's note: "Quality items"): go through each app for rough edges.
+- **Back button while watching a show sometimes goes to the previous episode** instead of backing out of the menus.
+  Check which app/remote (Apple TV Menu/Back, Android TV, Roku, LG). The previous-episode action must never sit on
+  the Back button.
+- **Ready for public betas:** TestFlight public link (Beta App Review, test info, privacy policy URL, export
+  compliance), Google Play open testing, Microsoft Store flight, LG/Roku beta channels; anything each store needs.
+- **Resume position wrong for Mikey** (going back to "As Told by Ginger" starts at the wrong spot). Mikey's app
+  reports as Huefin 0.4.28 in the server log, an old build; check progress reporting and resume on that app and
+  make sure he updates.
+- **More filters in libraries:** rating (age rating and stars), and more.
+- **Music queue order:** songs you add play right after the current song, before the rest of the album (your
+  added songs, then the album continues), instead of only after the whole album.
+- **Music search** in the Music section (search your library's songs, albums, artists). Requests (Seerr) can't
+  request music; consider Lidarr later.

@@ -1,7 +1,8 @@
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rand::seq::SliceRandom;
 use serde_json::json;
@@ -14,8 +15,10 @@ use crate::jellyfin::client::JellyfinClient;
 use crate::jellyfin::models::{BaseItem, LyricLine};
 use crate::player::dj_voice::{DjVoiceService, VolumeDuckTarget};
 use crate::player::mpv_ffi::{
-    MPV_END_FILE_REASON_EOF, MPV_EVENT_END_FILE, MPV_EVENT_NONE, MpvInstance, MpvLibrary,
+    MPV_END_FILE_REASON_EOF, MPV_END_FILE_REASON_ERROR, MPV_EVENT_END_FILE, MPV_EVENT_NONE,
+    MpvInstance, MpvLibrary,
 };
+use crate::player::music_stream::{self, MusicCache, MusicQuality};
 use crate::player::stations::{ActiveStation, QueueEntry};
 use crate::state::prefs::PrefsStore;
 
@@ -35,6 +38,12 @@ struct InnerAudioState {
     lyrics: Vec<LyricLine>,
     error: Option<String>,
     played_ids: HashSet<String>,
+    /// e.g. "128 kbps" when the song isn't the untouched original.
+    playing_quality: Option<String>,
+    /// The song plays from a copy saved on this computer.
+    playing_saved: bool,
+    /// A short note when the connection struggles ("Reconnecting…").
+    connection_note: Option<String>,
 }
 
 impl Default for InnerAudioState {
@@ -55,6 +64,9 @@ impl Default for InnerAudioState {
             lyrics: Vec::new(),
             error: None,
             played_ids: HashSet::new(),
+            playing_quality: None,
+            playing_saved: false,
+            connection_note: None,
         }
     }
 }
@@ -69,6 +81,43 @@ pub struct AudioPlayer {
     mpv: Arc<std::sync::Mutex<Option<MpvInstance>>>,
     state: RwLock<InnerAudioState>,
     loop_handle: Mutex<Option<JoinHandle<()>>>,
+    cache: Arc<MusicCache>,
+    net: std::sync::Mutex<NetState>,
+}
+
+/// How the connection has been doing for the current song.
+struct NetState {
+    /// Levels below the chosen quality we've dropped because the signal struggled.
+    step_down: u8,
+    /// Converted streams use HLS; if the server's doesn't play, use a plain stream.
+    hls_works: bool,
+    streaming: bool,
+    converted: bool,
+    current_file: Option<PathBuf>,
+    retrying: bool,
+    retry_delay: f64,
+    failures: u32,
+    stall_since: Option<Instant>,
+    steady_since: Instant,
+    smart_started: bool,
+}
+
+impl Default for NetState {
+    fn default() -> Self {
+        Self {
+            step_down: 0,
+            hls_works: true,
+            streaming: false,
+            converted: false,
+            current_file: None,
+            retrying: false,
+            retry_delay: 2.0,
+            failures: 0,
+            stall_since: None,
+            steady_since: Instant::now(),
+            smart_started: false,
+        }
+    }
 }
 
 impl VolumeDuckTarget for AudioPlayer {
@@ -90,6 +139,7 @@ impl AudioPlayer {
         prefs: Arc<PrefsStore>,
         events: broadcast::Sender<AppEvent>,
         dj_voice: Arc<DjVoiceService>,
+        music_cache_dir: PathBuf,
     ) -> Arc<Self> {
         Arc::new(Self {
             prefs,
@@ -101,7 +151,14 @@ impl AudioPlayer {
             mpv: Arc::new(std::sync::Mutex::new(None)),
             state: RwLock::new(InnerAudioState::default()),
             loop_handle: Mutex::new(None),
+            cache: Arc::new(MusicCache::new(music_cache_dir)),
+            net: std::sync::Mutex::new(NetState::default()),
         })
+    }
+
+    /// Songs saved on this computer (Settings shows its size and can clear it).
+    pub fn music_cache(&self) -> Arc<MusicCache> {
+        Arc::clone(&self.cache)
     }
 
     pub async fn snapshot(&self) -> AudioSnapshot {
@@ -124,6 +181,9 @@ impl AudioPlayer {
             dj_speaking: st.dj_speaking,
             lyrics: st.lyrics.clone(),
             error: st.error.clone(),
+            playing_quality: st.playing_quality.clone(),
+            playing_saved: st.playing_saved,
+            connection_note: st.connection_note.clone(),
         }
     }
 
@@ -205,25 +265,77 @@ impl AudioPlayer {
     }
 
     async fn load_current_track(self: &Arc<Self>, client: &JellyfinClient) -> HuefinResult<()> {
+        self.load_current_track_at(client, 0.0, false).await
+    }
+
+    /// Plays the current queue entry from a saved copy or a stream at the quality the signal allows. `resume` picks
+    /// the song back up after a connection problem (same spot, no DJ, no new "started" report).
+    async fn load_current_track_at(
+        self: &Arc<Self>,
+        client: &JellyfinClient,
+        start: f64,
+        resume: bool,
+    ) -> HuefinResult<()> {
         let entry = {
             let mut st = self.state.write().await;
             let Some(e) = st.entries.get(st.current_index).cloned() else {
                 return Ok(());
             };
             st.played_ids.insert(e.item.id.clone());
-            st.position_secs = 0.0;
-            st.duration_secs = e
-                .item
-                .run_time_ticks
-                .map(|t| t as f64 / 10_000_000.0)
-                .unwrap_or(0.0);
-            st.lyrics.clear();
+            st.position_secs = start;
+            if !resume {
+                st.duration_secs = e
+                    .item
+                    .run_time_ticks
+                    .map(|t| t as f64 / 10_000_000.0)
+                    .unwrap_or(0.0);
+                st.lyrics.clear();
+            }
             st.error = None;
             e
         };
 
-        let audio_url = client.audio_url(&entry.item.id)?;
-        let load_res = self.ensure_and_load_mpv(&audio_url);
+        let is_book = entry.item.item_type.as_deref() == Some("AudioBook");
+        let (step, hls) = {
+            let n = self.net.lock().unwrap();
+            (n.step_down, n.hls_works)
+        };
+        let wanted = if is_book {
+            MusicQuality::Lossless
+        } else {
+            music_stream::effective_quality(&self.prefs, client, step)
+        };
+        let saved = if is_book {
+            None
+        } else {
+            self.cache.playable(&entry.item.id, wanted, step > 0)
+        };
+        let (audio_url, quality, file) = match saved {
+            Some((path, q)) => (path.to_string_lossy().to_string(), q, Some(path)),
+            None => match music_stream::stream_url(client, &entry.item.id, wanted, hls) {
+                Some(u) => (u, wanted, None),
+                None => (
+                    client.audio_url(&entry.item.id)?,
+                    MusicQuality::Lossless,
+                    None,
+                ),
+            },
+        };
+        {
+            let mut n = self.net.lock().unwrap();
+            n.streaming = file.is_none();
+            n.converted = file.is_none() && quality.kbps().is_some();
+            n.current_file = file.clone();
+            n.retrying = false;
+            n.stall_since = None;
+        }
+        {
+            let mut st = self.state.write().await;
+            st.playing_saved = file.is_some();
+            st.playing_quality = quality.kbps().map(|k| format!("{k} kbps"));
+        }
+        self.prepare_ahead(client).await;
+        let load_res = self.ensure_and_load_mpv(&audio_url, start);
         if let Err(err) = load_res {
             let mut st = self.state.write().await;
             st.error = Some(err.to_string());
@@ -239,6 +351,20 @@ impl AudioPlayer {
             st.is_paused = false;
         }
         self.emit_snapshot().await;
+        if resume {
+            return Ok(());
+        }
+        // At home: save favorites and most-played songs for later (once per run, at most every 6 hours).
+        let first_smart = {
+            let mut n = self.net.lock().unwrap();
+            !std::mem::replace(&mut n.smart_started, true)
+        };
+        if first_smart {
+            let cache = Arc::clone(&self.cache);
+            let prefs = Arc::clone(&self.prefs);
+            let cli = client.clone();
+            tokio::spawn(async move { cache.smart_fill(&cli, &prefs).await });
+        }
 
         // Fetch lyrics & report playback start asynchronously
         let cli = client.clone();
@@ -280,7 +406,7 @@ impl AudioPlayer {
         Ok(())
     }
 
-    fn ensure_and_load_mpv(&self, url: &str) -> HuefinResult<()> {
+    fn ensure_and_load_mpv(&self, url: &str, start: f64) -> HuefinResult<()> {
         let mut guard = self.mpv.lock().unwrap();
         if guard.is_none() {
             let lib = MpvLibrary::try_load()?;
@@ -289,13 +415,153 @@ impl AudioPlayer {
             let _ = inst.set_option_string("vid", "no");
             let _ = inst.set_option_string("audio-display", "no");
             let _ = inst.set_option_string("gapless-audio", "yes");
+            // Ride out short dead zones: keep up to ~15 minutes of the song in memory, and reconnect by itself.
+            let _ = inst.set_option_string("cache", "yes");
+            let _ = inst.set_option_string("demuxer-max-bytes", "256MiB");
+            let _ = inst.set_option_string("demuxer-readahead-secs", "900");
+            let _ = inst.set_option_string("network-timeout", "20");
+            let _ = inst.set_option_string(
+                "stream-lavf-o",
+                "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=20",
+            );
             inst.initialize()?;
             inst.set_double("volume", self.user_volume.load(Ordering::Relaxed) as f64);
             *guard = Some(inst);
         }
         let mpv = guard.as_ref().unwrap();
         mpv.set_flag("pause", false);
+        // Pick up mid-song after a connection problem.
+        let start_at = if start > 1.0 {
+            format!("{start:.2}")
+        } else {
+            "none".into()
+        };
+        let _ = mpv.set_option_string("start", &start_at);
         mpv.command(&["loadfile", url, "replace"])
+    }
+
+    // Bad signal
+
+    /// Save the next few songs (and this one, if it's streaming) so they play even without signal.
+    async fn prepare_ahead(self: &Arc<Self>, client: &JellyfinClient) {
+        let (ahead, current) = {
+            let st = self.state.read().await;
+            let cur = st.entries.get(st.current_index).map(|e| e.item.clone());
+            let next: Vec<_> = st
+                .entries
+                .iter()
+                .skip(st.current_index + 1)
+                .take(3)
+                .map(|e| e.item.clone())
+                .collect();
+            (next, cur)
+        };
+        let Some(current) = current else { return };
+        if current.item_type.as_deref() == Some("AudioBook") {
+            return;
+        }
+        *self.cache.keep.lock().unwrap() = std::iter::once(current.id.clone())
+            .chain(ahead.iter().map(|i| i.id.clone()))
+            .collect();
+        let streaming = self.net.lock().unwrap().streaming;
+        let list: Vec<BaseItem> = if streaming {
+            std::iter::once(current).chain(ahead).collect()
+        } else {
+            ahead
+        };
+        let step = self.net.lock().unwrap().step_down;
+        let quality = music_stream::effective_quality(&self.prefs, client, step);
+        let limit = self.prefs.int(music_stream::PREF_CACHE_MB, 2048);
+        let cache = Arc::clone(&self.cache);
+        let cli = client.clone();
+        tokio::spawn(async move {
+            for item in list {
+                if item.item_type.as_deref() != Some("AudioBook") {
+                    cache.fetch(&cli, &item, quality, limit).await;
+                }
+            }
+        });
+    }
+
+    /// The song stopped or stalled because of the connection: switch to a saved copy, a lighter stream or, after a
+    /// few failed tries, the next saved song, and pick up from the same spot.
+    async fn recover(self: &Arc<Self>, failed: bool) {
+        let Some(client) = self.client.read().await.clone() else {
+            return;
+        };
+        let (pos, id, is_book) = {
+            let st = self.state.read().await;
+            let Some(e) = st.entries.get(st.current_index) else {
+                return;
+            };
+            (
+                st.position_secs,
+                e.item.id.clone(),
+                e.item.item_type.as_deref() == Some("AudioBook"),
+            )
+        };
+        let mut delay = 0.0;
+        let note;
+        {
+            let mut n = self.net.lock().unwrap();
+            if n.retrying {
+                return;
+            }
+            n.retrying = true;
+            if failed && n.current_file.is_some() {
+                // A saved copy that won't play: drop it and stream instead.
+                if let Some(file) = n.current_file.take() {
+                    self.cache.discard(&file);
+                }
+                note = None;
+            } else if failed && n.converted && n.hls_works {
+                n.hls_works = false;
+                note = None;
+            } else if n.streaming && !is_book && self.cache.saved(&id).is_some() {
+                note = None;
+            } else {
+                n.failures += 1;
+                let lowest = music_stream::effective_quality(&self.prefs, &client, n.step_down)
+                    == MusicQuality::Saver;
+                if !is_book && !lowest {
+                    n.step_down += 1;
+                    note = Some("Weak signal · lighter stream".to_string());
+                    delay = 0.5;
+                } else {
+                    note = Some("Reconnecting…".to_string());
+                    delay = n.retry_delay;
+                    n.retry_delay = (n.retry_delay * 2.0).clamp(2.0, 30.0);
+                }
+            }
+        }
+        // Several tries without luck: move on to the next song that's saved here, if any.
+        let failures = self.net.lock().unwrap().failures;
+        if failures >= 4 {
+            let next = {
+                let st = self.state.read().await;
+                (st.current_index + 1..st.entries.len())
+                    .find(|&i| self.cache.saved(&st.entries[i].item.id).is_some())
+            };
+            if let Some(i) = next {
+                {
+                    let mut st = self.state.write().await;
+                    st.current_index = i;
+                    st.connection_note = Some("Offline · playing saved songs".into());
+                }
+                self.net.lock().unwrap().failures = 0;
+                let _ = self.load_current_track(&client).await;
+                return;
+            }
+        }
+        if note.is_some() {
+            self.state.write().await.connection_note = note;
+            self.emit_snapshot().await;
+        }
+        let this = Arc::clone(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs_f64(delay)).await;
+            let _ = this.load_current_track_at(&client, pos, true).await;
+        });
     }
 
     async fn maybe_refill_station(&self, client: &JellyfinClient) {
@@ -566,6 +832,12 @@ impl AudioPlayer {
         if let Ok(mut guard) = self.mpv.lock() {
             *guard = None;
         }
+        {
+            let mut n = self.net.lock().unwrap();
+            let smart = n.smart_started;
+            *n = NetState::default();
+            n.smart_started = smart;
+        }
         let (item_id, pos_ticks, client) = {
             let mut st = self.state.write().await;
             let id = st.entries.get(st.current_index).map(|e| e.item.id.clone());
@@ -598,37 +870,79 @@ impl AudioPlayer {
                 if this.stop_ticker.load(Ordering::Relaxed) {
                     break;
                 }
-                let (ended, pos, dur, paused) = {
+                let (ended, failed, pos, dur, paused, buffering) = {
                     let guard = this.mpv.lock().unwrap();
                     let Some(mpv) = guard.as_ref() else {
                         continue;
                     };
                     let mut ended = false;
+                    let mut failed = false;
                     loop {
                         let ev = mpv.wait_event(0.0);
                         if ev.event_id == MPV_EVENT_NONE {
                             break;
                         }
                         // Only a song that played to its end moves on (loading the next one also sends END_FILE).
-                        if ev.event_id == MPV_EVENT_END_FILE
-                            && ev.end_reason == MPV_END_FILE_REASON_EOF
-                        {
-                            ended = true;
+                        if ev.event_id == MPV_EVENT_END_FILE {
+                            if ev.end_reason == MPV_END_FILE_REASON_EOF {
+                                ended = true;
+                            } else if ev.end_reason == MPV_END_FILE_REASON_ERROR {
+                                failed = true;
+                            }
                         }
                     }
-                    let pos = mpv.get_double("time-pos").unwrap_or(0.0);
+                    let pos = mpv.get_double("time-pos");
                     let dur = mpv.get_double("duration").unwrap_or(0.0);
                     let paused = mpv.get_flag("pause").unwrap_or(false);
-                    (ended, pos, dur, paused)
+                    let buffering = mpv.get_flag("paused-for-cache").unwrap_or(false);
+                    (ended, failed, pos, dur, paused, buffering)
                 };
 
                 {
                     let mut st = this.state.write().await;
-                    st.position_secs = pos;
+                    // Keep the last good spot while nothing is loaded (after a failure), to resume from it.
+                    if let Some(p) = pos {
+                        st.position_secs = p;
+                    }
                     if dur > 0.0 {
                         st.duration_secs = dur;
                     }
                     st.is_paused = paused;
+                }
+                // Watch the connection: a failed song, or one stuck buffering for 10 seconds, gets rescued.
+                let stalled = {
+                    let mut n = this.net.lock().unwrap();
+                    if buffering && !paused && n.streaming {
+                        let since = *n.stall_since.get_or_insert_with(Instant::now);
+                        if since.elapsed() > Duration::from_secs(10) {
+                            n.stall_since = None;
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        n.stall_since = None;
+                        if !paused && pos.is_some() && !n.retrying {
+                            n.failures = 0;
+                            n.retry_delay = 2.0;
+                            // Five quiet minutes: try a step better again.
+                            if n.steady_since.elapsed() > Duration::from_secs(300) {
+                                n.steady_since = Instant::now();
+                                n.step_down = n.step_down.saturating_sub(1);
+                            }
+                        } else {
+                            n.steady_since = Instant::now();
+                        }
+                        false
+                    }
+                };
+                if failed || stalled {
+                    this.recover(failed).await;
+                } else if pos.is_some() && !paused && !buffering {
+                    let mut st = this.state.write().await;
+                    if st.connection_note.is_some() && !this.net.lock().unwrap().retrying {
+                        st.connection_note = None;
+                    }
                 }
                 this.emit_snapshot().await;
 
@@ -647,7 +961,7 @@ impl AudioPlayer {
                         "Sessions/Playing/Progress",
                         json!({
                             "ItemId": id,
-                            "PositionTicks": (pos * 10_000_000.0) as i64,
+                            "PositionTicks": (pos.unwrap_or(0.0) * 10_000_000.0) as i64,
                             "IsPaused": paused,
                         }),
                     )

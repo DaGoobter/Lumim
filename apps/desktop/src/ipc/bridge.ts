@@ -10,6 +10,7 @@ import type {
   FullSettingsSnapshot,
   HomeSectionsPayload,
   ItemsResult,
+  MusicSettings,
   OpenedBook,
   PlayerSnapshot,
   ProgramInfo,
@@ -122,7 +123,9 @@ const mockState: {
   rules: SmartRule[];
   player: PlayerSnapshot;
   audio: AudioSnapshot;
+  music: MusicSettings;
 } = {
+  music: { quality: 'auto', cacheMb: 2048, smartCache: true, usedBytes: 412_000_000 },
   session: {
     activeSession: {
       serverURL: 'https://demo.huefin.local',
@@ -451,6 +454,12 @@ async function mockCall<T>(cmd: string, args: Record<string, unknown>): Promise<
       else mockState.audio.queue.push(...items);
       return structuredClone(mockState.audio) as T;
     }
+    case 'music_settings':
+    case 'music_clear_cache':
+      return structuredClone(mockState.music) as T;
+    case 'music_set_settings':
+      mockState.music = { ...(args.settings as MusicSettings), usedBytes: mockState.music.usedBytes };
+      return structuredClone(mockState.music) as T;
     case 'audio_clear_upcoming':
       mockState.audio.queue = mockState.audio.queue.slice(0, mockState.audio.currentIndex + 1);
       return undefined as T;
@@ -740,6 +749,9 @@ export const ipc = {
   audioMoveItem: (from: number, to: number) => call<void>('audio_move_item', { from, to }),
   audioEnqueue: (items: BaseItem[], next: boolean) => call<AudioSnapshot>('audio_enqueue', { items, next }),
   audioClearUpcoming: () => call<void>('audio_clear_upcoming'),
+  musicSettings: () => call<MusicSettings>('music_settings'),
+  musicSetSettings: (settings: MusicSettings) => call<MusicSettings>('music_set_settings', { settings }),
+  musicClearCache: () => call<MusicSettings>('music_clear_cache'),
   getPlaylistItems: (playlistId: string) => call<BaseItem[]>('get_playlist_items', { playlistId }),
   getDjVoiceSettings: () => call<DjVoiceSettings>('get_dj_voice_settings'),
   saveDjVoiceSettings: (settings: DjVoiceSettings) => call<void>('save_dj_voice_settings', { settings }),

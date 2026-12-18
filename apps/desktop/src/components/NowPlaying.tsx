@@ -405,6 +405,11 @@ export function NowPlayingScreen() {
                     </>
                   )}
                 </div>
+                {(audio.connectionNote || audio.playingQuality) && (
+                  <div className="mt-2 text-xs font-semibold text-white/65">
+                    {audio.connectionNote ?? `${audio.playingQuality} · ${audio.playingSaved ? 'saved on this computer' : 'streaming'}`}
+                  </div>
+                )}
                 {audio.djSpeaking && (
                   <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--hf-accent)' }}>
                     <Disc3 className="w-3.5 h-3.5 animate-spin" /> The DJ is talking

@@ -13,6 +13,7 @@ import { ipc } from '../ipc/bridge';
 import type { AccentKey, GlassDepth, SubtitleStyleSettings } from '../ipc/types';
 import { useAppStore, type SettingsTab } from '../state/useAppStore';
 import { GlassSelect } from '../components/GlassSelect';
+import { MusicStreamingCard } from '../components/MusicStreamingCard';
 
 const TABS: Array<{ id: SettingsTab; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'appearance', label: 'Appearance', sub: 'Navigation, accent & glass', icon: <Palette className="w-4 h-4" /> },
@@ -458,6 +459,7 @@ export function SettingsScreen() {
                   ),
                 )}
               </div>
+              <MusicStreamingCard />
             </>
           )}
 
