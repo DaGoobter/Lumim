@@ -196,7 +196,7 @@ impl AudioPlayer {
         *self.client.write().await = Some(client.clone());
         let entries: Vec<QueueEntry> = items
             .into_iter()
-            .map(|item| QueueEntry { item, intro: None })
+            .map(|item| QueueEntry { item, intro: None, added: false })
             .collect();
         self.start_queue(client, entries, start_index, None).await
     }
@@ -712,15 +712,22 @@ impl AudioPlayer {
             let mut st = self.state.write().await;
             let added: Vec<QueueEntry> = items
                 .into_iter()
-                .map(|item| QueueEntry { item, intro: None })
+                .map(|item| QueueEntry {
+                    item,
+                    intro: None,
+                    added: true,
+                })
                 .collect();
-            if next {
-                let at = (st.current_index + 1).min(st.entries.len());
-                for (k, e) in added.iter().cloned().enumerate() {
-                    st.entries.insert(at + k, e);
+            // Play Next: right after the current song. Add to Queue: after the current song and the songs you
+            // added before, but ahead of the rest of the album or playlist (which carries on afterwards).
+            let mut at = (st.current_index + 1).min(st.entries.len());
+            if !next {
+                while at < st.entries.len() && st.entries[at].added {
+                    at += 1;
                 }
-            } else {
-                st.entries.extend(added.iter().cloned());
+            }
+            for (k, e) in added.iter().cloned().enumerate() {
+                st.entries.insert(at + k, e);
             }
             if st.shuffle {
                 st.original_order.extend(added);
@@ -797,8 +804,22 @@ impl AudioPlayer {
             if on {
                 let cur_idx = st.current_index;
                 let cur = st.entries.remove(cur_idx);
-                st.entries.shuffle(&mut rand::rng());
-                st.entries.insert(0, cur);
+                // Songs you added (still to come) stay first, in your order; everything else shuffles.
+                let rest = std::mem::take(&mut st.entries);
+                let mut mine = Vec::new();
+                let mut others = Vec::new();
+                for (i, e) in rest.into_iter().enumerate() {
+                    if e.added && i >= cur_idx {
+                        mine.push(e);
+                    } else {
+                        others.push(e);
+                    }
+                }
+                others.shuffle(&mut rand::rng());
+                let mut list = vec![cur];
+                list.append(&mut mine);
+                list.append(&mut others);
+                st.entries = list;
                 st.current_index = 0;
             } else {
                 st.entries = st.original_order.clone();

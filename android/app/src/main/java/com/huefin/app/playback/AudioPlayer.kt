@@ -171,9 +171,14 @@ object AudioPlayer {
 
     fun addNext(items: List<BaseItem>) {
         val p = exo ?: return play(HuefinApp.instance, items)
-        val at = (index + 1).coerceAtMost(queue.size)
-        queue = queue.take(at) + items.map { QueueEntry(it) } + queue.drop(at)
-        p.addMediaItems(at, items.map { mediaItem(QueueEntry(it)) })
+        insertAdded((index + 1).coerceAtMost(queue.size), items, p)
+    }
+
+    /** Puts songs you added into the queue at [at], in step with the player's own list. */
+    private fun insertAdded(at: Int, items: List<BaseItem>, p: M3Player) {
+        val entries = items.map { QueueEntry(it, added = true) }
+        queue = queue.take(at) + entries + queue.drop(at)
+        p.addMediaItems(at, entries.map(::mediaItem))
     }
 
     private fun onEntryStarted() {
@@ -398,9 +403,14 @@ object AudioPlayer {
     fun toggleShuffle() { shuffle = !shuffle; exo?.shuffleModeEnabled = shuffle && station == null }
     fun toggleRepeat() { repeat = !repeat; exo?.repeatMode = if (repeat) M3Player.REPEAT_MODE_ALL else M3Player.REPEAT_MODE_OFF }
     fun changeSpeed(s: Float) { speed = s; exo?.setPlaybackSpeed(s) }
+    /** After the current song and the songs you added before, but ahead of the rest of the album or playlist
+     *  (which carries on afterwards), like Apple Music and Spotify. */
     fun addToQueue(items: List<BaseItem>) {
-        if (exo == null || queue.isEmpty()) return play(HuefinApp.instance, items)
-        queue = queue + items.map { QueueEntry(it) }; exo?.addMediaItems(items.map { mediaItem(QueueEntry(it)) })
+        val p = exo
+        if (p == null || queue.isEmpty()) return play(HuefinApp.instance, items)
+        var at = (index + 1).coerceAtMost(queue.size)
+        while (at < queue.size && queue[at].added) at++
+        insertAdded(at, items, p)
     }
 
     fun stop() {

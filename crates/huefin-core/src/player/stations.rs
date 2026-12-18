@@ -14,6 +14,9 @@ use crate::jellyfin::models::BaseItem;
 pub struct QueueEntry {
     pub item: BaseItem,
     pub intro: Option<String>,
+    /// You added it (Play Next / Add to Queue): it plays before the rest of the album or playlist.
+    #[serde(default)]
+    pub added: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -236,7 +239,7 @@ impl ActiveStation {
                 }
                 picked
                     .into_iter()
-                    .map(|item| QueueEntry { item, intro: None })
+                    .map(|item| QueueEntry { item, intro: None, added: false })
                     .collect()
             }
             StationKind::Mix {
@@ -259,7 +262,7 @@ impl ActiveStation {
                 }
                 pool.into_iter()
                     .take(25)
-                    .map(|item| QueueEntry { item, intro: None })
+                    .map(|item| QueueEntry { item, intro: None, added: false })
                     .collect()
             }
         }
@@ -348,6 +351,7 @@ impl ActiveStation {
                 .map(|(i, item)| QueueEntry {
                     item,
                     intro: if i == 0 { Some(line.clone()) } else { None },
+                    added: false,
                 })
                 .collect();
         }

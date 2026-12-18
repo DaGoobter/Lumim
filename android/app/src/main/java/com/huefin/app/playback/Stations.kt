@@ -7,7 +7,7 @@ import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
 
-data class QueueEntry(val item: BaseItem, val intro: String? = null) { val id get() = item.id }
+data class QueueEntry(val item: BaseItem, val intro: String? = null, val added: Boolean = false) { val id get() = item.id }
 
 /** An endless station: refill returns more entries, given the ids already queued or played. */
 class Station(val name: String, val refill: suspend (JellyfinClient, Set<String>) -> List<QueueEntry>)

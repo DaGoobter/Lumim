@@ -9,6 +9,8 @@ struct QueueEntry: Identifiable, Equatable {
     let item: BaseItem
     /// Spoken by the DJ before this track starts.
     var intro: String? = nil
+    /// You added it (Play Next / Add to Queue): it plays before the rest of the album or playlist.
+    var added = false
 
     static func == (a: QueueEntry, b: QueueEntry) -> Bool { a.id == b.id }
 }
@@ -159,20 +161,28 @@ final class AudioPlayer {
 
     // MARK: Building the queue
 
-    /// Insert right after the current song.
-    func playNext(_ items: [BaseItem], client: JellyfinClient?) {
-        let entries = items.filter(\.isAudio).map { QueueEntry(item: $0) }
-        guard !entries.isEmpty else { return }
-        if current == nil { play(entries: entries, startAt: 0, shuffle: false, station: nil, client: client); return }
-        queue.insert(contentsOf: entries, at: index + 1)
+    /// Where your added songs end: right after the current song and the songs you added before.
+    private var endOfAdded: Int {
+        var i = index + 1
+        while queue.indices.contains(i), queue[i].added { i += 1 }
+        return i
     }
 
-    /// Add to the end of what's queued.
-    func addToQueue(_ items: [BaseItem], client: JellyfinClient?) {
-        let entries = items.filter(\.isAudio).map { QueueEntry(item: $0) }
+    /// Insert right after the current song (ahead of songs added earlier).
+    func playNext(_ items: [BaseItem], client: JellyfinClient?) {
+        let entries = items.filter(\.isAudio).map { QueueEntry(item: $0, added: true) }
         guard !entries.isEmpty else { return }
         if current == nil { play(entries: entries, startAt: 0, shuffle: false, station: nil, client: client); return }
-        queue.append(contentsOf: entries)
+        queue.insert(contentsOf: entries, at: min(index + 1, queue.count))
+    }
+
+    /// Add to your queue: after the current song and anything you added before it, but before the rest of the
+    /// album or playlist that's playing (that carries on once your songs are done), like Apple Music and Spotify.
+    func addToQueue(_ items: [BaseItem], client: JellyfinClient?) {
+        let entries = items.filter(\.isAudio).map { QueueEntry(item: $0, added: true) }
+        guard !entries.isEmpty else { return }
+        if current == nil { play(entries: entries, startAt: 0, shuffle: false, station: nil, client: client); return }
+        queue.insert(contentsOf: entries, at: min(endOfAdded, queue.count))
     }
 
     /// Remove upcoming entries (offsets are within `upcoming`).
@@ -208,7 +218,9 @@ final class AudioPlayer {
             isShuffled = false
         } else {
             unshuffledOrder = queue.map(\.id)
-            queue = head + upcoming.shuffled()
+            // Songs you added stay first, in your order; the rest shuffles.
+            let up = upcoming
+            queue = head + up.filter(\.added) + up.filter { !$0.added }.shuffled()
             isShuffled = true
         }
     }
