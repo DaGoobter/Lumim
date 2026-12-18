@@ -15,6 +15,11 @@ Things the owner asked for that go into the next build. Remove an item once it s
 - **Library filters on LG and Roku** (age rating, stars, decade), to match the other apps.
 - **Build machines:** re-export the App Store signing certificate (.p12) so the newer macOS 26 GitHub Macs can read
   it (they fail with "MAC verification failed during PKCS12 import"). That gives a third machine type to race.
+- **Get the engine tests running again:** they haven't run since Dec 6. Homebrew dropped Intel Macs, so "Install tools"
+  builds about 30 tools from source and hits the 60-minute limit. Make the test clips on a Linux machine and pass them
+  to the Mac, and download XcodeGen ready-made. Then check any failures against engine changes made since Dec 6.
+- **Move the iPhone/Apple TV builds off Intel Macs:** same Homebrew problem (XcodeGen alone takes about 6 minutes), and
+  GitHub retires Intel Macs in 2027. Use the ready-made XcodeGen there too.
 
 ## Shipped in the Dec 18 build
 
