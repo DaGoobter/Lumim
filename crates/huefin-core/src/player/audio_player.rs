@@ -196,7 +196,11 @@ impl AudioPlayer {
         *self.client.write().await = Some(client.clone());
         let entries: Vec<QueueEntry> = items
             .into_iter()
-            .map(|item| QueueEntry { item, intro: None, added: false })
+            .map(|item| QueueEntry {
+                item,
+                intro: None,
+                added: false,
+            })
             .collect();
         self.start_queue(client, entries, start_index, None).await
     }

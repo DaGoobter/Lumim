@@ -239,7 +239,11 @@ impl ActiveStation {
                 }
                 picked
                     .into_iter()
-                    .map(|item| QueueEntry { item, intro: None, added: false })
+                    .map(|item| QueueEntry {
+                        item,
+                        intro: None,
+                        added: false,
+                    })
                     .collect()
             }
             StationKind::Mix {
@@ -262,7 +266,11 @@ impl ActiveStation {
                 }
                 pool.into_iter()
                     .take(25)
-                    .map(|item| QueueEntry { item, intro: None, added: false })
+                    .map(|item| QueueEntry {
+                        item,
+                        intro: None,
+                        added: false,
+                    })
                     .collect()
             }
         }

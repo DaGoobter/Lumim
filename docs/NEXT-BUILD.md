@@ -2,49 +2,22 @@
 
 Things the owner asked for that go into the next build. Remove an item once it ships.
 
-## Apple TV
+## Still open
 
-- **Previous / Next episode buttons are not visible.** Owner reports (2026-12-15) they still don't show while
-  watching an episode. Cause: on both Apple TV players they only exist *inside* a menu, not as buttons of their own:
-  - Huefin Engine player (`HuefinTV/TVEngine.swift`): Previous/Next are the first rows of the "Episodes" pop-up
-    (`EngineMenus.episodeRows`), reached through the last button in the row (`visibleButtons`).
-  - Apple's player (`HuefinTV/TVPlayer.swift`, `episodeMenus()`): added to `transportBarCustomMenuItems`, where tvOS
-    tucks them among the other menus.
-  - Fix: give episodes their own ⏮ Previous episode and ⏭ Next episode buttons in the control row of both players
-    (keep the Episodes list for the season), shown only when there is a previous / next episode.
-
-## Windows / Linux
-
-- **"Are you still watching?" appears even when you're clearly there.** Owner reports (2026-12-16) it pops up after
-  pressing *Play next episode* yourself. It should only appear when nobody has touched the player (no key, click,
-  mouse or remote input) for that whole stretch of episodes / time.
-  - Cause: `crates/huefin-core/src/player/video_controller.rs` counts every episode that starts while the player is
-    open (`episodes_since_confirm`, +1 in the start path) and prompts after `STILL_WATCHING_EPISODES` (3), whether the
-    episode started on its own or because you picked it. Live TV uses a 3-hour timer the same way.
-  - Fix: only count episodes that start automatically (autoplay at the end); reset the count and the live timer on
-    any user action in the player (manual next/previous/episode pick, seek, pause/play, track changes, key or mouse
-    input from the UI). Check the same rule on the other apps.
-
-## From the owner's list (2026-12-17)
-
-- **Shorter settings descriptions everywhere.** iPhone done; still to do on Android, Apple TV, Windows/Linux, LG and Roku.
-- **Dolby (Vision / Atmos): make it as good as possible without breaking any rules** (licensing and trademark
-  wording, no unlicensed decoding or logos), on every app.
-- **Say "Huefin" everywhere.** Old names (Lumen, Lumim, Prism, CoreTube…) still show in places: app names, bundle
-  display names, settings, notices, folders users can see, logs.
-- **Quality pass** (owner's note: "Quality items"): go through each app for rough edges.
-- **Back button while watching a show sometimes goes to the previous episode** instead of backing out of the menus.
-  Check which app/remote (Apple TV Menu/Back, Android TV, Roku, LG). The previous-episode action must never sit on
-  the Back button.
 - **Ready for public betas:** TestFlight public link (Beta App Review, test info, privacy policy URL, export
-  compliance), Google Play open testing, Microsoft Store flight, LG/Roku beta channels; anything each store needs.
-- **Resume position wrong for Mikey** (going back to "As Told by Ginger" starts at the wrong spot). Mikey's app
-  reports as Huefin 0.4.28 in the server log, an old build; check progress reporting and resume on that app and
-  make sure he updates.
-- **More filters in libraries:** rating (age rating and stars), and more.
-- **Music queue order:** songs you add play right after the current song, before the rest of the album (your
-  added songs, then the album continues), instead of only after the whole album.
-- **Music search** in the Music section (search your library's songs, albums, artists). Requests (Seerr) can't
-  request music; consider Lidarr later.
+  compliance), Google Play open testing (needs 12 testers for 14 days first), Microsoft Store flight, LG/Roku beta
+  channels. Most of these are steps in each store's website that the owner does; list them and walk through them.
+- **Quality pass:** go through each app for rough edges, now that the Dec 18 features are in.
+- **Back button going to an earlier episode:** fixed the likely cause (after watching on into later episodes, the
+  Apple TV episode page now comes back on the last one played). If it still happens, note which device and remote.
+- **Mikey's resume point:** his app reports Huefin 0.4.28 (an LG/Roku-era build from about Dec 4). Pages now wait
+  for the player's "stopped here" before refreshing, which fixes stale resume spots; he still needs to update.
+- **Library filters on LG and Roku** (age rating, stars, decade), to match the other apps.
+- **Build machines:** re-export the App Store signing certificate (.p12) so the newer macOS 26 GitHub Macs can read
+  it (they fail with "MAC verification failed during PKCS12 import"). That gives a third machine type to race.
 
-- **Build machines:** re-export the App Store signing certificate (.p12) so the newer macOS 26 GitHub Macs can read it (they fail with "MAC verification failed during PKCS12 import"). That gives us a third machine type to race for faster TestFlight uploads.
+## Shipped in the Dec 18 build
+
+Apple TV ⏮/⏭ episode buttons; "Are you still watching?" only after 3 autoplayed episodes and 2 hours without
+input (Windows/Linux, matching the other apps); added songs play before the rest of the album; music search;
+age rating / stars / decade filters; shorter settings text; Huefin naming in the README; Dolby/DTS trademark notice.
