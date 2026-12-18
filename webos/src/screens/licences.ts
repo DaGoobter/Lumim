@@ -28,6 +28,7 @@ function licencesScreen(): Page {
     const para = (text: string, cls?: string) => body.appendChild(h('div', { class: 'lic f' + (cls ? ' ' + cls : '') }, text));
     para('Huefin © 2026 DaGoobter · PolyForm Noncommercial 1.0.0', 'lic-head');
     para('Huefin\'s own code may be read, built and used for any noncommercial purpose (PolyForm Noncommercial 1.0.0); it may not be sold, and the Huefin name and logo are reserved. Huefin for LG TVs includes the open-source parts below, each under its own licence. The video player, the web engine and the rest of what Huefin uses on the TV are part of webOS itself.');
+    para('Dolby, Dolby Vision, Dolby Atmos and the double-D symbol are trademarks of Dolby Laboratories Licensing Corporation; DTS is a trademark of DTS, Inc. Huefin is not made, endorsed or certified by Dolby or DTS. It names these formats only to tell you what a file contains and how your device will play it.');
     for (const p of LICENCE_PARTS) {
         para(p.name + ' ' + p.version + '\nLicence: ' + p.licence + '\n' + p.copyright + '\n' + p.url + '\n' + p.note, 'lic-part');
     }

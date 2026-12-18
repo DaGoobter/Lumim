@@ -88,3 +88,7 @@ built-in modules and webOS's own `webos-service`, which the TV provides.
 | TypeScript helper functions (`__extends`, `__read`, `__values`, written into `app.js` by the compiler) | TypeScript 6.0 | 0BSD (as published in tslib) | Microsoft Corporation | [github.com/microsoft/tslib](https://github.com/microsoft/tslib) |
 
 Licence text: [webos/app/fonts/Sora-OFL.txt](webos/app/fonts/Sora-OFL.txt).
+
+## Trademarks
+
+Dolby, Dolby Vision, Dolby Atmos and the double-D symbol are trademarks of Dolby Laboratories Licensing Corporation; DTS is a trademark of DTS, Inc. Huefin is not made, endorsed or certified by Dolby or DTS. It names these formats only to tell you what a file contains and how your device will play it.

@@ -13,6 +13,8 @@ sub init()
         "",
         "Everything else Huefin uses on a Roku (the video player, the screens and the network) is part of the Roku itself.",
         "",
+        "Dolby, Dolby Vision, Dolby Atmos and the double-D symbol are trademarks of Dolby Laboratories Licensing Corporation; DTS is a trademark of DTS, Inc. Huefin is not made, endorsed or certified by Dolby or DTS. It names these formats only to tell you what a file contains and how your device will play it.",
+        "",
         "------------------------------",
         ""
     ]

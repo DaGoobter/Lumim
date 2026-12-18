@@ -48,6 +48,7 @@ struct OpenSourceComponent: Identifiable, Hashable {
 enum OpenSourceLicenses {
     static let header = "Huefin © 2026 DaGoobter · PolyForm Noncommercial 1.0.0"
     static let intro = "Huefin's own code may be read, built and used for any noncommercial purpose (PolyForm Noncommercial 1.0.0); it may not be sold, and the Huefin name and logo are reserved. It is built with the open-source parts below, each under its own licence. Nothing in Huefin's licence limits the rights these licences give you. For the LGPL libraries (mpv, FFmpeg and others) you may modify them and use your modified version with Huefin, and reverse-engineer Huefin to debug such changes."
+    static let trademarks = "Dolby, Dolby Vision, Dolby Atmos and the double-D symbol are trademarks of Dolby Laboratories Licensing Corporation; DTS is a trademark of DTS, Inc. Huefin is not made, endorsed or certified by Dolby or DTS. It names these formats only to tell you what a file contains and how your device will play it."
 
     private static let mpvkitRelease = "https://github.com/mpvkit/MPVKit/releases/tag/1.1.0-n9.0.2"
     private static let viaMPVKit = "Built for Huefin by MPVKit 1.1.0-n9.0.2 (https://github.com/mpvkit/MPVKit), its standard LGPL edition (not MPVKit-GPL)."

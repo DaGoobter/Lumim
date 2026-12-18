@@ -27,7 +27,7 @@ struct OpenSourceLicensesView: View {
                     }
                 }
             } footer: {
-                Text("Tap a part for its source address and full licence text.")
+                Text("Tap a part for its source address and full licence text.\n\n" + OpenSourceLicenses.trademarks)
             }
         }
         .scrollContentBackground(.hidden)

@@ -4,7 +4,7 @@ import SwiftUI
 struct TVLicensesView: View {
     var body: some View {
         List {
-            Section {
+            Section(footer: Text(OpenSourceLicenses.trademarks)) {
                 ForEach(OpenSourceLicenses.components) { c in
                     NavigationLink { TVLicenseText(component: c) } label: {
                         VStack(alignment: .leading, spacing: 4) {
