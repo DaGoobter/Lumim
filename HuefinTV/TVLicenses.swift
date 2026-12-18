@@ -4,7 +4,7 @@ import SwiftUI
 struct TVLicensesView: View {
     var body: some View {
         List {
-            Section(footer: Text(OpenSourceLicenses.trademarks)) {
+            Section {
                 ForEach(OpenSourceLicenses.components) { c in
                     NavigationLink { TVLicenseText(component: c) } label: {
                         VStack(alignment: .leading, spacing: 4) {
@@ -25,6 +25,8 @@ struct TVLicensesView: View {
                 }
                 .textCase(nil)
                 .padding(.bottom, 12)
+            } footer: {
+                Text(OpenSourceLicenses.trademarks).font(.sora(.caption)).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: 1300)
