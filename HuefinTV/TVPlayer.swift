@@ -579,6 +579,7 @@ final class PlayerModel {
     func close() {
         guard !closed else { return }
         closed = true
+        AppRouter.shared.lastPlayed = item
         stillWatching.cancel()
         sleepTimer.cancel()
         // Closed before the picture ever started: say what Apple's player knew at that moment.

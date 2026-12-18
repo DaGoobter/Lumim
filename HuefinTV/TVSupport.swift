@@ -102,6 +102,9 @@ final class AppRouter {
     var playRequest: PlaybackRequest?
     /// Set whenever a player closes, so Home and the detail pages refresh your progress.
     var playerClosedAt: Date?
+    /// What the player was showing when it closed (it may have moved on to later episodes), so an episode's page
+    /// comes back on the episode you were just watching, not the one you started from.
+    var lastPlayed: BaseItem?
     var showProfiles = false
     /// Text typed on a phone (Huefin's remote keyboard): opens Search with it.
     var remoteText: String?

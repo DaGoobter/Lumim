@@ -134,8 +134,8 @@ enum EngineMenus {
 ///
 /// It is a plain UIKit screen (not SwiftUI) so every Siri Remote click, swipe and button press reaches it.
 /// Remote: click or ▶︎❚❚ = play/pause (or Skip Intro when offered), swipe or press ◀︎ ▶︎ = skip,
-/// swipe up = show controls, swipe down = the Subtitles / Audio / Speed buttons (and Episodes: previous, next and the
-/// season), Menu = back out, then exit. Paused, once the controls fade, the story and cast show.
+/// swipe up = show controls, swipe down = the Subtitles / Audio / Speed buttons (and ⏮ / ⏭ episode buttons and the
+/// season's Episodes), Menu = back out, then exit. Paused, once the controls fade, the story and cast show.
 final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegate {
     private let model: EnginePlayerModel
     private let ui = EngineUIState()
@@ -482,7 +482,8 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
     @objc private func swipeDown() {
         if let menu = ui.menu { ui.row = min(EngineMenus.options(menu, model).count - 1, ui.row + 1); return }
         if ui.scrubTime != nil { return }
-        if ui.showControls { ui.button = ui.button ?? 0 }
+        // Start on Subtitles, not on ⏮ / ⏭, so a stray click never changes the episode.
+        if ui.showControls { ui.button = ui.button ?? (EngineMenus.slots(model).firstIndex(where: { $0 < 10 }) ?? 0) }
         reveal()
     }
 
@@ -513,6 +514,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         overlayWatch?.invalidate(); overlayWatch = nil
         hideTask?.cancel()
         let m = model
+        AppRouter.shared.lastPlayed = m.item
         MPVCore.resetDisplay(in: view.window)
         Task { await m.stop() }
         // Close from whatever presented the player, so anything still showing over it (a question, a menu) goes too
@@ -525,6 +527,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         if isBeingDismissed && !closing {
             closing = true
             let m = model
+            AppRouter.shared.lastPlayed = m.item
             MPVCore.resetDisplay(in: view.window ?? presentingViewController?.view.window)
             Task { await m.stop() }
             AppRouter.shared.playerClosedAt = Date()

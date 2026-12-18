@@ -455,6 +455,10 @@ struct TVDetailView: View {
         .ignoresSafeArea(edges: [.horizontal, .top])
         .task(id: start.id) { if item == nil { await reload() } }
         .onChange(of: AppRouter.shared.playerClosedAt) { _, _ in
+            // Watched on into later episodes? Come back on the last one played, so Back never lands you
+            // (and Play never sends you) on an episode you've already finished.
+            if i.type == "Episode", let last = AppRouter.shared.lastPlayed, last.type == "Episode",
+               last.seriesId == i.seriesId, last.id != i.id { item = last }
             do { Task { await reload(); if let s = season, let sid = showId { episodes = (try? await app.client?.episodes(seriesId: sid, seasonId: s.id)) ?? episodes } } }
         }
         .task(id: season?.id) {
@@ -469,7 +473,7 @@ struct TVDetailView: View {
         // The page, its seasons and "More Like This" all at once (they used to load one after another).
         let needSeasons = seasons.isEmpty, needSimilar = similar.isEmpty
         let sid = showId, simId = start.seriesId ?? start.id
-        async let fresh = try? await c.item(start.id)
+        async let fresh = try? await c.item(i.id)
         async let ss: [BaseItem] = (needSeasons && sid != nil) ? ((try? await c.seasons(seriesId: sid!)) ?? []) : []
         async let sim: [BaseItem] = needSimilar ? await c.similar(simId) : []
         item = await fresh
