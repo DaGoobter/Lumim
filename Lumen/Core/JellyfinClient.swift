@@ -225,13 +225,15 @@ final class JellyfinClient {
     }
 
     func items(parentId: String?, types: String?, recursive: Bool, sortBy: String, sortOrder: String,
-               start: Int, limit: Int, filters: String? = nil, genres: String? = nil) async throws -> ItemsResult {
-        try await get("Items", query: [
+               start: Int, limit: Int, filters: String? = nil, genres: String? = nil,
+               extra: [String: String?] = [:]) async throws -> ItemsResult {
+        let base: [String: String?] = [
             "userId": userId, "parentId": parentId, "includeItemTypes": types,
             "recursive": recursive ? "true" : "false", "sortBy": sortBy, "sortOrder": sortOrder,
             "startIndex": String(start), "limit": String(limit), "fields": Self.listFields,
             "enableImageTypes": "Primary,Backdrop,Thumb", "filters": filters, "genres": genres,
-        ])
+        ]
+        return try await get("Items", query: base.merging(extra) { a, _ in a })
     }
 
     /// Every movie and show with just its studio/network tags, for the Studios & Networks grid.

@@ -119,6 +119,19 @@ private enum class FilterOpt(val label: String, val api: String?) {
     Favorites("Favorites", "IsFavorite"), InProgress("In Progress", "IsResumable"),
 }
 
+/** Age rating: Jellyfin compares by age level, so "up to PG" covers TV-PG and the like too. */
+private enum class AgeOpt(val label: String, val chip: String, val query: Map<String, String?>) {
+    Any("Any age rating", "", emptyMap()), Kids("Kids (G / TV-Y)", "Kids", mapOf("maxOfficialRating" to "G")),
+    Family("Family (up to PG)", "Up to PG", mapOf("maxOfficialRating" to "PG")),
+    Teens("Teens (up to PG-13)", "Up to PG-13", mapOf("maxOfficialRating" to "PG-13")),
+    Mature("Mature (R and up)", "R and up", mapOf("minOfficialRating" to "R")),
+}
+private enum class StarsOpt(val label: String, val min: Int?) { Any("Any rating", null), Six("★ 6+", 6), Seven("★ 7+", 7), Eight("★ 8+", 8) }
+private enum class DecadeOpt(val label: String, val years: IntRange?) {
+    Any("Any year", null), D2020("2020s", 2020..2029), D2010("2010s", 2010..2019), D2000("2000s", 2000..2009),
+    D1990("1990s", 1990..1999), D1980("1980s", 1980..1989), D1970("1970s", 1970..1979), Older("Before 1970", 1900..1969),
+}
+
 /** Every item inside a library or folder, with sort, filters and genres. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,10 +152,15 @@ fun LibraryGrid(parent: BaseItem, nav: NavHostController) {
     var filter by rememberSaveable { mutableStateOf(FilterOpt.All) }
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
     var genres by remember { mutableStateOf<List<String>>(emptyList()) }
+    var age by rememberSaveable { mutableStateOf(AgeOpt.Any) }
+    var stars by rememberSaveable { mutableStateOf(StarsOpt.Any) }
+    var decade by rememberSaveable { mutableStateOf(DecadeOpt.Any) }
     var sortMenu by remember { mutableStateOf(false) }
     var filterMenu by remember { mutableStateOf(false) }
     var gen by remember { mutableIntStateOf(0) }
-    val filtering = filter != FilterOpt.All || genre != null
+    val filtering = filter != FilterOpt.All || genre != null || age != AgeOpt.Any || stars != StarsOpt.Any || decade != DecadeOpt.Any
+    val extra = age.query + (stars.min?.let { mapOf("minCommunityRating" to it.toString()) } ?: emptyMap()) +
+        (decade.years?.let { mapOf("years" to it.joinToString(",")) } ?: emptyMap())
     val (types, recursive) = when (parent.collectionType) {
         "movies" -> "Movie" to true
         "tvshows" -> "Series" to true
@@ -158,12 +176,12 @@ fun LibraryGrid(parent: BaseItem, nav: NavHostController) {
         if (loading || items.size >= total) return
         loading = true
         try {
-            val r = c.items(parent.id, types, recursive || filtering, sort.by, sort.order, items.size, 100, filter.api, genre)
+            val r = c.items(parent.id, types, recursive || filtering, sort.by, sort.order, items.size, 100, filter.api, genre, extra)
             if (g == gen) { items += r.items; total = r.totalRecordCount ?: items.size }
         } catch (_: Exception) { total = items.size }
         loading = false
     }
-    LaunchedEffect(sort, filter, genre, parent.id) { gen++; items.clear(); total = Int.MAX_VALUE; loading = false; more(gen) }
+    LaunchedEffect(sort, filter, genre, age, stars, decade, parent.id) { gen++; items.clear(); total = Int.MAX_VALUE; loading = false; more(gen) }
     LaunchedEffect(parent.id) { genres = AppState.client?.genres(parent.id) ?: emptyList() }
     val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > items.size - 20 } }
     LaunchedEffect(nearEnd, items.size) { if (nearEnd) more(gen) }
@@ -185,6 +203,12 @@ fun LibraryGrid(parent: BaseItem, nav: NavHostController) {
                         DropdownMenuItem({ Text((if (genre == null) "✓ " else "") + "Any genre") }, { genre = null; filterMenu = false })
                         genres.forEach { g -> DropdownMenuItem({ Text((if (g == genre) "✓ " else "") + g) }, { genre = g; filterMenu = false }) }
                     }
+                    HorizontalDivider()
+                    AgeOpt.entries.forEach { o -> DropdownMenuItem({ Text((if (o == age) "✓ " else "") + o.label) }, { age = o; filterMenu = false }) }
+                    HorizontalDivider()
+                    StarsOpt.entries.forEach { o -> DropdownMenuItem({ Text((if (o == stars) "✓ " else "") + o.label) }, { stars = o; filterMenu = false }) }
+                    HorizontalDivider()
+                    DecadeOpt.entries.forEach { o -> DropdownMenuItem({ Text((if (o == decade) "✓ " else "") + o.label) }, { decade = o; filterMenu = false }) }
                 }
             }
         }
@@ -193,6 +217,9 @@ fun LibraryGrid(parent: BaseItem, nav: NavHostController) {
             if (filtering) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (filter != FilterOpt.All) item { FilterChip(filter.label) { filter = FilterOpt.All } }
                 genre?.let { g -> item { FilterChip(g) { genre = null } } }
+                if (age != AgeOpt.Any) item { FilterChip(age.chip) { age = AgeOpt.Any } }
+                if (stars != StarsOpt.Any) item { FilterChip(stars.label) { stars = StarsOpt.Any } }
+                if (decade != DecadeOpt.Any) item { FilterChip(decade.label) { decade = DecadeOpt.Any } }
             }
             val wide = parent.collectionType == "homevideos" || items.firstOrNull()?.type in setOf("Episode", "Video")
             LazyVerticalGrid(if (wide) gridColumns(220) else gridColumns(112), state = grid,

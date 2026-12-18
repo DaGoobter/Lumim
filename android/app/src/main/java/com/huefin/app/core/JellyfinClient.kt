@@ -126,12 +126,13 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
         "userId" to userId, "parentId" to parentId, "limit" to "24", "fields" to LIST_FIELDS))
 
     suspend fun items(parentId: String?, types: String?, recursive: Boolean, sortBy: String, sortOrder: String,
-                      start: Int, limit: Int, filters: String? = null, genres: String? = null): ItemsResult =
+                      start: Int, limit: Int, filters: String? = null, genres: String? = null,
+                      extra: Map<String, String?> = emptyMap()): ItemsResult =
         get("Items", mapOf(
             "userId" to userId, "parentId" to parentId, "includeItemTypes" to types,
             "recursive" to recursive.toString(), "sortBy" to sortBy, "sortOrder" to sortOrder,
             "startIndex" to start.toString(), "limit" to limit.toString(), "fields" to LIST_FIELDS,
-            "enableImageTypes" to "Primary,Backdrop,Thumb", "filters" to filters, "genres" to genres))
+            "enableImageTypes" to "Primary,Backdrop,Thumb", "filters" to filters, "genres" to genres) + extra)
 
     suspend fun browse(q: Map<String, String?>): ItemsResult {
         val m = q.toMutableMap()

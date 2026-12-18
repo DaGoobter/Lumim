@@ -43,6 +43,7 @@ struct LibrariesView: View {
     @State private var filter: LibraryGridView.Filter = .all
     @State private var genre: String?
     @State private var genreList: [String] = []
+    @State private var more = ExtraLibraryFilters()
     @State private var items: [BaseItem] = []
     @State private var total = Int.max
     @State private var loading = false
@@ -60,13 +61,14 @@ struct LibrariesView: View {
                     if sort == .brand { sort = .name }
                     filter = .all
                     genre = nil
+                    more.clear()
                 }
             }
         )
     }
 
     private var filtering: Bool {
-        tab != .books && sort != .brand && (filter != .all || genre != nil)
+        tab != .books && sort != .brand && (filter != .all || genre != nil || more.isActive)
     }
 
     private var itemTypes: String {
@@ -78,7 +80,7 @@ struct LibrariesView: View {
     }
 
     private var queryKey: String {
-        "\(tab.rawValue)|\(sort.rawValue)|\(filter.rawValue)|\(genre ?? "")"
+        "\(tab.rawValue)|\(sort.rawValue)|\(filter.rawValue)|\(genre ?? "")|\(more.key)"
     }
 
     var body: some View {
@@ -100,6 +102,9 @@ struct LibrariesView: View {
                     activeChipBar {
                         if filter != .all { activeChip(filter.rawValue) { filter = .all } }
                         if let genre { activeChip(genre) { self.genre = nil } }
+                        if more.age != .any { activeChip(more.age.short) { more.age = .any } }
+                        if more.stars != .any { activeChip(more.stars.label) { more.stars = .any } }
+                        if more.decade != .any { activeChip(more.decade.label) { more.decade = .any } }
                     }
                 }
                 if let error { ErrorBanner(message: error) { Task { await reload() } }.padding(.top) }
@@ -158,6 +163,7 @@ struct LibrariesView: View {
                             }
                             .pickerStyle(.menu)
                         }
+                        ExtraFilterPickers(more: $more)
                     } label: {
                         Image(systemName: filtering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     }
@@ -229,7 +235,8 @@ struct LibrariesView: View {
                                            recursive: true,
                                            sortBy: sortBy, sortOrder: order, start: items.count, limit: 100,
                                            filters: filtering ? filter.api : nil,
-                                           genres: filtering ? genre : nil)
+                                           genres: filtering ? genre : nil,
+                                           extra: filtering ? more.query : [:])
             guard gen == generation else { return }
             items += r.items
             total = r.totalRecordCount ?? items.count
@@ -336,10 +343,11 @@ struct LibraryGridView: View {
     @State private var filter: Filter = .all
     @State private var genre: String?
     @State private var genreList: [String] = []
+    @State private var more = ExtraLibraryFilters()
     @State private var error: String?
     @State private var generation = 0
 
-    private var filtering: Bool { filter != .all || genre != nil }
+    private var filtering: Bool { filter != .all || genre != nil || more.isActive }
 
     private var query: (types: String?, recursive: Bool) {
         switch parent.collectionType ?? "" {
@@ -377,6 +385,9 @@ struct LibraryGridView: View {
                     HStack(spacing: 8) {
                         if filter != .all { chip(filter.rawValue) { filter = .all } }
                         if let genre { chip(genre) { self.genre = nil } }
+                        if more.age != .any { chip(more.age.short) { more.age = .any } }
+                        if more.stars != .any { chip(more.stars.label) { more.stars = .any } }
+                        if more.decade != .any { chip(more.decade.label) { more.decade = .any } }
                     }
                     .padding(.horizontal).padding(.vertical, 8)
                 }
@@ -402,6 +413,7 @@ struct LibraryGridView: View {
                     }
                     .pickerStyle(.menu)
                 }
+                ExtraFilterPickers(more: $more)
             } label: {
                 Image(systemName: filtering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
             }
@@ -411,6 +423,7 @@ struct LibraryGridView: View {
         .onChange(of: sort) { Task { await reload() } }
         .onChange(of: filter) { Task { await reload() } }
         .onChange(of: genre) { Task { await reload() } }
+        .onChange(of: more) { Task { await reload() } }
     }
 
     private func chip(_ text: String, clear: @escaping () -> Void) -> some View {
@@ -447,7 +460,7 @@ struct LibraryGridView: View {
             let r = try await client.items(parentId: parent.id, types: query.types,
                                            recursive: query.recursive || filtering,
                                            sortBy: sortBy, sortOrder: order, start: items.count, limit: 100,
-                                           filters: filter.api, genres: genre)
+                                           filters: filter.api, genres: genre, extra: more.query)
             guard gen == generation else { return }
             items += r.items
             total = r.totalRecordCount ?? items.count
@@ -456,5 +469,25 @@ struct LibraryGridView: View {
             self.error = error.localizedDescription
             total = items.count
         }
+    }
+}
+
+
+/// Age rating, stars and decade, as pickers inside a library's filter menu.
+struct ExtraFilterPickers: View {
+    @Binding var more: ExtraLibraryFilters
+    var body: some View {
+        Picker("Age rating", selection: $more.age) {
+            ForEach(AgeRatingFilter.allCases) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.menu)
+        Picker("Rating", selection: $more.stars) {
+            ForEach(StarsFilter.allCases) { Text($0.label).tag($0) }
+        }
+        .pickerStyle(.menu)
+        Picker("Decade", selection: $more.decade) {
+            ForEach(DecadeFilter.allCases) { Text($0.label).tag($0) }
+        }
+        .pickerStyle(.menu)
     }
 }

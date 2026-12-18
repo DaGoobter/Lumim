@@ -318,6 +318,15 @@ struct TVGrid: View {
     @State private var loading = false
     @State private var sort = "SortName"
     @State private var loadedSort: String?
+    @State private var show: LibraryShow = .all
+    @State private var more = ExtraLibraryFilters()
+
+    enum LibraryShow: String, CaseIterable, Identifiable {
+        case all = "Everything", unwatched = "Unwatched", favorites = "Favorites", inProgress = "In progress"
+        var id: String { rawValue }
+        var api: String? { self == .unwatched ? "IsUnplayed" : self == .favorites ? "IsFavorite" : self == .inProgress ? "IsResumable" : nil }
+    }
+    private var queryKey: String { "\(sort)|\(show.rawValue)|\(more.key)" }
 
     private var types: (String?, Bool) {
         switch parent.collectionType {
@@ -339,27 +348,36 @@ struct TVGrid: View {
                         Text("Name").tag("SortName"); Text("Recently added").tag("DateCreated,SortName")
                         Text("Release date").tag("PremiereDate,ProductionYear,SortName"); Text("Rating").tag("CommunityRating,SortName")
                     }.pickerStyle(.menu)
+                    Picker("Show", selection: $show) { ForEach(LibraryShow.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.menu)
+                    Picker("Age", selection: $more.age) { ForEach(AgeRatingFilter.allCases) { Text($0.short == "Any" ? "Any age" : $0.short).tag($0) } }.pickerStyle(.menu)
+                    Picker("Stars", selection: $more.stars) { ForEach(StarsFilter.allCases) { Text($0.label).tag($0) } }.pickerStyle(.menu)
+                    Picker("Decade", selection: $more.decade) { ForEach(DecadeFilter.allCases) { Text($0.label).tag($0) } }.pickerStyle(.menu)
+                }
+                if !loading && items.isEmpty && (show != .all || more.isActive) {
+                    Text("Nothing matches these filters.").font(.sora(.callout)).foregroundStyle(.secondary)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 200), spacing: 40)], spacing: 44) {
                     ForEach(items) { i in
-                        TVPosterCard(item: i).onAppear { if i.id == items.last?.id { Task { await more() } } }
+                        TVPosterCard(item: i).onAppear { if i.id == items.last?.id { Task { await loadMore() } } }
                     }
                 }
                 if loading { ProgressView().frame(maxWidth: .infinity) }
             }.padding(80)
         }
-        .task(id: sort) {
-            // Coming back from a title keeps the list (and your place); only a new sort reloads it.
-            if loadedSort == sort && !items.isEmpty { return }
-            loadedSort = sort; items = []; total = .max; await more()
+        .task(id: queryKey) {
+            // Coming back from a title keeps the list (and your place); only a new sort or filter reloads it.
+            if loadedSort == queryKey && !items.isEmpty { return }
+            loadedSort = queryKey; items = []; total = .max; await loadMore()
         }
     }
 
-    private func more() async {
+    private func loadMore() async {
         guard let c = app.client, !loading, items.count < total else { return }
         loading = true
         let order = sort == "SortName" ? "Ascending" : "Descending"
-        if let r = try? await c.items(parentId: parent.id, types: types.0, recursive: types.1, sortBy: sort, sortOrder: order, start: items.count, limit: 120) {
+        let filtering = show != .all || more.isActive
+        if let r = try? await c.items(parentId: parent.id, types: types.0, recursive: types.1 || filtering, sortBy: sort, sortOrder: order,
+                                      start: items.count, limit: 120, filters: show.api, extra: more.query) {
             items += r.items; total = r.totalRecordCount ?? items.count
         } else { total = items.count }
         loading = false

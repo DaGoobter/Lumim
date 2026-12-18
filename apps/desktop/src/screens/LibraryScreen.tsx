@@ -25,6 +25,9 @@ export function LibraryScreen() {
   const [filterMode, setFilterMode] = useState<'all' | 'IsUnplayed' | 'IsFavorite'>('all');
   const [sortBy, setSortBy] = useState<'SortName' | 'DateCreated' | 'PremiereDate' | 'CommunityRating'>('SortName');
   const [sortOrder, setSortOrder] = useState<'Ascending' | 'Descending'>('Ascending');
+  const [age, setAge] = useState('');
+  const [stars, setStars] = useState('');
+  const [decade, setDecade] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -37,16 +40,30 @@ export function LibraryScreen() {
           : libraryKind === 'books'
             ? 'Book'
             : undefined;
+    // Age rating, stars and decade (Jellyfin compares ratings by age level, so "up to PG" covers TV-PG too).
+    const extra: Record<string, string> = {};
+    if (age === 'kids') extra.maxOfficialRating = 'G';
+    else if (age === 'family') extra.maxOfficialRating = 'PG';
+    else if (age === 'teens') extra.maxOfficialRating = 'PG-13';
+    else if (age === 'mature') extra.minOfficialRating = 'R';
+    if (stars) extra.minCommunityRating = stars;
+    if (decade) {
+      const from = decade === 'older' ? 1900 : Number(decade);
+      const to = decade === 'older' ? 1969 : from + 9;
+      extra.years = Array.from({ length: to - from + 1 }, (_, i) => String(from + i)).join(',');
+    }
     realLibraryId(libraryId, libraryKind).then((parentId) => Promise.all([
-      ipc.getItems({
-        parentId,
-        types,
-        recursive: true,
+      ipc.browseItems({
+        ...(parentId ? { parentId } : {}),
+        ...(types ? { includeItemTypes: types } : {}),
+        recursive: 'true',
         sortBy,
         sortOrder,
-        filters: filterMode === 'all' ? undefined : filterMode,
-        genres: selectedGenre || undefined,
-        limit: 150,
+        ...(filterMode === 'all' ? {} : { filters: filterMode }),
+        ...(selectedGenre ? { genres: selectedGenre } : {}),
+        enableImageTypes: 'Primary,Backdrop,Thumb',
+        limit: '150',
+        ...extra,
       }),
       ipc.getGenres(parentId).catch(() => [] as string[]),
     ]))
@@ -59,7 +76,7 @@ export function LibraryScreen() {
         useAppStore.getState().pushNotice("Couldn't load this library", e instanceof Error ? e.message : String(e));
       })
       .finally(() => setLoading(false));
-  }, [libraryId, libraryKind, sortBy, sortOrder, filterMode, selectedGenre]);
+  }, [libraryId, libraryKind, sortBy, sortOrder, filterMode, selectedGenre, age, stars, decade]);
 
   const topPad = appearance.navMode === 'topbar' ? 'pt-[78px]' : 'pt-7';
 
@@ -100,6 +117,45 @@ export function LibraryScreen() {
             options={[
               { value: '', label: 'All Genres' },
               ...genres.map((g) => ({ value: g, label: g })),
+            ]}
+          />
+
+          <GlassSelect
+            ariaLabel="Filter by age rating"
+            pill
+            value={age}
+            onChange={(v) => setAge(v)}
+            options={[
+              { value: '', label: 'Any Age' },
+              { value: 'kids', label: 'Kids (G / TV-Y)' },
+              { value: 'family', label: 'Up to PG' },
+              { value: 'teens', label: 'Up to PG-13' },
+              { value: 'mature', label: 'R and Up' },
+            ]}
+          />
+
+          <GlassSelect
+            ariaLabel="Filter by rating"
+            pill
+            value={stars}
+            onChange={(v) => setStars(v)}
+            options={[
+              { value: '', label: 'Any Rating' },
+              { value: '6', label: '★ 6+' },
+              { value: '7', label: '★ 7+' },
+              { value: '8', label: '★ 8+' },
+            ]}
+          />
+
+          <GlassSelect
+            ariaLabel="Filter by decade"
+            pill
+            value={decade}
+            onChange={(v) => setDecade(v)}
+            options={[
+              { value: '', label: 'Any Year' },
+              ...['2020', '2010', '2000', '1990', '1980', '1970'].map((d) => ({ value: d, label: `${d}s` })),
+              { value: 'older', label: 'Before 1970' },
             ]}
           />
 
