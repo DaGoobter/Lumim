@@ -37,13 +37,13 @@ function settingsScreen(): Page {
         const q = QUALITIES.find(x => x.bps === Prefs.bitrate()) || QUALITIES[0];
         body.appendChild(h('h2', null, 'Playback'));
         body.appendChild(row('Streaming quality', q.label, () => choose('Streaming quality', QUALITIES.map(x => ({ label: x.label, value: x.bps })), Prefs.bitrate(), v => Store.set('quality', v))));
-        body.appendChild(h('div', { class: 'note' }, 'At Maximum the TV plays the original file whenever it can: full Dolby Vision, HDR and Atmos, nothing converted. Lower it only for a slow connection away from home.'));
+        body.appendChild(h('div', { class: 'note' }, 'Keep Maximum to play the original file. Lower it only if playback stutters away from home.'));
         const onOff = [{ label: 'Automatic', value: 'auto' }, { label: 'On', value: 'on' }, { label: 'Off', value: 'off' }];
         body.appendChild(row('DTS sound', autoLabel('audio.dts', Device.dtsDefault()), () => choose('DTS sound', onOff, Store.get('audio.dts', 'auto'), v => Store.set('audio.dts', v))));
         body.appendChild(row('Dolby TrueHD (Blu-ray Atmos)', autoLabel('audio.truehd', Device.trueHdDefault()), () => choose('Dolby TrueHD', onOff, Store.get('audio.truehd', 'auto'), v => Store.set('audio.truehd', v))));
-        body.appendChild(h('div', { class: 'note' }, 'When a sound format is off, the server converts just the sound (to Dolby Digital Plus); the picture stays untouched. TrueHD needs a soundbar or receiver connected by eARC.'));
+        body.appendChild(h('div', { class: 'note' }, 'Turn a format off if it doesn't play; the server then converts only the sound. TrueHD needs an eARC soundbar or receiver.'));
         // Languages: saved on your Jellyfin account, so they're the same on every device.
-        const langNote = h('div', { class: 'note' }, 'Used for everything you play, on every device you sign in to. Change tracks in the player any time.');
+        const langNote = h('div', { class: 'note' }, 'Your defaults for everything you watch. Change them in the player any time.');
         const langRows = h('div', null, row('Audio language', '…', () => undefined));
         body.appendChild(langRows);
         TrackLangs.load().then(() => {
@@ -72,7 +72,7 @@ function settingsScreen(): Page {
         body.appendChild(row('Watch Together', SyncPlay.inGroup() ? 'In a group' : 'Join a group', () => SyncPlay.openMenu(null)));
         body.appendChild(row('Huefin Rewind', 'Your year of watching', () => Nav.push(rewindHub())));
         body.appendChild(row('Send feedback', 'A bug, an idea, anything', () => Nav.push(feedbackScreen())));
-        body.appendChild(h('div', { class: 'note' }, 'Watch in sync with friends on other Huefin or Jellyfin apps (SyncPlay). To start a group, play something and choose ▼ → Watch Together.'));
+        body.appendChild(h('div', { class: 'note' }, 'Watch in step with friends. To start a group, play something and choose ▼ → Watch Together.'));
         body.appendChild(row('Play the next episode', Prefs.autoNext() ? 'Automatically' : 'Ask', () => { Store.set('autoNext', !Prefs.autoNext()); render(); }));
 
         body.appendChild(h('h2', null, 'Profiles'));
@@ -102,7 +102,7 @@ function settingsScreen(): Page {
  *  plugin's page in the server's dashboard, with the app version and TV so a problem is easy to trace. */
 function feedbackScreen(): Page {
     const box = h('input', { type: 'text', class: 'f', placeholder: 'Found a bug? Have an idea? Anything goes.', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
-    const note = h('div', { class: 'note' }, 'This goes to whoever runs this Jellyfin server. Huefin adds the app version and TV, so a problem is easier to track down.');
+    const note = h('div', { class: 'note' }, 'This goes to whoever runs this server, with the app version and TV model.');
     let busy = false;
     function sendIt(): void {
         const text = box.value.trim();

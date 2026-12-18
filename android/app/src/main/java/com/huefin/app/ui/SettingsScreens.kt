@@ -97,7 +97,7 @@ fun SettingsScreen(nav: NavHostController) {
             }
         }
         item {
-            FormSection("Accounts", "Tap to switch. A PIN (in a profile's ⋮ menu) keeps others, like kids, from opening it on this device; what each profile may watch is set per user on your Jellyfin server (Dashboard → Users → Parental control). Quick Connect approves a code shown on a TV or another device so it signs in as you, no password typing.") {
+            FormSection("Accounts", "Tap a profile to switch. A PIN (⋮ menu) stops others from opening it on this device. Quick Connect signs in a TV with the code it shows.") {
                 AppState.accounts.forEach { a ->
                     val current = a.key == AppState.session?.key
                     var menu by remember { mutableStateOf(false) }
@@ -122,7 +122,7 @@ fun SettingsScreen(nav: NavHostController) {
             }
         }
         item {
-            FormSection("Connection", "At home Huefin talks to your server directly over Wi‑Fi (faster, full quality, no internet needed); everywhere else it uses your remote address. It switches automatically. Leave the home address empty to auto-detect it.") {
+            FormSection("Connection", "At home Huefin connects straight to your server over Wi‑Fi; away it uses the remote address. It switches by itself. Leave the home address empty to find it automatically.") {
                 FormRow("Using", value = if (AppState.route == AppState.Route.Local) "Home network" else "Remote address")
                 FormDivider(); FormRow("Home address check", value = AppState.localStatus)
                 FormDivider(); FormToggle("Use home network when available", AppState.preferLocal) { AppState.preferLocal = it; AppState.persistSettings(); scope.launch { AppState.refreshRoute() } }
@@ -134,12 +134,12 @@ fun SettingsScreen(nav: NavHostController) {
         }
         item {
             var reports by remember { mutableStateOf(com.huefin.app.core.PlaybackDiary.enabled) }
-            FormSection("Problem reports", "When something won't play, stalls or fails, Huefin sends a short note of what happened to your own Jellyfin server (Dashboard → Logs). Nothing goes anywhere else.") {
+            FormSection("Problem reports", "If something won't play, Huefin sends a short note to your own server's logs. Nothing goes anywhere else.") {
                 FormToggle("Send problem reports to my server", reports) { reports = it; com.huefin.app.core.PlaybackDiary.setEnabled(it) }
             }
         }
         item {
-            FormSection("Accent colour", "Used for progress bars, the playhead, sliders and switches. With section colours off, tabs and headings use it too.") {
+            FormSection("Accent colour", "Colours progress bars, sliders and switches.") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Accent.choices.forEach { c ->
                         val on = Accent.id == c.id
@@ -150,7 +150,7 @@ fun SettingsScreen(nav: NavHostController) {
                 }
                 FormToggle("Section colours on tabs", Accent.sectionColors) { Accent.sectionColors = it }
             }
-            FormSection("Subtitles", "How text subtitles look in the Huefin Engine. Styled anime subtitles keep their own look. Takes effect the next time a video starts.") {
+            FormSection("Subtitles", "Styled anime and Blu-ray subtitles keep their own look. Changes apply to the next video.") {
                 val st = com.huefin.app.core.SubtitleStyle
                 FormPicker("Size", st.size, st.sizes) { st.size = it; tick++ }
                 FormDivider(); FormPicker("Color", st.color, st.colors) { st.color = it; tick++ }
@@ -159,8 +159,8 @@ fun SettingsScreen(nav: NavHostController) {
             }
         }
         item {
-            FormSection("Playback", if (AppState.autoQuality) "Huefin tests the connection to your server when it opens and whenever your network changes. When it's fast enough, files play untouched (full quality, HDR); when it isn't, the server sends a lighter stream so playback doesn't stutter. Downloads always use full quality."
-                                    else "Keep this at Maximum for untouched Direct Play. Lower it only if remote playback stutters; the server will then re-encode, which loses Dolby Vision. Downloads always use full quality.") {
+            FormSection("Playback", if (AppState.autoQuality) "Automatic checks your connection: fast enough plays the original file, slower gets a lighter stream so it doesn't stutter. Downloads are always full quality."
+                                    else "Keep Maximum for the original file. Lower it only if playback away from home stutters (the server then converts it, losing Dolby Vision).") {
                 FormToggle("Automatic quality", AppState.autoQuality) { AppState.autoQuality = it; AppState.persistSettings(); tick++ }
                 FormDivider(); FormRow("Connection", subtitle = AppState.speedStatus, icon = Icons.Filled.NetworkCheck, iconTint = Hue.sky, value = "Test again", onClick = { AppState.checkSpeed(force = true) })
                 FormDivider(); FormPicker(if (AppState.autoQuality) "Never more than" else "Max streaming quality", AppState.maxBitrate, listOf(200, 120, 80, 40, 20, 10, 8, 4, 2).map { it * 1_000_000 to if (it == 200) "Maximum" else "$it Mbps" }) {
@@ -168,7 +168,7 @@ fun SettingsScreen(nav: NavHostController) {
             }
         }
         item {
-            FormSection("Audio & Subtitles", "Applied automatically when something starts playing; change tracks anytime from the player. Picture-based subtitles are only used when you pick them yourself.") {
+            FormSection("Audio & Subtitles", "Your defaults for everything you watch. Change them for one show in the player and Huefin remembers it.") {
                 FormPicker("Audio language", TrackPrefs.audioLanguage, listOf("" to "File default") + TrackPrefs.languages) { TrackPrefs.audioLanguage = it; tick++; com.huefin.app.core.TrackPrefsSync.push() }
                 FormDivider()
                 FormPicker("Subtitles", TrackPrefs.subtitleMode, SubtitleMode.entries.map { it to it.label }) { TrackPrefs.subtitleMode = it; tick++; com.huefin.app.core.TrackPrefsSync.push() }
@@ -177,12 +177,12 @@ fun SettingsScreen(nav: NavHostController) {
             }
         }
         item {
-            FormSection("Playback engine", "Automatic uses Android's player whenever it can play the original (best for HDR and Picture in Picture). For files it can't, like many MKV, AVI, DTS or TrueHD files, Huefin switches to its own engine and plays the original instead of making your server convert it. Each title's page shows which will happen.") {
+            FormSection("Playback engine", "Automatic picks the best player for each file, so your server rarely has to convert anything.") {
                 FormPicker("Player", PlaybackEngine.current(), PlaybackEngine.entries.map { it to it.label }) { PlaybackEngine.store(it); tick++ }
             }
         }
         item {
-            FormSection("Skipping", "Auto-skip shows a \"Watch it\" button during the wait so you can keep an intro you like. Needs intro/credits markers on the server (Intro Skipper plugin).") {
+            FormSection("Skipping", "Needs intro markers on your server (Intro Skipper plugin). A \"Watch it\" button lets you keep one.") {
                 FormToggle("Skip intros automatically", Prefs.autoSkipIntro) { set(Prefs.Keys.autoIntro, it) }; FormDivider()
                 FormToggle("Skip recaps automatically", Prefs.autoSkipRecap) { set(Prefs.Keys.autoRecap, it) }; FormDivider()
                 FormToggle("Skip credits to the next episode", Prefs.autoSkipCredits) { set(Prefs.Keys.autoCredits, it) }; FormDivider()
@@ -267,10 +267,10 @@ private fun DJVoiceSection() {
     }
     DisposableEffect(Unit) { onDispose { save() } }
     val footer = when (engine) {
-        DJVoice.Engine.Kokoro -> "Free and private: a natural-sounding voice running on your own PC. Run the Kokoro installer on your PC once, then enter your PC's address above (port 8880). Michael + Puck or Heart + Bella sound most like radio."
-        DJVoice.Engine.OpenAI -> "Very human voices that act like a radio DJ. Uses your OpenAI API key; DJ intros cost roughly a cent per few minutes of talking."
+        DJVoice.Engine.Kokoro -> "A free, natural voice running on your own PC. Install Kokoro there once, then enter the PC's address above (port 8880)."
+        DJVoice.Engine.OpenAI -> "Very human voices. Uses your OpenAI key (about a cent per few minutes of talking)."
         DJVoice.Engine.ElevenLabs -> "The most lifelike voices. ElevenLabs has a free monthly allowance that easily covers DJ intros."
-        DJVoice.Engine.Phone -> "Uses the phone's built-in speech. For a better voice, install Speech Services by Google and pick a high-quality voice in Android's Text-to-speech settings."
+        DJVoice.Engine.Phone -> "The phone's own voice. For a better one, pick a high-quality voice in Android's Text-to-speech settings."
     }
     FormSection("DJ Voice", footer) {
         FormPicker("Voice", engine, DJVoice.Engine.entries.map { it to if (it == DJVoice.Engine.Phone) "Phone voice" else it.label }) { engine = it; save() }

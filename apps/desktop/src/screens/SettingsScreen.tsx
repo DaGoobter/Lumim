@@ -166,7 +166,7 @@ export function SettingsScreen() {
               <div>
                 <h1 className="text-xl font-semibold text-[#F4F5F7]">Appearance</h1>
                 <p className="text-xs text-[#9CA3B2] mt-0.5">
-                  Choose navigation layout, Cinema Dark accent, and frosted glass depth.
+                  Layout, accent colour and glass.
                 </p>
               </div>
 
@@ -288,7 +288,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Accent Color',
-                  'Highlights active navigation, progress bars, and switches',
+                  'Colours progress bars, switches and the selected tab.',
                   <div className="flex items-center gap-2">
                     {ACCENTS.map((a) => (
                       <button
@@ -307,7 +307,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Frosted Glass Depth',
-                  'Blur intensity for Liquid Glass chrome',
+                  'How much the glass blurs what\'s behind it.',
                   <div className="hf-segmented">
                     {(['subtle', 'balanced', 'deep'] as GlassDepth[]).map((d) => (
                       <button
@@ -324,7 +324,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Reduce Transparency',
-                  'Replace blurred glass surfaces with solid Cinema Neutral fills',
+                  'Solid panels instead of glass.',
                   switchBtn(
                     appearance.reduceTransparency,
                     () => updateAppearance({ reduceTransparency: !appearance.reduceTransparency }),
@@ -340,13 +340,13 @@ export function SettingsScreen() {
               <div>
                 <h1 className="text-xl font-semibold text-[#F4F5F7]">Playback & HDR</h1>
                 <p className="text-xs text-[#9CA3B2] mt-0.5">
-                  Configure libmpv hardware decoding, DirectComposition pass-through, and skipping.
+                  Picture, sound and skipping.
                 </p>
               </div>
               <div className="rounded-[16px] bg-[#12141A] border border-white/[0.08]">
                 {row(
                   'Maximum Bitrate',
-                  'Ceiling for direct stream vs server transcoding',
+                  'Keep Original to play the file as-is. Lower it only if playback stutters away from home.',
                   <GlassSelect
                     ariaLabel="Maximum Bitrate"
                     value={settings?.maxBitrate ?? 1_000_000_000}
@@ -366,7 +366,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Video Renderer Quality',
-                  'libplacebo ewa_lanczossharp, spline36 chroma & persistent shader cache',
+                  'High Quality gives the sharpest picture; Standard is lighter on older PCs.',
                   <div className="hf-segmented" role="group" aria-label="Video Renderer Quality">
                     {(
                       [
@@ -391,7 +391,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Debanding Filter',
-                  'Smooth gradient banding in dark 4K HDR/SDR scenes',
+                  'Smooths stripy banding in dark scenes.',
                   switchBtn(
                     Boolean(settings?.videoDeband),
                     async () => {
@@ -402,17 +402,17 @@ export function SettingsScreen() {
                   ),
                 )}
                 {row(
-                  'Child HWND Video Surface Fallback',
-                  'Use child HWND wid instead of Windows DirectComposition visual tree',
+                  'Older video window',
+                  'Try this only if video stays black.',
                   switchBtn(
                     appearance.useChildHwndFallback,
                     () => updateAppearance({ useChildHwndFallback: !appearance.useChildHwndFallback }),
-                    'Use child HWND fallback',
+                    'Use the older video window',
                   ),
                 )}
                 {row(
                   'Auto-Skip Intro',
-                  'Automatically skip show intros after configured delay',
+                  'Skips intros on its own (needs intro markers on your server).',
                   switchBtn(
                     Boolean(settings?.autoSkipIntro),
                     async () => {
@@ -424,7 +424,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Auto-Skip Credits',
-                  'Jump past end credits to the next episode',
+                  'Goes to the next episode when the credits start.',
                   switchBtn(
                     Boolean(settings?.autoSkipCredits),
                     async () => {
@@ -436,7 +436,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Night Mode',
-                  'Compress dynamic range for late-night stereo listening',
+                  'Quieter explosions, clearer voices.',
                   switchBtn(
                     Boolean(settings?.nightMode),
                     async () => {
@@ -448,7 +448,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'HDMI Audio Passthrough',
-                  'Bitstream AC3, EAC3, DTS, and TrueHD directly to AVR',
+                  'Sends Dolby and DTS sound untouched to your receiver or soundbar.',
                   switchBtn(
                     Boolean(settings?.passthrough),
                     async () => {
@@ -468,13 +468,13 @@ export function SettingsScreen() {
               <div>
                 <h1 className="text-xl font-semibold text-[#F4F5F7]">Audio & Subtitles</h1>
                 <p className="text-xs text-[#9CA3B2] mt-0.5">
-                  Language defaults synced with Jellyfin plus libmpv subtitle styling.
+                  Your audio and subtitle languages, and how subtitles look.
                 </p>
               </div>
               <div className="rounded-[16px] bg-[#12141A] border border-white/[0.08]">
                 {row(
                   'Preferred Subtitle Mode',
-                  'Smart foreign-audio, forced signs, or always on',
+                  'When subtitles turn on by themselves.',
                   <GlassSelect
                     ariaLabel="Preferred Subtitle Mode"
                     value={settings?.trackSubMode ?? 'forced'}
@@ -496,7 +496,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Subtitle Size',
-                  'Applied to all SSA/ASS/SRT subtitles in libmpv',
+                  'Styled anime and Blu-ray subtitles keep their own look.',
                   <div className="hf-segmented">
                     {(['small', 'medium', 'large', 'huge'] as const).map((sz) => (
                       <button
@@ -517,7 +517,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Subtitle Color',
-                  'Foreground tint applied to dialogue captions',
+                  'The colour of subtitle text.',
                   <div className="hf-segmented">
                     {(
                       [
@@ -544,7 +544,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Subtitle Background',
-                  'Outline shadow or solid darkened box behind captions',
+                  'An outline, or a dark box behind the text.',
                   <div className="hf-segmented">
                     {(
                       [
@@ -571,7 +571,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Subtitle Position',
-                  'Vertical placement at bottom edge or raised above bar',
+                  'At the very bottom, or raised a little.',
                   <div className="hf-segmented">
                     {(
                       [
@@ -604,13 +604,13 @@ export function SettingsScreen() {
               <div>
                 <h1 className="text-xl font-semibold text-[#F4F5F7]">Connection & Routing</h1>
                 <p className="text-xs text-[#9CA3B2] mt-0.5">
-                  Active URL: {session?.activeUrl} ({session?.isLocalRoute ? 'Local LAN' : 'Remote'})
+                  Connected to {session?.activeUrl} ({session?.isLocalRoute ? 'home network' : 'away from home'})
                 </p>
               </div>
               <div className="rounded-[16px] bg-[#12141A] border border-white/[0.08]">
                 {row(
                   'Prefer Local Server on LAN',
-                  'Automatically probe and switch to local address when reachable',
+                  'At home, connect straight to your server over your network.',
                   switchBtn(
                     Boolean(session?.preferLocal),
                     async () => {
@@ -622,7 +622,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Manual Local Address',
-                  'Override auto-discovered LAN IP/port',
+                  'Leave empty to find it automatically.',
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
@@ -676,7 +676,7 @@ export function SettingsScreen() {
               <div className="rounded-[16px] bg-[#12141A] border border-white/[0.08]">
                 {row(
                   'Authorize Another Device (Quick Connect)',
-                  'Enter the 6-digit code shown on your TV or secondary device',
+                  'Type the code shown on a TV to sign it in as you.',
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
@@ -702,7 +702,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Profile 4-Digit PIN Lock',
-                  'Protect this profile with a local SHA-256 PIN lock',
+                  'Stops others opening this profile on this PC.',
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
@@ -728,7 +728,7 @@ export function SettingsScreen() {
                 )}
                 {row(
                   'Sign Out',
-                  'Clear active session token from local encrypted storage',
+                  'Signs this PC out. Downloads stay.',
                   <button
                     type="button"
                     onClick={async () => {
@@ -748,7 +748,7 @@ export function SettingsScreen() {
             <>
               <div>
                 <h1 className="text-xl font-semibold text-[#F4F5F7]">Storage & Image Cache</h1>
-                <p className="text-xs text-[#9CA3B2] mt-0.5">Bounded 512 MiB artwork LRU disk cache</p>
+                <p className="text-xs text-[#9CA3B2] mt-0.5">Saved posters and artwork (up to 512 MB)</p>
               </div>
               <div className="rounded-[16px] bg-[#12141A] border border-white/[0.08]">
                 {row(
@@ -767,8 +767,8 @@ export function SettingsScreen() {
                   </button>,
                 )}
                 {row(
-                  'Manage Offline Media & Smart Rules',
-                  'View downloaded episodes and automated rules',
+                  'Downloads',
+                  'What\'s saved on this PC, and automatic downloads.',
                   <button
                     type="button"
                     onClick={() => navigate('downloads')}
@@ -786,7 +786,7 @@ export function SettingsScreen() {
               <div>
                 <h1 className="text-xl font-semibold text-[#F4F5F7]">Open-Source Licenses</h1>
                 <p className="text-xs text-[#9CA3B2] mt-0.5">
-                  Huefin Desktop v{appInfo?.version ?? '0.4.63'} · Permissive Rust/Tauri/React + LGPL libmpv
+                  Huefin v{appInfo?.version ?? ''}
                 </p>
               </div>
               {(licenseHeader || licenseIntro) && (

@@ -751,7 +751,7 @@ struct TVSettingsView: View {
                         Button("Join \(g.name)") { if let c = app.client { Task { try? await sync.join(client: c, group: g, model: nil) } } }
                     }
                     Button("Look for groups") { Task { if let c = app.client { groups = await sync.listGroups(client: c) } } }
-                    Text("Someone starts a group from Huefin on their phone or PC (or Jellyfin's web app); join it here and play, pause and seeking are shared.")
+                    Text("Join a group someone started, and play, pause and skipping stay in step.")
                         .font(.sora(.caption)).foregroundStyle(.secondary)
                 }
             }
@@ -772,7 +772,7 @@ struct TVSettingsView: View {
             } header: {
                 Text("Audio & Subtitles")
             } footer: {
-                Text("Used for everything you play, on every device you sign in to. Change tracks in the player for one show and Huefin remembers that show's choice.")
+                Text("Your defaults for everything you watch. Change them for one show in the player and Huefin remembers it.")
                     .font(.sora(.caption)).foregroundStyle(.secondary)
             }
             Section("Subtitle look") {
