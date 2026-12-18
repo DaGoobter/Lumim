@@ -477,7 +477,8 @@ struct TVDetailView: View {
             // (and Play never sends you) on an episode you've already finished.
             if i.type == "Episode", let last = AppRouter.shared.lastPlayed, last.type == "Episode",
                last.seriesId == i.seriesId, last.id != i.id { item = last }
-            do { Task { await reload(); if let s = season, let sid = showId { episodes = (try? await app.client?.episodes(seriesId: sid, seasonId: s.id)) ?? episodes } } }
+            // A moment's wait so the player's "stopped here" reaches the server first (or Resume shows the old spot).
+            do { Task { try? await Task.sleep(for: .seconds(1.2)); await reload(); if let s = season, let sid = showId { episodes = (try? await app.client?.episodes(seriesId: sid, seasonId: s.id)) ?? episodes } } }
         }
         .task(id: season?.id) {
             guard let s = season, let sid = showId, episodes.first?.seasonId != s.id else { return }

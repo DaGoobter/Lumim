@@ -49,7 +49,17 @@ sub onParams()
 end sub
 
 sub onVisible()
-    if m.top.visible and m.item <> invalid then reload()   ' back from playing: resume point and next episode change
+    ' Back from playing: the resume point and next episode change. Wait a moment so the player's "stopped here"
+    ' reaches the server first, or the page (and Resume) would show the old spot.
+    if m.top.visible and m.item <> invalid
+        if m.backTimer = invalid
+            m.backTimer = CreateObject("roSGNode", "Timer")
+            m.backTimer.duration = 1.5
+            m.backTimer.repeat = false
+            m.backTimer.observeField("fire", "reload")
+        end if
+        m.backTimer.control = "start"
+    end if
 end sub
 
 sub reload()

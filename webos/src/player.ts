@@ -70,6 +70,7 @@ const Player = (() => {
     let replacing = false;
     /** The last player's goodbye to the server (stop report, end of conversion, Live TV stream closed). */
     let lastClose: Promise<any> = Promise.resolve();
+    let lastClosedAt = 0;
 
     function open(item: Item, startTicks: number, mediaSourceId?: string, queue?: Queue): void {
         const prev = active;
@@ -896,6 +897,7 @@ const Player = (() => {
             if (playSession && method !== 'DirectPlay') bye.push(api.stopEncoding(playSession));
             if (src && src.LiveStreamId) bye.push(api.closeLiveStream(src.LiveStreamId));
             lastClose = Promise.all(bye);
+            lastClosedAt = Date.now();
             if (active && active.screen === screen) active = null;
             if (!active && !replacing) Sleep.clear();   // leaving the player (not moving on to the next episode) ends the timer
             SyncPlay.playerClosed(sync);
@@ -932,5 +934,8 @@ const Player = (() => {
         return { screen, close };
     }
 
-    return { open, current: () => active };
+    /** Resolves once the server has the last player's stop (where you left off), at most 3 s, so pages that
+     *  refresh after the player closes show the right resume point. */
+    function settled(): Promise<any> { return Promise.race([lastClose.catch(() => null), delay(3000)]); }
+    return { open, current: () => active, settled, closedAt: () => lastClosedAt };
 })();

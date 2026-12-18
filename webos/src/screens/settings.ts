@@ -41,7 +41,7 @@ function settingsScreen(): Page {
         const onOff = [{ label: 'Automatic', value: 'auto' }, { label: 'On', value: 'on' }, { label: 'Off', value: 'off' }];
         body.appendChild(row('DTS sound', autoLabel('audio.dts', Device.dtsDefault()), () => choose('DTS sound', onOff, Store.get('audio.dts', 'auto'), v => Store.set('audio.dts', v))));
         body.appendChild(row('Dolby TrueHD (Blu-ray Atmos)', autoLabel('audio.truehd', Device.trueHdDefault()), () => choose('Dolby TrueHD', onOff, Store.get('audio.truehd', 'auto'), v => Store.set('audio.truehd', v))));
-        body.appendChild(h('div', { class: 'note' }, 'Turn a format off if it doesn't play; the server then converts only the sound. TrueHD needs an eARC soundbar or receiver.'));
+        body.appendChild(h('div', { class: 'note' }, 'Turn a format off if it doesn’t play; the server then converts only the sound. TrueHD needs an eARC soundbar or receiver.'));
         // Languages: saved on your Jellyfin account, so they're the same on every device.
         const langNote = h('div', { class: 'note' }, 'Your defaults for everything you watch. Change them in the player any time.');
         const langRows = h('div', null, row('Audio language', '…', () => undefined));

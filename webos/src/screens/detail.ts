@@ -125,6 +125,7 @@ function detailScreen(start: Item): Page {
         el: page.el,
         start: () => head.querySelector('.btn.primary') as HTMLElement || head.querySelector('.f') as HTMLElement,
         // Back from the player: progress, watched ticks and the next episode change.
-        onShow: () => { if (shown) refresh(); },
+        // Wait for the player's goodbye to reach the server, or the episode would resume from its old spot.
+        onShow: () => { if (shown) Player.settled().then(refresh); },
     };
 }

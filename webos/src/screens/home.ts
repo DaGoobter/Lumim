@@ -71,7 +71,8 @@ function homeScreen(): Page {
         el: page.el, keep: true,
         start: () => body.querySelector('.f') as HTMLElement,
         // Coming back from the player (or the TV waking up): refresh Continue Watching and Up Next.
-        onShow: () => { if (!loadedAt || Date.now() - loadedAt > 20000) load(); },
+        // Fresh after watching something (once the server has where you stopped), otherwise every 20 s at most.
+        onShow: () => { Player.settled().then(() => { if (!loadedAt || Date.now() - loadedAt > 20000 || Player.closedAt() > loadedAt) load(); }); },
     };
     return screen;
 }
