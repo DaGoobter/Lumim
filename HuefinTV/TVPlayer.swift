@@ -210,7 +210,12 @@ final class PlayerModel {
         do {
             trace("load \(target.name ?? "") live=\(target.isLiveChannel)")
             let version = preferredSource?.itemId == target.id ? preferredSource?.sourceId : nil
-            var info = try await client.playbackInfo(itemId: target.id, maxBitrate: app.playbackBitrate, startTicks: startTicks, mediaSourceId: version)
+            // In a task of its own: closing the player cancels this one, and the answer (with the id needed to close
+            // the channel again, below) would be lost while the server still opened the channel.
+            let bitrate = app.playbackBitrate
+            var info = try await Task {
+                try await client.playbackInfo(itemId: target.id, maxBitrate: bitrate, startTicks: startTicks, mediaSourceId: version)
+            }.value
             if closed {
                 // The player was closed while the server was still tuning (a channel can take several seconds):
                 // let that tuning go, or the server keeps the channel open for hours.

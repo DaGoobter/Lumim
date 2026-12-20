@@ -787,12 +787,16 @@ final class PlayerModel {
                 }
                 let serverSub = serverSubtitle(in: source ?? request.item.mediaSources?.first)
                 let customTracks = serverSub >= 0 || audioIndex != nil || forceServerStream
-                let info = try await client.playbackInfo(itemId: request.item.id, maxBitrate: maxBitrate,
-                                                         startTicks: startTicks, audioStreamIndex: audioIndex,
-                                                         subtitleStreamIndex: serverSub,
-                                                         enableDirectPlay: !customTracks,
-                                                         forAirPlay: airPlayMode,
-                                                         mediaSourceId: request.mediaSourceId)
+                // In a task of its own: closing the player cancels this one, and the answer (with the id needed to
+                // close the channel again, below) would be lost while the server still opened the channel.
+                let info = try await Task {
+                    try await client.playbackInfo(itemId: self.request.item.id, maxBitrate: self.maxBitrate,
+                                                  startTicks: startTicks, audioStreamIndex: self.audioIndex,
+                                                  subtitleStreamIndex: serverSub,
+                                                  enableDirectPlay: !customTracks,
+                                                  forAirPlay: self.airPlayMode,
+                                                  mediaSourceId: self.request.mediaSourceId)
+                }.value
                 guard generation == loadGeneration, !stopped else {
                     // Another channel was picked, or the player closed, while the server was still tuning this one:
                     // let that tuning go, or the server keeps the channel open for hours.

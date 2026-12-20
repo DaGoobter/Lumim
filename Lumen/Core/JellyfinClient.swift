@@ -522,8 +522,10 @@ final class JellyfinClient {
         return comps.url ?? url
     }
 
+    /// Runs in a task of its own: leaving the player cancels the task that was loading, and a cancelled task's
+    /// requests never reach the server, which then kept the channel open.
     func closeLiveStream(_ liveStreamId: String) async {
-        _ = try? await send("LiveTv/LiveStreams/Close", query: ["liveStreamId": liveStreamId])
+        await Task { _ = try? await self.send("LiveTv/LiveStreams/Close", query: ["liveStreamId": liveStreamId]) }.value
     }
 
     // MARK: Playback
@@ -635,9 +637,12 @@ final class JellyfinClient {
     }
 
     func stopEncoding(playSessionId: String) async {
-        _ = try? await send("Videos/ActiveEncodings",
-                            query: ["deviceId": Self.deviceId, "playSessionId": playSessionId],
-                            method: "DELETE")
+        // In a task of its own, for the same reason as closeLiveStream.
+        await Task {
+            _ = try? await self.send("Videos/ActiveEncodings",
+                                     query: ["deviceId": Self.deviceId, "playSessionId": playSessionId],
+                                     method: "DELETE")
+        }.value
     }
 
     // MARK: Images
