@@ -109,6 +109,17 @@ sub show(it as Object)
     end if
 end sub
 
+' New buttons replace the ones on screen. If the remote was on them it stays on them: the old highlighted button may be
+' gone (fewer buttons after finishing an episode).
+sub setButtons(labels as Object)
+    had = m.buttons.isInFocusChain()
+    at = m.buttons.buttonFocused
+    m.buttons.buttons = labels
+    if not had then return
+    m.buttons.setFocus(true)
+    if at >= labels.Count() then m.buttons.focusButton = 0
+end sub
+
 sub setPlayButtons(it as Object)
     labels = []
     m.actions = []
@@ -134,7 +145,7 @@ sub setPlayButtons(it as Object)
     played = it.UserData <> invalid and it.UserData.Played = true
     if played then labels.Push("Mark unwatched") else labels.Push("Mark watched")
     m.actions.Push({ watched: not played })
-    m.buttons.buttons = labels
+    setButtons(labels)
 end sub
 
 sub onNextUp(e as Object)
@@ -153,7 +164,7 @@ sub onNextUp(e as Object)
     played = m.item.UserData <> invalid and m.item.UserData.Played = true
     if played then labels.Push("Mark unwatched") else labels.Push("Mark watched")
     m.actions.Push({ watched: not played })
-    m.buttons.buttons = labels
+    setButtons(labels)
 end sub
 
 sub onEpisodes(e as Object)

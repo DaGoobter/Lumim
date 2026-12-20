@@ -79,7 +79,7 @@ sub maybeBuild()
         return
     end if
     m.status.visible = false
-    hadFocus = m.rows.hasFocus()
+    hadFocus = m.rows.isInFocusChain()
     m.rows.rowItemSize = sizes
     m.rows.rowHeights = heights
     m.rows.numRows = 3

@@ -10,6 +10,13 @@ sub init()
     m.toastTimer.observeField("fire", "onToastDone")
     m.global.observeField("toast", "onToast")
     m.stack = []
+    ' Watches that the remote always controls something on screen (see onFocusCheck).
+    m.focusLost = 0
+    m.focusReports = 0
+    m.lastMove = "start"
+    m.focusTimer = m.top.findNode("focusTimer")
+    m.focusTimer.observeField("fire", "onFocusCheck")
+    m.focusTimer.control = "start"
     m.tabs = [
         { name: "Home", comp: "HomeScreen" }, { name: "Library", comp: "LibraryScreen" },
         { name: "Live TV", comp: "LiveTvScreen" }, { name: "Search", comp: "SearchScreen" },
@@ -148,11 +155,36 @@ sub pop()
     s = m.stack.Pop()
     s.unobserveField("action")
     s.visible = false
-    m.content.removeChild(s)
     top = m.stack[m.stack.Count() - 1]
+    m.lastMove = "back from " + s.subtype() + " to " + top.subtype()
     m.rail.visible = not top.fullScreen
     top.visible = true
+    ' Hand the remote to the page underneath before taking the old page away: removing a page that still has the
+    ' remote can leave it with nothing to control.
     top.takeFocus = true
+    m.content.removeChild(s)
+end sub
+
+' Safety net: if neither the menu nor the page on screen has the remote for about a second, give it back to the page
+' (otherwise every button does nothing and only restarting the app helps). Reported, so we can see when it happens.
+sub onFocusCheck()
+    if m.stack.Count() = 0 or m.top.dialog <> invalid
+        m.focusLost = 0
+        return
+    end if
+    top = m.stack[m.stack.Count() - 1]
+    if top.isInFocusChain() or (m.rail.visible and m.menu.isInFocusChain())
+        m.focusLost = 0
+        return
+    end if
+    m.focusLost = m.focusLost + 1
+    if m.focusLost < 2 then return
+    m.focusLost = 0
+    top.takeFocus = true
+    if m.focusReports < 3 and m.global.token <> ""
+        m.focusReports = m.focusReports + 1
+        sendReport("(menus)", "the remote had nothing to control; Huefin gave it back to the page", ["page: " + top.subtype(), "last move: " + m.lastMove])
+    end if
 end sub
 
 sub onAction(e as Object)
