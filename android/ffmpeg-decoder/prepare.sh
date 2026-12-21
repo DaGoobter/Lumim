@@ -10,7 +10,7 @@ set -euo pipefail
 MEDIA3=1.5.1
 FFMPEG=n6.0.1
 DECODERS=(vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd)
-ABIS=(arm64-v8a x86_64)
+ABIS=(arm64-v8a armeabi-v7a x86_64)
 MIN_API=26
 cd "$(dirname "$0")"
 NDK=${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the Android NDK}
@@ -26,7 +26,9 @@ if [ ! -f src/main/java/androidx/media3/decoder/ffmpeg/FfmpegLibrary.java ]; the
 fi
 
 FF=src/main/jni/ffmpeg
-if [ ! -f "$FF/android-libs/x86_64/libavcodec.a" ]; then
+missing=0
+for abi in "${ABIS[@]}"; do [ -f "$FF/android-libs/$abi/libavcodec.a" ] || missing=1; done
+if [ "$missing" = 1 ]; then
   rm -rf "$FF"
   git -c advice.detachedHead=false clone --depth 1 --branch "$FFMPEG" https://github.com/FFmpeg/FFmpeg "$FF"
   rm -rf "$FF/.git"
@@ -38,6 +40,8 @@ if [ ! -f "$FF/android-libs/x86_64/libavcodec.a" ]; then
   for abi in "${ABIS[@]}"; do
     case $abi in
       arm64-v8a) A=(--arch=aarch64 --cpu=armv8-a --cross-prefix="$TC/aarch64-linux-android$MIN_API-") ;;
+      armeabi-v7a) A=(--arch=arm --cpu=armv7-a --cross-prefix="$TC/armv7a-linux-androideabi$MIN_API-"
+                      --extra-cflags="-march=armv7-a -mfloat-abi=softfp" --extra-ldflags="-Wl,--fix-cortex-a8") ;;
       x86_64)    A=(--arch=x86_64 --cpu=x86-64 --cross-prefix="$TC/x86_64-linux-android$MIN_API-" --disable-asm) ;;
     esac
     (cd "$FF" && ./configure --libdir="android-libs/$abi" "${A[@]}" "${OPTS[@]}" && make -j"$(nproc)" && make install-libs && make clean)

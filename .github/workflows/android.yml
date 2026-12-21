@@ -93,6 +93,15 @@ jobs:
       - name: Build APK
         run: gradle :app:assembleRelease --stacktrace --console=plain
 
+      - name: Every device type is in the APK (64-bit, 32-bit TVs, PC)
+        run: |
+          list=$(unzip -l app/build/outputs/apk/release/*.apk)
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            for lib in libmpv.so libffmpegJNI.so; do
+              grep -q "lib/$abi/$lib" <<< "$list" || { echo "$abi/$lib missing from the APK" >&2; exit 1; }
+            done
+          done
+
       - name: Licence check (no GPL in the app)
         run: scripts/licence-check.sh app/build/outputs/apk/release/*.apk
 
