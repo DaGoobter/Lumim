@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = (System.getenv("HUEFIN_VERSION") ?: rootDir.resolve("../VERSION").readText().trim())   // set by CI from scripts/version.sh
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }   // phones, and Android on a PC (emulators, VMs)
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }   // phones and 64-bit TV boxes, 32-bit TVs (many Hisense, Chromecast...), Android on a PC
     }
 
     signingConfigs {

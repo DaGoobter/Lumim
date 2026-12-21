@@ -98,7 +98,7 @@ class MpvBackend(context: Context) : Backend {
             "tone-mapping" to "auto", "hdr-compute-peak" to "no", "target-colorspace-hint" to "no",
             // Always fit the whole picture to the screen, keeping its shape.
             "keepaspect" to "yes", "video-unscaled" to "no", "video-zoom" to "0", "video-align-x" to "0", "video-align-y" to "0",
-            "cache" to "yes", "demuxer-max-bytes" to readAheadMiB(app), "demuxer-max-back-bytes" to "50MiB", "demuxer-readahead-secs" to "60",
+            "cache" to "yes", "demuxer-max-bytes" to readAheadMiB(app), "demuxer-max-back-bytes" to if (android.os.Process.is64Bit()) "50MiB" else "20MiB", "demuxer-readahead-secs" to "60",
             // Faster start: MKV/MP4 describe their tracks in the header, so a short look is enough.
             "demuxer-lavf-probesize" to "2000000", "demuxer-lavf-analyzeduration" to "1.5", "cache-pause-wait" to "1",
         ) + com.huefin.app.core.SubtitleStyle.mpvOptions() + listOf(
@@ -325,11 +325,12 @@ class MpvBackend(context: Context) : Backend {
         private const val MPV_EVENT_PLAYBACK_RESTART = 21
 
         /** Surround formats the connected receiver or TV says it can decode itself (HDMI / ARC / eARC). */
-        /** How much video to hold ahead: about 1/16 of the device's memory, 150–500 MiB (~15 s to a minute of 4K). */
+        /** How much video to hold ahead: about 1/16 of the device's memory, 150–500 MiB (~15 s to a minute of 4K).
+         *  32-bit TVs have little memory to spare, so they hold 64–150 MiB. */
         fun readAheadMiB(context: Context): String {
             val am = context.getSystemService(android.app.ActivityManager::class.java)
             val info = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
-            val mib = (info.totalMem / 16 / (1024 * 1024)).coerceIn(150, 500)
+            val mib = (info.totalMem / 16 / (1024 * 1024)).let { if (android.os.Process.is64Bit()) it.coerceIn(150, 500) else it.coerceIn(64, 150) }
             return "${mib}MiB"
         }
 

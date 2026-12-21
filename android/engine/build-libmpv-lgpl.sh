@@ -7,7 +7,7 @@
 # this script builds the same thing with two changes:
 #   * FFmpeg without --enable-gpl  (keeps --enable-version3 because Mbed TLS is Apache-2.0) -> LGPL-3.0-or-later
 #   * mpv with -Dgpl=false                                                                 -> LGPL-2.1-or-later
-# and only for the ABIs Huefin ships (arm64-v8a, x86_64). It then checks the result really is LGPL.
+# and only for the ABIs Huefin ships (arm64-v8a, armeabi-v7a, x86_64). It then checks the result really is LGPL.
 #
 # Usage: build-libmpv-lgpl.sh <output.aar> [work dir]
 # Needs: Linux, git, wget, JDK 17+, meson, ninja, nasm, autoconf, libtool, pkg-config, gperf.
@@ -33,8 +33,8 @@ grep -q -- '-Dgpl=false' scripts/mpv.sh
 sed -i 's/--disable-{muxers,encoders,devices,filters} \\/--disable-{muxers,encoders,devices,filters} \\\n\t--enable-filter=acompressor,alimiter,abuffer,abuffersink,aformat,anull,aresample \\/' scripts/ffmpeg.sh
 grep -q -- '--enable-filter=acompressor' scripts/ffmpeg.sh
 # Only the ABIs the app ships.
-sed -i 's/^archs=(.*)/archs=(arm64 x86_64)/' build.sh
-sed -i 's/minSdk = \([0-9]*\)/minSdk = \1\n        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }/' ../libmpv/build.gradle.kts
+sed -i 's/^archs=(.*)/archs=(arm64 armv7l x86_64)/' build.sh
+sed -i 's/minSdk = \([0-9]*\)/minSdk = \1\n        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }/' ../libmpv/build.gradle.kts
 grep -n 'abiFilters' ../libmpv/build.gradle.kts
 echo "== ffmpeg.sh"; cat scripts/ffmpeg.sh; echo "== mpv.sh"; cat scripts/mpv.sh
 
@@ -49,6 +49,9 @@ AAR=$(realpath "$(ls ../libmpv/build/outputs/aar/*release*.aar | head -1)")
 # --- prove it -----------------------------------------------------------------------------------------------------
 CHECK="$WORK/check"; rm -rf "$CHECK"; mkdir -p "$CHECK"; (cd "$CHECK" && unzip -q "$AAR")
 fail=0
+for abi in arm64-v8a armeabi-v7a x86_64; do
+  [ -f "$CHECK/jni/$abi/libmpv.so" ] || { echo "libmpv.so for $abi missing" >&2; fail=1; }
+done
 for so in "$CHECK"/jni/*/libav*.so "$CHECK"/jni/*/libsw*.so; do
   lic=$(strings "$so" | grep -E '^lib[a-z]+ license: ' | head -1)
   echo "$(basename "$(dirname "$so")")/$(basename "$so"): $lic"
@@ -63,7 +66,7 @@ strings "$CHECK"/jni/arm64-v8a/libavcodec.so | grep -E -- '--target-os=android' 
 for f in acompressor alimiter; do
   strings "$CHECK"/jni/arm64-v8a/libavfilter.so | grep -qx "$f" || { echo "Night mode filter $f missing" >&2; fail=1; }
 done
-[ "$fail" = 0 ] || { echo "Not an LGPL build" >&2; exit 1; }
+[ "$fail" = 0 ] || { echo "Not a complete LGPL build" >&2; exit 1; }
 
 mkdir -p "$(dirname "$OUT")"; cp "$AAR" "$OUT"; ls -l "$OUT"
 
