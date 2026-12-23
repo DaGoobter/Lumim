@@ -201,6 +201,14 @@ final class JellyfinClient {
         return (r?.items ?? []).filter { $0.type == nil || $0.type == "Episode" }
     }
 
+    /// Every episode of a show, in order, with watched state and resume points (Apple TV's player menu lists them all).
+    func allEpisodes(seriesId: String) async -> [BaseItem] {
+        let r: ItemsResult? = try? await get("Shows/\(seriesId)/Episodes", query: [
+            "userId": userId, "Fields": Self.listFields, "EnableUserData": "true",
+        ])
+        return (r?.items ?? []).filter { $0.type == nil || $0.type == "Episode" }
+    }
+
     /// The episode that comes after this one, across seasons.
     func episodeAfter(_ episode: BaseItem) async -> BaseItem? {
         guard let seriesId = episode.seriesId else { return nil }

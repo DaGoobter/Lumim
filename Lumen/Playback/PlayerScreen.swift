@@ -246,7 +246,7 @@ struct AppleVideoPlayerScreen: View {
         }
         .sheet(isPresented: $showEpisodes) {
             if let model {
-                PlayerEpisodeList(item: model.item, episodes: extras.season, client: app.client) { ep in
+                PlayerEpisodeList(item: model.item, extras: extras, client: app.client) { ep in
                     showEpisodes = false
                     Task { await model.playEpisode(ep, startTicks: EpisodeExtras.resumeTicks(ep)) }
                 }
@@ -1060,19 +1060,24 @@ struct ScrubPreview: View {
     }
 }
 
-/// Small marks on the scrubber where each chapter starts.
+/// Small marks on the scrubber where each chapter starts. Takes the chapters themselves so the Huefin Engine's
+/// player can use it too.
 struct ChapterTicks: View {
-    let model: PlayerModel
+    let chapters: [ChapterMarker]
+    let duration: Double
+
+    init(chapters: [ChapterMarker], duration: Double) { self.chapters = chapters; self.duration = duration }
+    @MainActor init(model: PlayerModel) { self.init(chapters: model.chapters, duration: model.duration) }
 
     var body: some View {
         GeometryReader { geo in
-            if model.duration > 0, model.chapters.count > 1 {
-                ForEach(Array(model.chapters.enumerated()), id: \.offset) { _, ch in
+            if duration > 0, chapters.count > 1 {
+                ForEach(Array(chapters.enumerated()), id: \.offset) { _, ch in
                     if ch.start > 1 {
                         Capsule()
                             .fill(.white.opacity(0.55))
                             .frame(width: 2, height: 8)
-                            .position(x: geo.size.width * min(1, ch.start / model.duration), y: geo.size.height / 2)
+                            .position(x: geo.size.width * min(1, ch.start / duration), y: geo.size.height / 2)
                     }
                 }
             }
@@ -1081,20 +1086,33 @@ struct ChapterTicks: View {
     }
 }
 
+/// The chapters as a menu; picking one jumps there. Shared by Apple's player and the Huefin Engine's.
 struct ChapterMenu: View {
-    let model: PlayerModel
+    let chapters: [ChapterMarker]
+    let current: ChapterMarker?
+    let seek: (Double) -> Void
     let timeString: (Double) -> String
     var onPick: () -> Void
 
+    init(chapters: [ChapterMarker], current: ChapterMarker?, seek: @escaping (Double) -> Void,
+         timeString: @escaping (Double) -> String, onPick: @escaping () -> Void) {
+        self.chapters = chapters; self.current = current; self.seek = seek; self.timeString = timeString; self.onPick = onPick
+    }
+
+    @MainActor init(model: PlayerModel, timeString: @escaping (Double) -> String, onPick: @escaping () -> Void) {
+        self.init(chapters: model.chapters, current: model.chapter(at: model.currentTime),
+                  seek: { model.seek(to: $0) }, timeString: timeString, onPick: onPick)
+    }
+
     var body: some View {
         Menu {
-            ForEach(Array(model.chapters.enumerated()), id: \.offset) { i, ch in
+            ForEach(Array(chapters.enumerated()), id: \.offset) { i, ch in
                 Button {
-                    model.seek(to: ch.start)
+                    seek(ch.start)
                     onPick()
                 } label: {
                     let title = "\(ch.name?.isEmpty == false ? ch.name! : "Chapter \(i + 1)")  ·  \(timeString(ch.start))"
-                    if model.chapter(at: model.currentTime) == ch {
+                    if current == ch {
                         Label(title, systemImage: "play.fill")
                     } else {
                         Text(title)

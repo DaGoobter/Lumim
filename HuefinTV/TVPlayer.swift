@@ -376,7 +376,14 @@ final class PlayerModel {
             segments = target.isLiveChannel ? [] : await client.mediaSegments(itemId: target.id)
             nextEpisode = target.type == "Episode" ? await client.episodeAfter(target) : nil
             onActionsChanged?()
-            await extras.load(target, client: client)
+            await extras.load(target, client: client, withChapters: !target.isLiveChannel)
+            // Chapters the way tvOS shows them: marks on the scrubber and a Chapters list in the player's info panel.
+            if playerItem === player.currentItem {
+                playerItem.navigationMarkerGroups = chapterMarkers(extras.chapters, runtime: target.runTimeTicks.map { Double($0) / 10_000_000 })
+            }
+            onActionsChanged?()
+            // The other seasons' episodes, so the Episodes menu can offer the whole show.
+            await extras.loadWholeShow(client: client)
             onActionsChanged?()
         } catch {
             trace("load failed: \(error)")
@@ -403,6 +410,23 @@ final class PlayerModel {
         guard !closed else { return true }
         await load(item, startTicks: 0)
         return true
+    }
+
+    /// Each chapter as a titled stretch of the video, from its start to the next one's (the last runs to the end).
+    private func chapterMarkers(_ chapters: [ChapterMarker], runtime: Double?) -> [AVNavigationMarkersGroup] {
+        guard chapters.count > 1 else { return [] }
+        let marks: [AVTimedMetadataGroup] = chapters.enumerated().map { i, ch -> AVTimedMetadataGroup in
+            let next = i + 1 < chapters.count ? chapters[i + 1].start : (runtime ?? 0)
+            let end = max(next, ch.start + 1)
+            let title = AVMutableMetadataItem()
+            title.identifier = .commonIdentifierTitle
+            title.value = (ch.name?.isEmpty == false ? ch.name! : "Chapter \(i + 1)") as NSString
+            title.extendedLanguageTag = "und"
+            let range = CMTimeRange(start: CMTime(seconds: ch.start, preferredTimescale: 600),
+                                    end: CMTime(seconds: end, preferredTimescale: 600))
+            return AVTimedMetadataGroup(items: [title], timeRange: range)
+        }
+        return [AVNavigationMarkersGroup(title: nil, timedNavigationMarkers: marks)]
     }
 
     private func metadata(for item: BaseItem) -> [AVMetadataItem] {
@@ -839,18 +863,38 @@ struct TVPlayerView: UIViewControllerRepresentable {
                 Task { await model.playNext() }
             })
         }
-        let season = model.extras.season
-        if !season.isEmpty {
-            let items: [UIMenuElement] = season.map { ep in
+        func actions(_ eps: [BaseItem]) -> [UIMenuElement] {
+            eps.map { ep -> UIMenuElement in
                 let title = [ep.indexNumber.map { "\($0)." }, ep.name].compactMap { $0 }.joined(separator: " ")
-                let action = UIAction(title: title, subtitle: ep.userData?.played == true ? "Watched" : ep.runtimeText,
-                                      state: ep.id == model.item.id ? .on : .off) { _ in
+                return UIAction(title: title, subtitle: ep.userData?.played == true ? "Watched" : ep.runtimeText,
+                                state: ep.id == model.item.id ? .on : .off) { _ in
                     Task { await model.playEpisode(ep) }
                 }
-                return action
             }
-            let name = model.item.parentIndexNumber.map { "Season \($0)" } ?? "Episodes"
-            out.append(UIMenu(title: "Episodes · \(name)", image: UIImage(systemName: "list.bullet"), children: items))
+        }
+        let season = model.extras.season
+        let seasons = model.extras.seasons
+        let name = model.item.parentIndexNumber.map { "Season \($0)" } ?? "Episodes"
+        if seasons.count > 1 {
+            // The whole show: the season playing comes first and open, then every other season as its own list.
+            var children: [UIMenuElement] = []
+            if !season.isEmpty {
+                let title = seasons.first(where: { $0.id == model.item.seasonId })?.name ?? name
+                children.append(UIMenu(title: title, options: .displayInline, children: actions(season)))
+            }
+            let others: [UIMenuElement] = seasons.filter { $0.id != model.item.seasonId }.map { s -> UIMenuElement in
+                let eps = model.extras.episodes(inSeason: s.id)
+                var kids = eps.map(actions) ?? []
+                if kids.isEmpty {
+                    kids = [UIAction(title: eps == nil ? "Loading…" : "No episodes", attributes: .disabled) { _ in }]
+                }
+                return UIMenu(title: s.name ?? s.indexNumber.map { "Season \($0)" } ?? "Season",
+                              image: UIImage(systemName: "rectangle.stack"), children: kids)
+            }
+            if !others.isEmpty { children.append(UIMenu(title: "Other seasons", options: .displayInline, children: others)) }
+            out.append(UIMenu(title: "Episodes · \(name)", image: UIImage(systemName: "list.bullet"), children: children))
+        } else if !season.isEmpty {
+            out.append(UIMenu(title: "Episodes · \(name)", image: UIImage(systemName: "list.bullet"), children: actions(season)))
         }
         return out
     }

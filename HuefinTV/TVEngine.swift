@@ -10,6 +10,8 @@ final class EngineUIState {
     /// Which button's menu is open, and the highlighted row in it.
     var menu: Int?
     var row = 0
+    /// The season shown in the Episodes pop-up (nil = the one playing); ◀︎ ▶︎ on the remote moves through the show.
+    var season: String?
     /// Where the playhead is being dragged to with a swipe on the remote (nil = not scrubbing).
     var scrubTime: Double?
 }
@@ -19,24 +21,29 @@ enum EngineMenus {
     static let buttons: [(title: String, symbol: String)] = [("Subtitles", "captions.bubble"), ("Audio", "speaker.wave.2"),
                                                              ("Speed & report", "gauge.with.dots.needle.67percent"), ("Subtitle timing", "timer"),
                                                              ("Sleep timer", "moon.zzz")]
-    /// Episodes get one more button: the season's episodes.
+    /// Episodes get one more button: the show's episodes, a season at a time.
     static let episodesButton = (title: "Episodes", symbol: "list.bullet")
+    /// Videos with chapters get a Chapters button (pop-up 6): jump straight to one.
+    static let chaptersID = 6
+    static let chaptersButton = (title: "Chapters", symbol: "list.bullet.rectangle")
     /// Button ids that do something straight away instead of opening a pop-up.
     static let previousID = 10, nextID = 11
     /// What each button in the row is, left to right: ⏮ Previous and ⏭ Next episode (when there is one), then the
     /// pop-up buttons (their id is the pop-up's number).
     @MainActor static func slots(_ m: EnginePlayerModel) -> [Int] {
-        guard m.item.type == "Episode" else { return Array(buttons.indices) }
+        let chapters = m.extras.chapters.count > 1 ? [chaptersID] : []
+        guard m.item.type == "Episode" else { return Array(buttons.indices) + chapters }
         var ids: [Int] = []
         if m.extras.previous != nil { ids.append(previousID) }
         if m.nextEpisode != nil { ids.append(nextID) }
-        return ids + Array(buttons.indices) + [5]
+        return ids + Array(buttons.indices) + chapters + [5]
     }
     static func info(_ id: Int) -> (title: String, symbol: String) {
         switch id {
         case previousID: return ("Previous episode", "backward.end.fill")
         case nextID: return ("Next episode", "forward.end.fill")
         case 5: return episodesButton
+        case chaptersID: return chaptersButton
         default: return buttons[id]
         }
     }
@@ -44,16 +51,37 @@ enum EngineMenus {
         slots(m).map(info)
     }
     /// The Episodes pop-up: Previous episode, Next episode, then the season. Each row knows what it plays.
-    @MainActor static func episodeRows(_ m: EnginePlayerModel) -> [(name: String, on: Bool, play: BaseItem?, next: Bool)] {
+    /// `season`: another season of the show picked with ◀︎ ▶︎ (nil = the one playing); it lists only its episodes.
+    @MainActor static func episodeRows(_ m: EnginePlayerModel, _ season: String? = nil) -> [(name: String, on: Bool, play: BaseItem?, next: Bool)] {
         var rows: [(name: String, on: Bool, play: BaseItem?, next: Bool)] = []
-        if let prev = m.extras.previous { rows.append(("⏮  Previous · \(prev.episodeLabel ?? prev.name ?? "")", false, prev, false)) }
-        if let next = m.nextEpisode { rows.append(("⏭  Next · \(next.episodeLabel ?? next.name ?? "")", false, nil, true)) }
-        for ep in m.extras.season {
+        let playing = season == nil || season == m.item.seasonId
+        if playing, let prev = m.extras.previous { rows.append(("⏮  Previous · \(prev.episodeLabel ?? prev.name ?? "")", false, prev, false)) }
+        if playing, let next = m.nextEpisode { rows.append(("⏭  Next · \(next.episodeLabel ?? next.name ?? "")", false, nil, true)) }
+        let episodes: [BaseItem]? = playing ? m.extras.season : season.flatMap { m.extras.episodes(inSeason: $0) }
+        guard let episodes else { rows.append(("Loading…", false, nil, false)); return rows }
+        for ep in episodes {
             let watched = ep.userData?.played == true && ep.id != m.item.id ? "  ✓" : ""
             rows.append(([ep.indexNumber.map { "\($0)." }, ep.name].compactMap { $0 }.joined(separator: " ") + watched,
                          ep.id == m.item.id, ep, false))
         }
         return rows
+    }
+    /// The season the Episodes pop-up shows, and its name.
+    @MainActor static func seasonName(_ m: EnginePlayerModel, _ season: String?) -> String? {
+        let id = season ?? m.item.seasonId
+        if let s = m.extras.seasons.first(where: { $0.id == id }) { return s.name ?? s.indexNumber.map { "Season \($0)" } }
+        return season == nil ? m.item.parentIndexNumber.map { "Season \($0)" } : nil
+    }
+    /// The Chapters pop-up: each chapter's name and where it starts; the one playing is ticked.
+    @MainActor static func chapterRows(_ m: EnginePlayerModel) -> [(name: String, on: Bool)] {
+        let current = m.extras.chapter(at: m.currentTime)
+        return m.extras.chapters.enumerated().map { i, ch in
+            ("\(ch.name?.isEmpty == false ? ch.name! : "Chapter \(i + 1)")  ·  \(clock(ch.start))", ch == current)
+        }
+    }
+    static func clock(_ s: Double) -> String {
+        let t = Int(max(0, s))
+        return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
     }
     static let timingSteps: [Double] = [-0.5, -0.1, 0, 0.1, 0.5]
     static let audioSteps: [Double] = [-0.25, -0.05, 0, 0.05, 0.25]
@@ -70,8 +98,12 @@ enum EngineMenus {
         d == 0 ? "in sync" : String(format: "%@%.1f s %@", d > 0 ? "+" : "−", abs(d), d > 0 ? "later" : "earlier")
     }
     /// The heading of a pop-up (the timing one shows the current setting).
-    @MainActor static func title(_ menu: Int, _ m: EnginePlayerModel) -> String {
-        menu == 5 ? (m.item.parentIndexNumber.map { "Episodes · Season \($0)" } ?? "Episodes")
+    @MainActor static func title(_ menu: Int, _ m: EnginePlayerModel, _ season: String? = nil) -> String {
+        if menu == 5 {
+            let name = seasonName(m, season).map { "Episodes · \($0)" } ?? "Episodes"
+            return m.extras.seasons.count > 1 ? name + "   ◀︎ ▶︎ other seasons" : name
+        }
+        return menu == chaptersID ? "Chapters"
             : menu == 4 ? m.sleepTimer.label(episode: m.item.type == "Episode")
             : menu == 3 ? "Subtitle timing · \(timingLabel(m.subtitleDelay))"
             : menu == 1 ? "Audio · sync \(timingLabel(m.audioDelay))" : buttons[menu].title
@@ -87,18 +119,19 @@ enum EngineMenus {
     }
     static let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
-    @MainActor static func options(_ menu: Int, _ m: EnginePlayerModel) -> [(name: String, on: Bool)] {
+    @MainActor static func options(_ menu: Int, _ m: EnginePlayerModel, _ season: String? = nil) -> [(name: String, on: Bool)] {
         switch menu {
         case 0: return m.subtitleTracks.map { ($0.name, $0.index == m.subtitleTrack) }
         case 1: return m.audioTracks.map { ($0.name, $0.index == m.audioTrack) } + audioExtras(m)
         case 2: return speeds.map { ($0 == 1 ? "Normal" : String(format: "%gx", $0), $0 == m.speed) }
             + [(m.reportSent ? "Playback report sent ✓" : "Something looks wrong? Send a playback report", false)]
         case 4: return sleepOptions(m)
-        case 5: return episodeRows(m).map { ($0.name, $0.on) }
+        case 5: return episodeRows(m, season).map { ($0.name, $0.on) }
+        case chaptersID: return chapterRows(m)
         default: return timingSteps.map { ($0 == 0 ? "Reset" : String(format: "%@%.1f s", $0 > 0 ? "+" : "−", abs($0)), false) }
         }
     }
-    @MainActor static func choose(_ menu: Int, _ row: Int, _ m: EnginePlayerModel) {
+    @MainActor static func choose(_ menu: Int, _ row: Int, _ m: EnginePlayerModel, _ season: String? = nil) {
         switch menu {
         case 0: if m.subtitleTracks.indices.contains(row) { m.setSubtitle(m.subtitleTracks[row].index) }
         case 1:
@@ -112,8 +145,10 @@ enum EngineMenus {
         case 2:
             if speeds.indices.contains(row) { m.setSpeed(speeds[row]) }
             else if row == speeds.count && !m.reportSent { m.sendReport() }
+        case chaptersID:
+            if m.extras.chapters.indices.contains(row) { m.seek(to: m.extras.chapters[row].start) }
         case 5:
-            let rows = episodeRows(m)
+            let rows = episodeRows(m, season)
             guard rows.indices.contains(row), !rows[row].on else { return }
             if rows[row].next { Task { await m.playNextEpisode() } }
             else if let ep = rows[row].play { Task { await m.playEpisode(ep, startTicks: EpisodeExtras.resumeTicks(ep)) } }
@@ -426,7 +461,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         if ui.scrubTime != nil { commitScrub(); return }
         if let menu = ui.menu {
             let keep = EngineMenus.keepsOpen(menu, ui.row, model)
-            EngineMenus.choose(menu, ui.row, model)
+            EngineMenus.choose(menu, ui.row, model, ui.season)
             if !keep { ui.menu = nil }   // timing and sync stay open so you can keep nudging
             reveal(); return
         }
@@ -445,6 +480,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
                 reveal(); return
             }
             ui.menu = id
+            ui.season = nil   // Episodes opens on the season playing
             ui.row = id == 3 ? 3 : (EngineMenus.options(id, model).firstIndex(where: \.on) ?? 0)
             hideTask?.cancel(); return
         }
@@ -462,12 +498,14 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         else { close() }
     }
     @objc private func swipeLeft() {
+        if ui.menu == 5 { switchSeason(by: -1); return }
         if ui.menu != nil { return }
         if let t = ui.scrubTime { ui.scrubTime = max(0, t - Double(PlaybackPrefs.skipBack)); scheduleScrubTimeout(); return }
         if let b = ui.button, ui.showControls { ui.button = max(0, b - 1); reveal(); return }
         model.skip(by: -Double(PlaybackPrefs.skipBack)); reveal()
     }
     @objc private func swipeRight() {
+        if ui.menu == 5 { switchSeason(by: 1); return }
         if ui.menu != nil { return }
         if let t = ui.scrubTime { ui.scrubTime = min(model.duration, t + Double(PlaybackPrefs.skipForward)); scheduleScrubTimeout(); return }
         if let b = ui.button, ui.showControls { ui.button = min(EngineMenus.visibleButtons(model).count - 1, b + 1); reveal(); return }
@@ -480,11 +518,27 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         reveal()
     }
     @objc private func swipeDown() {
-        if let menu = ui.menu { ui.row = min(EngineMenus.options(menu, model).count - 1, ui.row + 1); return }
+        if let menu = ui.menu { ui.row = max(0, min(EngineMenus.options(menu, model, ui.season).count - 1, ui.row + 1)); return }
         if ui.scrubTime != nil { return }
         // Start on Subtitles, not on ⏮ / ⏭, so a stray click never changes the episode.
         if ui.showControls { ui.button = ui.button ?? (EngineMenus.slots(model).firstIndex(where: { $0 < 10 }) ?? 0) }
         reveal()
+    }
+
+    /// In the Episodes pop-up, ◀︎ / ▶︎ shows the season before / after, so the whole show can be browsed without
+    /// leaving the video. A season's episodes load the first time it's shown.
+    private func switchSeason(by step: Int) {
+        let seasons = model.extras.seasons
+        guard seasons.count > 1 else { return }
+        let shown = ui.season ?? model.item.seasonId
+        let k = seasons.firstIndex { $0.id == shown } ?? 0
+        let n = min(max(0, k + step), seasons.count - 1)
+        guard n != k else { return }
+        let id = seasons[n].id
+        ui.season = id == model.item.seasonId ? nil : id
+        ui.row = EngineMenus.options(5, model, ui.season).firstIndex(where: \.on) ?? 0
+        let extras = model.extras, client = self.client
+        Task { await extras.loadSeason(id, client: client) }
     }
 
     /// Shows the controls; they fade after 5 seconds without a press, playing or paused. A pop-up menu, a scrub,
@@ -666,6 +720,14 @@ private struct EngineOverlay: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.22))
                 Capsule().fill(Accent.current.opacity(ui.scrubTime == nil ? 1 : 0.5)).frame(width: max(h, w * frac(m.currentTime)))
+                // A small mark where each chapter starts.
+                if m.duration > 0, m.extras.chapters.count > 1 {
+                    ForEach(Array(m.extras.chapters.enumerated()), id: \.offset) { _, ch in
+                        if ch.start > 1 {
+                            Capsule().fill(Color.white.opacity(0.6)).frame(width: 3, height: h + 6).offset(x: w * frac(ch.start) - 1.5)
+                        }
+                    }
+                }
                 if let t = ui.scrubTime {
                     Capsule().fill(Color.white).frame(width: 3, height: h + 14).offset(x: w * frac(t) - 1.5)
                 }
@@ -673,7 +735,7 @@ private struct EngineOverlay: View {
             .frame(height: h)
             .overlay(alignment: .bottomLeading) {
                 if let t = ui.scrubTime {
-                    ScrubPreview(thumbs: m.thumbs, time: t, text: clock(t))
+                    ScrubPreview(thumbs: m.thumbs, time: t, text: clock(t), chapter: m.extras.chapter(at: t)?.name)
                         .offset(x: min(max(0, w * frac(t) - ScrubPreview.width / 2), max(0, w - ScrubPreview.width)), y: -(h + 18))
                 }
             }
@@ -685,11 +747,11 @@ private struct EngineOverlay: View {
 
     /// The little pop-up list above a button. Shows up to 8 rows around the highlighted one.
     private func menuCard(_ menu: Int, _ m: EnginePlayerModel) -> some View {
-        let opts = EngineMenus.options(menu, m)
+        let opts = EngineMenus.options(menu, m, ui.season)
         let first = max(0, min(ui.row - 3, opts.count - 8))
         let rows = Array(opts.indices).dropFirst(first).prefix(8)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(EngineMenus.title(menu, m)).font(.sora(.caption).bold()).foregroundStyle(.secondary)
+            Text(EngineMenus.title(menu, m, ui.season)).font(.sora(.caption).bold()).foregroundStyle(.secondary)
                 .padding(.horizontal, 18).padding(.bottom, 4)
             if opts.isEmpty { Text("None available").font(.sora(.callout)).padding(.horizontal, 18).padding(.vertical, 8) }
             ForEach(Array(rows), id: \.self) { r in
@@ -720,6 +782,8 @@ private struct ScrubPreview: View {
     let thumbs: TrickplayThumbs?
     let time: Double
     let text: String
+    /// The chapter the spot falls in, shown above the time.
+    var chapter: String? = nil
     @State private var image: UIImage?
 
     var body: some View {
@@ -733,7 +797,12 @@ private struct ScrubPreview: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 1))
             }
-            Text(text).font(.sora(.callout).monospacedDigit().weight(.semibold))
+            VStack(spacing: 2) {
+                if let chapter, !chapter.isEmpty {
+                    Text(chapter).font(.sora(.caption).weight(.semibold)).lineLimit(1)
+                }
+                Text(text).font(.sora(.callout).monospacedDigit().weight(.semibold))
+            }
                 .padding(.horizontal, 12).padding(.vertical, 4)
                 .background(.ultraThinMaterial, in: Capsule())
                 .environment(\.colorScheme, .dark)

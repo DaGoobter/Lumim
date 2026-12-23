@@ -261,7 +261,7 @@ final class EnginePlayerModel {
                 await self.addExternalSubtitles(client)
                 self.segments = await client.mediaSegments(itemId: self.item.id)
                 if self.item.type == "Episode" { self.nextEpisode = await client.episodeAfter(self.item) }
-                await self.extras.load(self.item, client: client)
+                await self.extras.load(self.item, client: client, withChapters: true)
             }
         }
     }
@@ -901,7 +901,7 @@ struct EnginePlayerScreen: View {
         .animation(.easeInOut(duration: 0.3), value: model?.isPlaying)
         .sheet(isPresented: $showEpisodes) {
             if let model {
-                PlayerEpisodeList(item: model.item, episodes: model.extras.season, client: app.client) { ep in
+                PlayerEpisodeList(item: model.item, extras: model.extras, client: app.client) { ep in
                     showEpisodes = false
                     Task { await model.playEpisode(ep, startTicks: EpisodeExtras.resumeTicks(ep)) }
                 }
@@ -1005,10 +1005,11 @@ struct EnginePlayerScreen: View {
                     PlayerScrubPill(current: m.currentTime, duration: m.duration,
                                     scrubbing: $scrubbing, scrubValue: $scrubValue,
                                     onCommit: { m.seek(to: $0); scheduleHide() },
-                                    track: { EmptyView() },
+                                    track: { ChapterTicks(chapters: m.extras.chapters, duration: m.duration) },
                                     bubble: {
                                         TrickplayBubble(duration: m.duration, time: scrubValue, hasPictures: m.thumbs != nil,
-                                                        image: scrubThumb, timeText: time(scrubValue))
+                                                        image: scrubThumb, timeText: time(scrubValue),
+                                                        chapterName: m.extras.chapter(at: scrubValue)?.name)
                                             .offset(y: -22)
                                     })
                         .task(id: scrubbing ? (m.thumbs?.frameIndex(at: scrubValue) ?? -2) : -1) {
@@ -1017,6 +1018,11 @@ struct EnginePlayerScreen: View {
                         }
                 } buttons: {
                     PlayerSpeedMenu(speed: m.speed) { m.setSpeed($0); scheduleHide() }
+                    // Chapters, like Apple's player: the bottom row has room for it even with the phone upright.
+                    if m.extras.chapters.count > 1 {
+                        ChapterMenu(chapters: m.extras.chapters, current: m.extras.chapter(at: m.currentTime),
+                                    seek: { m.seek(to: $0) }, timeString: time) { scheduleHide() }
+                    }
                     SleepTimerMenu(timer: m.sleepTimer, episode: m.item.type == "Episode", allowsEnd: true) { scheduleHide() }
                     Menu {
                         Section("Audio") {

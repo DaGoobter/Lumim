@@ -58,6 +58,8 @@ struct TrickplayBubble: View {
     let hasPictures: Bool
     let image: UIImage?
     let timeText: String
+    /// The chapter the scrub position falls in, shown above the time.
+    var chapterName: String? = nil
     private let width: CGFloat = 200
 
     var body: some View {
@@ -75,9 +77,14 @@ struct TrickplayBubble: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.6), lineWidth: 1.5))
                 }
-                Text(timeText).font(.sora(.caption).monospacedDigit().weight(.bold))
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(.ultraThinMaterial, in: Capsule())
+                VStack(spacing: 1) {
+                    if let chapterName, !chapterName.isEmpty {
+                        Text(chapterName).font(.sora(.caption).weight(.semibold)).lineLimit(1)
+                    }
+                    Text(timeText).font(.sora(.caption).monospacedDigit().weight(.bold))
+                }
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(.ultraThinMaterial, in: Capsule())
             }
             .frame(width: width)
             .offset(x: x, y: -(hasPictures ? width * 9 / 16 + 52 : 44))

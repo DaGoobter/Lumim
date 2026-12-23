@@ -1,30 +1,89 @@
 import SwiftUI
 
 /// What the player needs beyond the video itself: the full details of what's playing (story and cast, for the
-/// paused screen), the episode before it, and the rest of its season (for the Episodes list). Shared by every
-/// player on iPhone, iPad and Apple TV; each player screen keeps one and loads it whenever the item changes.
+/// paused screen), the episode before it, the rest of its season and the show's other seasons (for the Episodes
+/// list), and its chapters. Shared by every player on iPhone, iPad and Apple TV; each player screen keeps one and
+/// loads it whenever the item changes.
 @MainActor @Observable
 final class EpisodeExtras {
     private(set) var details: BaseItem?
     private(set) var previous: BaseItem?
     private(set) var season: [BaseItem] = []
+    /// Every season of the show, so the Episodes list can show the whole series, not only this season.
+    private(set) var seasons: [BaseItem] = []
+    /// Each season's episodes once loaded, by season id (the playing season's is filled in by load).
+    private(set) var seasonEpisodes: [String: [BaseItem]] = [:]
+    /// Where each chapter starts (only loaded when asked for: Apple's player on iPhone/iPad loads its own).
+    private(set) var chapters: [ChapterMarker] = []
     @ObservationIgnored private var loadedFor: String?
+    @ObservationIgnored private var seriesId: String?
+    @ObservationIgnored private var seasonsLoading: Set<String> = []
 
-    func load(_ item: BaseItem, client: JellyfinClient?) async {
+    func load(_ item: BaseItem, client: JellyfinClient?, withChapters: Bool = false) async {
         guard item.id != loadedFor else { return }
         loadedFor = item.id
-        details = nil; previous = nil; season = []
+        details = nil; previous = nil; season = []; seasons = []; seasonEpisodes = [:]; chapters = []
+        seriesId = item.seriesId; seasonsLoading = []
         guard let client, !item.isLiveChannel else { return }
-        let full = try? await client.item(item.id)
+        async let fullFetch = client.item(item.id)
+        async let chapterFetch = Self.loadChapters(item.id, client: client, wanted: withChapters)
+        let full = try? await fullFetch
+        let marks = await chapterFetch
         guard loadedFor == item.id else { return }
         details = full
+        chapters = marks
         guard item.type == "Episode", let seriesId = item.seriesId else { return }
-        let b = await client.episodeBefore(item)
+        async let before = client.episodeBefore(item)
+        async let allSeasons = client.seasons(seriesId: seriesId)
         var r: [BaseItem] = []
         if let seasonId = item.seasonId { r = await client.seasonEpisodes(seriesId: seriesId, seasonId: seasonId) }
+        let b = await before
+        let ss = (try? await allSeasons) ?? []
         guard loadedFor == item.id else { return }
         previous = b
         season = r
+        seasons = ss
+        if let seasonId = item.seasonId { seasonEpisodes[seasonId] = r }
+    }
+
+    private static func loadChapters(_ id: String, client: JellyfinClient, wanted: Bool) async -> [ChapterMarker] {
+        guard wanted else { return [] }
+        return await client.playbackExtras(itemId: id).chapters
+    }
+
+    /// A season's episodes if they're loaded yet (nil while they aren't).
+    func episodes(inSeason id: String) -> [BaseItem]? { seasonEpisodes[id] }
+
+    /// Loads another season's episodes when the person switches to it in the Episodes list; kept for next time.
+    func loadSeason(_ id: String, client: JellyfinClient?) async {
+        guard let client, let seriesId, seasonEpisodes[id] == nil, !seasonsLoading.contains(id) else { return }
+        let key = loadedFor
+        seasonsLoading.insert(id)
+        let r = await client.seasonEpisodes(seriesId: seriesId, seasonId: id)
+        guard loadedFor == key else { return }
+        seasonsLoading.remove(id)
+        seasonEpisodes[id] = r
+    }
+
+    /// Every season's episodes at once (one request for the whole show), for menus that can't load a season
+    /// when it's opened (Apple TV's own player). Seasons the answer leaves out are asked for one by one.
+    func loadWholeShow(client: JellyfinClient?) async {
+        guard let client, let seriesId, seasons.count > 1 else { return }
+        let key = loadedFor
+        let all = await client.allEpisodes(seriesId: seriesId)
+        guard loadedFor == key else { return }
+        var bySeason: [String: [BaseItem]] = [:]
+        for ep in all { if let s = ep.seasonId { bySeason[s, default: []].append(ep) } }
+        for (id, eps) in bySeason where seasonEpisodes[id] == nil { seasonEpisodes[id] = eps }
+        for s in seasons where seasonEpisodes[s.id] == nil {
+            await loadSeason(s.id, client: client)
+            guard loadedFor == key else { return }
+        }
+    }
+
+    /// The chapter the given time falls in.
+    func chapter(at seconds: Double) -> ChapterMarker? {
+        chapters.last { $0.start <= seconds }
     }
 
     /// Where to start a picked episode: where it was left, unless it was finished.
@@ -128,12 +187,14 @@ struct PausedInfoView: View {
     }
 }
 
-/// The current season's episodes; picking one plays it.
+/// The whole show: a row of seasons (opening on the one playing) above that season's episodes; picking one plays it.
 struct PlayerEpisodeList: View {
     let item: BaseItem
-    let episodes: [BaseItem]
+    let extras: EpisodeExtras
     let client: JellyfinClient?
     let onPick: (BaseItem) -> Void
+    /// The season being looked at; nil = the one playing.
+    @State private var shownSeason: String?
 
     #if os(tvOS)
     private let thumbWidth: CGFloat = 260
@@ -141,26 +202,73 @@ struct PlayerEpisodeList: View {
     private let thumbWidth: CGFloat = 120
     #endif
 
+    private var seasonId: String? { shownSeason ?? item.seasonId }
+    /// nil while the season is still loading.
+    private var episodes: [BaseItem]? {
+        guard let seasonId else { return extras.season.isEmpty ? nil : extras.season }
+        return extras.episodes(inSeason: seasonId)
+    }
+    private var seasonName: String? {
+        if let s = extras.seasons.first(where: { $0.id == seasonId }), let name = s.name { return name }
+        return shownSeason == nil ? item.parentIndexNumber.map { "Season \($0)" } : nil
+    }
+
     var body: some View {
         NavigationStack {
-            Group {
-                if episodes.isEmpty {
-                    ProgressView()
-                } else {
-                    ScrollViewReader { proxy in
-                        List(episodes) { ep in
-                            Button { onPick(ep) } label: { row(ep) }
-                                .disabled(ep.id == item.id)
-                                .id(ep.id)
+            VStack(spacing: 0) {
+                if extras.seasons.count > 1 { seasonRow }
+                Group {
+                    if let episodes {
+                        if episodes.isEmpty {
+                            Text("No episodes").font(.sora(.subheadline)).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            ScrollViewReader { proxy in
+                                List(episodes) { ep in
+                                    Button { onPick(ep) } label: { row(ep) }
+                                        .disabled(ep.id == item.id)
+                                        .id(ep.id)
+                                }
+                                .onAppear { proxy.scrollTo(item.id, anchor: .center) }
+                            }
+                            .id(seasonId)   // a fresh list (from the top) for each season
                         }
-                        .onAppear { proxy.scrollTo(item.id, anchor: .center) }
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
-            .navigationTitle([item.seriesName, item.parentIndexNumber.map { "Season \($0)" }].compactMap { $0 }.joined(separator: " · "))
+            .navigationTitle([item.seriesName, seasonName].compactMap { $0 }.joined(separator: " · "))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+        }
+        // Another season's episodes load the first time it's picked.
+        .task(id: seasonId) { if let seasonId { await extras.loadSeason(seasonId, client: client) } }
+    }
+
+    /// Every season as a chip; the one shown is filled in.
+    private var seasonRow: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(extras.seasons) { s in
+                        let on = s.id == seasonId
+                        Button { shownSeason = s.id } label: {
+                            Text(s.name ?? s.indexNumber.map { "Season \($0)" } ?? "Season")
+                                .font(.sora(.subheadline).weight(.semibold))
+                                .lineLimit(1)
+                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                .foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
+                                .background(on ? Color.primary : Color.primary.opacity(0.1), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .id(s.id)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+            .onAppear { if let seasonId { proxy.scrollTo(seasonId, anchor: .center) } }
         }
     }
 
