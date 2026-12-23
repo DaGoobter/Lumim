@@ -15,6 +15,12 @@ struct PlaybackRequest: Identifiable {
     var forceApple = false
     /// Pop straight into Picture in Picture once the video is ready.
     var startPiP = false
+    /// Show this subtitle (the server's track number; -1 = off) instead of the usual choice: the Huefin Engine handing
+    /// over to Apple's player for Picture in Picture keeps the subtitle you were watching with.
+    var subtitleIndex: Int? = nil
+    /// Carry subtitles inside the server's stream from the start (Picture in Picture shows only the video, not what
+    /// Huefin draws on top of it).
+    var subtitlesInStream = false
 }
 
 /// What is actually being played and why — shown in the player's info panel.
@@ -275,6 +281,13 @@ final class PlayerModel {
         self.maxBitrate = maxBitrate
         self.prefs = prefs
         self.diary = PlaybackDiary(player: "Apple's player", title: request.item.name ?? "")
+        self.pipSubtitles = request.subtitlesInStream
+    }
+
+    /// Your languages from Settings (or what you last picked for this show), unless the request names a subtitle.
+    private func chooseTracks(for src: MediaSource) -> (audio: Int?, subtitle: Int) {
+        let c = prefs.choose(for: src, seriesId: request.item.seriesId ?? request.item.id)
+        return (c.audio, request.subtitleIndex ?? c.subtitle)
     }
 
     var itemId: String { request.item.id }
@@ -832,7 +845,7 @@ final class PlayerModel {
                    let known = request.item.mediaSources?.first(where: { $0.id == request.mediaSourceId }) ?? request.item.mediaSources?.first,
                    !known.audioStreams.isEmpty {
                     appliedPreferences = true
-                    let choice = prefs.choose(for: known, seriesId: request.item.seriesId ?? request.item.id)
+                    let choice = chooseTracks(for: known)
                     audioIndex = choice.audio
                     subtitleIndex = choice.subtitle
                     if source == nil { source = known }
@@ -862,7 +875,7 @@ final class PlayerModel {
                 // First load: apply the user's default languages, then ask again with those tracks.
                 if !appliedPreferences {
                     appliedPreferences = true
-                    let choice = prefs.choose(for: src, seriesId: request.item.seriesId ?? request.item.id)
+                    let choice = chooseTracks(for: src)
                     if choice.audio != audioIndex || choice.subtitle != subtitleIndex {
                         source = src
                         let before = serverSub, audioBefore = audioIndex

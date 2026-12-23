@@ -446,6 +446,14 @@ final class EnginePlayerModel {
         }
     }
 
+    /// The server's number for the subtitle showing now: -1 when off, nil when it can't be matched to the server's list.
+    var serverSubtitleIndex: Int? {
+        guard subtitleTrack >= 0 else { return -1 }
+        let tracks = Array(subtitleTracks.dropFirst())
+        guard let pos = tracks.firstIndex(where: { $0.index == subtitleTrack }), serverSubStreams.count == tracks.count else { return nil }
+        return serverSubStreams[pos].index
+    }
+
     private func pick(for index: Int32, in tracks: [Track], streams: [MediaStream]) -> ShowTrackChoice.Pick? {
         guard let pos = tracks.firstIndex(where: { $0.index == index }) else { return nil }
         if streams.count == tracks.count { var p = ShowTrackChoice.pick(of: streams[pos]); p.name = tracks[pos].name; return p }
@@ -1167,7 +1175,12 @@ struct EnginePlayerScreen: View {
     }
 
     private func popOut(_ m: EnginePlayerModel) {
-        if m.usesNativeCore, let nativePiP, nativePiP.isPictureInPicturePossible {
+        // The engine's own little window shows only the video, so subtitles would vanish there. With subtitles on,
+        // hand over to Apple's player instead (same as for files only the engine plays), carrying the subtitle inside
+        // the server's stream.
+        let sub = m.serverSubtitleIndex
+        let wantsSubs = m.subtitleTrack >= 0 && (sub ?? -1) >= 0
+        if m.usesNativeCore, !wantsSubs, let nativePiP, nativePiP.isPictureInPicturePossible {
             controlsVisible = false
             nativePiP.startPictureInPicture()
             return
@@ -1175,8 +1188,9 @@ struct EnginePlayerScreen: View {
         guard !poppingOut, standby == nil else { return }
         withAnimation { poppingOut = true }
         controlsVisible = false
-        let req = PlaybackRequest(item: m.item, startTicks: Int64(max(0, m.currentTime) * 10_000_000),
+        var req = PlaybackRequest(item: m.item, startTicks: Int64(max(0, m.currentTime) * 10_000_000),
                                   mediaSourceId: request.mediaSourceId, forceApple: true)
+        if let sub { req.subtitleIndex = sub; req.subtitlesInStream = sub >= 0 }
         let s = PlayerModel(request: req, client: app.client, maxBitrate: app.playbackBitrate, prefs: app.trackPrefs)
         s.player.isMuted = true
         standby = s
