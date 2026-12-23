@@ -91,6 +91,8 @@ final class PiPSession: NSObject, AVPictureInPictureControllerDelegate {
             floating = c
             candidate = nil
             restoring = false
+            // The little window shows only the video: keep subtitles visible there.
+            Task { await c.model.pictureInPictureChanged(true) }
         }
     }
 
@@ -155,6 +157,7 @@ final class PiPSession: NSObject, AVPictureInPictureControllerDelegate {
             playingWhenStopping = false
             if restoring {
                 restoring = false            // back in the full-screen player, which now owns the video
+                Task { await f.model.pictureInPictureChanged(false) }
                 if resume, f.model.player.rate == 0 { f.model.player.play() }
                 if !screenClosed { candidate = f } // same screen keeps going; it can pop out again
                 screenClosed = false
@@ -165,6 +168,7 @@ final class PiPSession: NSObject, AVPictureInPictureControllerDelegate {
                 Task { await f.model.stop() }
             } else {
                 candidate = f                 // player screen is still open underneath; just stay put (paused)
+                Task { await f.model.pictureInPictureChanged(false) }
             }
             screenClosed = false
         }

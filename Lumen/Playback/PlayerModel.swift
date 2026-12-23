@@ -115,7 +115,7 @@ final class PlayerModel {
     @ObservationIgnored private var appSubs: AppSubtitles?
     @ObservationIgnored private var subtitleObserver: Any?
     /// Huefin draws text subtitles itself, except offline, on AirPlay (the TV draws them) and on live TV.
-    private var drawsSubtitles: Bool { request.localDownload == nil && !airPlayMode && !isLive }
+    private var drawsSubtitles: Bool { request.localDownload == nil && !airPlayMode && !pipSubtitles && !isLive }
     private func stream(_ index: Int, in src: MediaSource?) -> MediaStream? {
         guard index >= 0 else { return nil }
         return src?.subtitleStreams.first { $0.index == index }
@@ -226,6 +226,11 @@ final class PlayerModel {
     @ObservationIgnored private var externalCancellable: AnyCancellable?
     /// True while video is going to an AirPlay screen (car, TV); we then send a stream any receiver can decode.
     private(set) var airPlayMode = false
+    /// True while the video floats in Picture in Picture with subtitles carried in the server's stream: the little
+    /// window shows only the video, so subtitles Huefin draws on top would disappear there.
+    @ObservationIgnored private var pipSubtitles = false
+    /// Picture in Picture is showing the file's own copy of the subtitle (no new stream needed).
+    @ObservationIgnored private var pipUsesFileSubtitle = false
 
     // MARK: Speed & sleep timer
     private(set) var speed: Float = 1
@@ -694,6 +699,49 @@ final class PlayerModel {
         if let old = playSessionId, let client { await client.stopEncoding(playSessionId: old) }
         if let live = liveStreamId, let client { await client.closeLiveStream(live); liveStreamId = nil }
         await load(startTicks: isLive ? 0 : ticks)
+    }
+
+    /// Picture in Picture shows only the video, not what Huefin draws on top of it, so subtitles vanished there.
+    /// While floating, show subtitles that travel with the video instead: the file's own copy in the same language
+    /// if it has one (instant), otherwise the server's stream with the subtitle inside (one quick reload). Back in
+    /// the full-screen player, Huefin draws them again.
+    func pictureInPictureChanged(_ active: Bool) async {
+        if active {
+            guard subtitlesDrawnByApp, !pipSubtitles, !pipUsesFileSubtitle, client != nil,
+                  let item = player.currentItem else { return }
+            let lang = stream(subtitleIndex, in: source)?.language ?? ""
+            if let group = try? await item.asset.loadMediaSelectionGroup(for: .legible),
+               let option = group.options.first(where: { o in
+                   !o.hasMediaCharacteristic(.containsOnlyForcedSubtitles) && Languages.matches(o.extendedLanguageTag ?? o.locale?.identifier, lang)
+               }) {
+                item.select(option, in: group)
+                pipUsesFileSubtitle = true
+                diary.note("Picture in Picture: showing the file's own subtitle")
+                return
+            }
+            pipSubtitles = true
+            diary.note("Picture in Picture: switching to the server's stream with the subtitle inside")
+            let wasPlaying = player.rate > 0
+            let seconds = player.currentTime().seconds
+            let ticks = seconds.isFinite ? Int64(seconds * 10_000_000) : request.startTicks
+            if let old = playSessionId, let client { await client.stopEncoding(playSessionId: old) }
+            await load(startTicks: ticks)
+            if wasPlaying, player.rate == 0 { player.play() }
+        } else {
+            if pipUsesFileSubtitle {
+                pipUsesFileSubtitle = false
+                // Huefin's own copy is still loaded: hide the file's copy and draw ours again.
+                if let item = player.currentItem, let group = try? await item.asset.loadMediaSelectionGroup(for: .legible) {
+                    item.select(nil, in: group)
+                }
+                updateDrawnSubtitle()
+                return
+            }
+            guard pipSubtitles else { return }
+            pipSubtitles = false
+            // Keep the stream that's playing (no reload on the way back); Huefin's own copy takes over once loaded.
+            if let item = player.currentItem { await applySubtitleSelection(item) }
+        }
     }
 
     /// A track picked by hand is remembered for the rest of the show.
