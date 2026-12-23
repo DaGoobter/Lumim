@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- Playing a movie, episode or live channel with Roku's player and Huefin's own controls:
-     OK pause, left / right skip, down or * options (previous / next episode, the season's episodes). Live TV: up / down
+     OK pause, left / right skip, down or * options (previous / next episode, the whole show's seasons and episodes,
+     chapters). Live TV: up / down
      change channel. Paused, once the controls fade, the show's or film's story and cast appear. -->
 <component name="PlayerScreen" extends="Group">
   <interface>
@@ -39,6 +40,8 @@
         <Rectangle id="track" width="1728" height="8" color="0xFFFFFF40" />
         <Group id="segMarks" />
         <Rectangle id="bar" width="0" height="8" color="0xA99BFFFF" />
+        <!-- Chapter starts (when the title has more than one chapter) -->
+        <Group id="chapMarks" />
         <Rectangle id="knob" translation="[0,-8]" width="6" height="24" color="0xFFFFFFFF" />
       </Group>
       <!-- Trickplay picture while picking a spot (cut from the server's tile sheets) -->
@@ -80,6 +83,8 @@
     <Group id="options" visible="false">
       <Rectangle translation="[1180,0]" width="740" height="1080" color="0x0E0C1EF2" />
       <Label id="optTitle" translation="[1240,80]" width="580" height="60" color="0xF6F4FFFF"><Font role="font" uri="pkg:/fonts/Sora-Bold.ttf" size="34" /></Label>
+      <!-- Episodes: the other seasons, left / right -->
+      <Label id="optSub" translation="[1240,140]" width="580" height="40" visible="false" color="0xA99BFFFF"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="22" /></Label>
       <LabelList id="optList" translation="[1240,160]" itemSize="[580,60]" itemSpacing="[0,8]" numRows="12"
                  color="0xB9B4D6FF" focusedColor="0x07060FFF" focusBitmapUri="pkg:/images/fill.9.png"
                  focusFootprintBitmapUri="pkg:/images/focus.9.png" vertFocusAnimationStyle="floatingFocus"><Font role="font" uri="pkg:/fonts/Sora-SemiBold.ttf" size="24" /><Font role="focusedFont" uri="pkg:/fonts/Sora-Bold.ttf" size="24" /></LabelList>

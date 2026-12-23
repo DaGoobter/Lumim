@@ -11,6 +11,7 @@ sub init()
     m.chromeState = m.top.findNode("chromeState")
     m.timeline = m.top.findNode("timeline")
     m.segMarks = m.top.findNode("segMarks")
+    m.chapMarks = m.top.findNode("chapMarks")
     m.bar = m.top.findNode("bar")
     m.knob = m.top.findNode("knob")
     m.posText = m.top.findNode("posText")
@@ -18,6 +19,7 @@ sub init()
     m.hint = m.top.findNode("hint")
     m.options = m.top.findNode("options")
     m.optTitle = m.top.findNode("optTitle")
+    m.optSub = m.top.findNode("optSub")
     m.optList = m.top.findNode("optList")
     m.still = m.top.findNode("still")
     m.stillWhat = m.top.findNode("stillWhat")
@@ -79,6 +81,15 @@ sub init()
     m.askSince = 0
     m.optionsOpen = false
     m.optActs = []
+    ' "eps" while the Episodes list is up (left / right then switch season).
+    m.optMode = ""
+    m.seasons = invalid
+    m.seasonsFor = ""
+    m.seasonEps = {}
+    m.epSeason = -1
+    m.epShown = []
+    m.chapters = []
+    m.chapsDrawn = false
     m.seekTarget = -1.0
     m.seekAcc = 0
     m.seekSince = 0
@@ -164,6 +175,16 @@ sub startItem()
     m.segments = []
     m.segsDrawn = false
     m.segMarks.removeChildrenIndex(m.segMarks.getChildCount(), 0)
+    ' Chapters (from the item's details, Fields=Chapters): marks on the timeline and Options → Chapters.
+    m.chapters = []
+    m.chapsDrawn = false
+    m.chapMarks.removeChildrenIndex(m.chapMarks.getChildCount(), 0)
+    ' The whole show for the Episodes list: its seasons, and each season's episodes once opened (fresh per title,
+    ' so what you just watched shows as watched).
+    if m.seasons <> invalid and m.seasonsFor <> strOrEmpty(m.item.SeriesId) then m.seasons = invalid
+    m.seasonEps = {}
+    m.epSeason = -1
+    m.epShown = []
     m.outroStart = -1.0
     m.skipSeg = invalid
     m.skipDone = {}
@@ -177,13 +198,35 @@ sub startItem()
     m.thumbBox.visible = false
     if not m.isLive
         jfGet("MediaSegments/" + m.item.Id, invalid, "seg:" + m.item.Id, "onSegments")
-        jfGet("Users/" + m.global.userId + "/Items/" + m.item.Id, { fields: "Trickplay,People,Overview" }, "trick:" + m.item.Id, "onTrickInfo")
+        jfGet("Users/" + m.global.userId + "/Items/" + m.item.Id, { fields: "Trickplay,People,Overview,Chapters" }, "trick:" + m.item.Id, "onTrickInfo")
     end if
     if m.item.Type = "Episode" and m.item.SeriesId <> invalid and m.queue = invalid
         jfGet("Shows/" + m.item.SeriesId + "/Episodes", { userId: m.global.userId, startItemId: m.item.Id, limit: 2, fields: "Overview" }, "next:" + m.item.Id, "onNextEp")
         ' The whole show, for Previous episode and the season's episode list.
         jfGet("Shows/" + m.item.SeriesId + "/Episodes", { userId: m.global.userId, fields: "Overview", enableUserData: "true" }, "eps:" + m.item.Id, "onShowEpisodes")
+        if m.seasons = invalid then jfGet("Shows/" + m.item.SeriesId + "/Seasons", { userId: m.global.userId }, "seasons:" + m.item.SeriesId, "onSeasons")
     end if
+end sub
+
+sub onSeasons(e as Object)
+    r = e.getData()
+    if m.item = invalid or m.item.SeriesId = invalid or r.tag <> "seasons:" + m.item.SeriesId then return
+    if r.code <> 200 or r.json = invalid or r.json.Items = invalid then return
+    m.seasons = r.json.Items
+    m.seasonsFor = m.item.SeriesId
+    ' The list may already be open and waiting for them.
+    if m.optionsOpen and m.optMode = "eps" then showEpisodeList()
+end sub
+
+sub onSeasonEpisodes(e as Object)
+    r = e.getData()
+    if m.item = invalid or m.seasons = invalid then return
+    if Left(r.tag, 4) <> "sep:" then return
+    sid = Mid(r.tag, 5)
+    items = []
+    if r.code = 200 and r.json <> invalid and r.json.Items <> invalid then items = r.json.Items
+    m.seasonEps[sid] = items
+    if m.optionsOpen and m.optMode = "eps" and m.epSeason >= 0 and m.epSeason < m.seasons.Count() and m.seasons[m.epSeason].Id = sid then showSeason(m.epSeason)
 end sub
 
 sub onShowEpisodes(e as Object)
@@ -272,32 +315,154 @@ sub showPausedInfo()
     m.pausedInfo.visible = true
 end sub
 
+' ---- Episodes: the whole show, a season at a time (left / right switch season) ----
 sub showEpisodeList()
-    k = currentEpIndex()
-    if k < 0
-        toast("The episode list is still loading.")
+    if m.seasons = invalid
+        if m.item.SeriesId <> invalid then jfGet("Shows/" + m.item.SeriesId + "/Seasons", { userId: m.global.userId }, "seasons:" + m.item.SeriesId, "onSeasons")
+        m.epSeason = -1
+        showOptionList("Episodes", ["Loading…"], ["none"])
+        m.optMode = "eps"
         return
     end if
+    if m.seasons.Count() = 0
+        toast("This show has no seasons to list.")
+        return
+    end if
+    ' Opens on the season that's playing.
+    k = 0
+    for i = 0 to m.seasons.Count() - 1
+        s = m.seasons[i]
+        if s.Id = m.item.SeasonId
+            k = i
+            exit for
+        else if m.item.ParentIndexNumber <> invalid and s.IndexNumber = m.item.ParentIndexNumber
+            k = i
+        end if
+    end for
+    showSeason(k)
+end sub
+
+function seasonName(s as Object) as String
+    if s.Name <> invalid and s.Name <> "" then return s.Name
+    if s.IndexNumber <> invalid then return "Season " + s.IndexNumber.ToStr()
+    return "Season"
+end function
+
+' One season's episodes, the playing one focused (fetched the first time, then kept until the next title).
+sub showSeason(k as Integer)
+    if m.seasons = invalid or k < 0 or k >= m.seasons.Count() then return
+    m.epSeason = k
+    season = m.seasons[k]
+    title = seasonName(season)
+    eps = m.seasonEps[season.Id]
     labels = []
     acts = []
-    for i = 0 to m.showEps.Count() - 1
-        ep = m.showEps[i]
-        if ep.SeasonId = m.item.SeasonId
+    m.epShown = []
+    focusAt = 0
+    if eps = invalid
+        jfGet("Shows/" + m.item.SeriesId + "/Episodes", { userId: m.global.userId, seasonId: season.Id, fields: "Overview", enableUserData: "true" }, "sep:" + season.Id, "onSeasonEpisodes")
+        labels.Push("Loading…")
+        acts.Push("none")
+    else if eps.Count() = 0
+        labels.Push("No episodes in this season.")
+        acts.Push("none")
+    else
+        for i = 0 to eps.Count() - 1
+            ep = eps[i]
             l = ""
             if ep.IndexNumber <> invalid then l = ep.IndexNumber.ToStr() + ". "
             l = l + strOrEmpty(ep.Name)
-            if i = k
+            if ep.Id = m.item.Id
                 l = l + "  (playing)"
+                focusAt = i
             else if ep.UserData <> invalid and ep.UserData.Played = true
                 l = l + "  ✓"
             end if
             labels.Push(l)
-            acts.Push("ep:" + i.ToStr())
+            acts.Push("sep:" + i.ToStr())
+            m.epShown.Push(ep)
+        end for
+    end if
+    showOptionList(title, labels, acts, focusAt)
+    m.optMode = "eps"
+    ' The neighbouring seasons, so it's clear left / right go there.
+    around = ""
+    if k > 0 then around = "‹  " + seasonName(m.seasons[k - 1])
+    if k + 1 < m.seasons.Count()
+        if around <> "" then around = around + "      "
+        around = around + seasonName(m.seasons[k + 1]) + "  ›"
+    end if
+    m.optSub.text = around
+    m.optSub.visible = around <> ""
+    if m.optSub.visible then m.optList.translation = [1240, 200]
+end sub
+
+sub switchSeason(dir as Integer)
+    if m.seasons = invalid or m.epSeason < 0 then return
+    k = m.epSeason + dir
+    if k < 0 or k >= m.seasons.Count() then return
+    showSeason(k)
+end sub
+
+sub playListedEpisode(ep as Object)
+    if ep.Id = m.item.Id then return
+    ticks = 0
+    if ep.UserData <> invalid and ep.UserData.Played <> true and ep.UserData.PlaybackPositionTicks <> invalid then ticks = ep.UserData.PlaybackPositionTicks
+    switchTo(ep, ticks)
+end sub
+
+' ---- Chapters ----
+sub loadChapters(list as Dynamic)
+    m.chapters = []
+    m.chapsDrawn = false
+    if list = invalid or type(list) <> "roArray" then return
+    for each c in list
+        if c.StartPositionTicks <> invalid
+            m.chapters.Push({ name: strOrEmpty(c.Name), start: c.StartPositionTicks / 10000000.0 })
         end if
     end for
-    title = "Episodes"
-    if m.item.ParentIndexNumber <> invalid then title = "Season " + m.item.ParentIndexNumber.ToStr()
-    showOptionList(title, labels, acts)
+    ' One chapter is just the whole title: nothing to show.
+    if m.chapters.Count() < 2 then m.chapters = []
+end sub
+
+' The chapter playing at p seconds (-1 before the first).
+function chapterAt(p as Float) as Integer
+    k = -1
+    for i = 0 to m.chapters.Count() - 1
+        if m.chapters[i].start <= p + 0.5 then k = i
+    end for
+    return k
+end function
+
+sub drawChapters(d as Float)
+    m.chapsDrawn = true
+    m.chapMarks.removeChildrenIndex(m.chapMarks.getChildCount(), 0)
+    for each c in m.chapters
+        if c.start > 0.5 and c.start < d
+            r = m.chapMarks.createChild("Rectangle")
+            r.translation = [1728 * c.start / d - 1, -4]
+            r.width = 3
+            r.height = 16
+            r.color = "0xF6F4FFCC"
+        end if
+    end for
+end sub
+
+sub showChapterList()
+    labels = []
+    acts = []
+    cur = chapterAt(m.video.position)
+    if cur < 0 then cur = 0
+    for i = 0 to m.chapters.Count() - 1
+        c = m.chapters[i]
+        nm = c.name
+        if nm = "" then nm = "Chapter " + (i + 1).ToStr()
+        l = formatTime(Int(c.start)) + "   " + nm
+        if i = cur then l = l + "  (now)"
+        labels.Push(l)
+        acts.Push("chap:" + i.ToStr())
+    end for
+    showOptionList("Chapters", labels, acts, cur)
 end sub
 
 function titleText(it as Object) as String
@@ -356,7 +521,10 @@ end sub
 sub onTrickInfo(e as Object)
     r = e.getData()
     if m.item = invalid or r.tag <> "trick:" + m.item.Id then return
-    if r.code = 200 and r.json <> invalid then m.details = r.json
+    if r.code = 200 and r.json <> invalid
+        m.details = r.json
+        loadChapters(r.json.Chapters)
+    end if
     if r.code <> 200 or r.json = invalid or r.json.Trickplay = invalid then return
     best = invalid
     bestSource = ""
@@ -981,6 +1149,7 @@ sub renderChrome()
     m.posText.text = formatTime(Int(p))
     if d > 0 then m.durText.text = formatTime(Int(d)) else m.durText.text = ""
     if not m.segsDrawn and d > 0 and m.segments.Count() > 0 then drawSegments(d)
+    if not m.chapsDrawn and d > 0 and m.chapters.Count() > 0 then drawChapters(d)
 end sub
 
 sub togglePause()
@@ -1066,6 +1235,10 @@ sub openOptions()
         labels.Push("Play from the beginning")
         acts.Push("begin")
     end if
+    if not m.isLive and m.started and m.chapters.Count() > 1
+        labels.Push("Chapters")
+        acts.Push("chaps")
+    end if
     labels.Push(sleepLabel())
     acts.Push("sleep")
     if m.queue <> invalid and m.queueIndex > 0
@@ -1084,7 +1257,7 @@ sub openOptions()
         acts.Push("next")
     end if
     if m.queue = invalid and m.item.Type = "Episode" and m.item.SeriesId <> invalid
-        labels.Push("Episodes in this season")
+        labels.Push("Episodes")
         acts.Push("eps")
     end if
     labels.Push("Close")
@@ -1092,8 +1265,11 @@ sub openOptions()
     showOptionList("Options", labels, acts)
 end sub
 
-sub showOptionList(title as String, labels as Object, acts as Object)
+sub showOptionList(title as String, labels as Object, acts as Object, focusAt = 0 as Integer)
     m.optTitle.text = title
+    m.optMode = ""
+    m.optSub.visible = false
+    m.optList.translation = [1240, 160]
     root = CreateObject("roSGNode", "ContentNode")
     for each l in labels
         c = root.createChild("ContentNode")
@@ -1101,7 +1277,8 @@ sub showOptionList(title as String, labels as Object, acts as Object)
     end for
     m.optActs = acts
     m.optList.content = root
-    m.optList.jumpToItem = 0
+    if focusAt < 0 or focusAt >= labels.Count() then focusAt = 0
+    m.optList.jumpToItem = focusAt
     m.options.visible = true
     m.optionsOpen = true
     m.optList.setFocus(true)
@@ -1110,6 +1287,7 @@ end sub
 sub closeOptions()
     if not m.optionsOpen then return
     m.optionsOpen = false
+    m.optMode = ""
     m.options.visible = false
     if not m.asking then m.top.setFocus(true)
     ' The controls' 5 seconds start once the options are gone.
@@ -1122,7 +1300,9 @@ sub onOption()
     a = m.optActs[i]
     m.lastInput = nowSecs()
     m.autoInRow = 0
-    if a = "close"
+    if a = "none"
+        return
+    else if a = "close"
         closeOptions()
     else if a = "subs"
         labels = ["Off"]
@@ -1189,14 +1369,22 @@ sub onOption()
         if pe <> invalid then switchTo(pe, 0)
     else if a = "eps"
         showEpisodeList()
-    else if Left(a, 3) = "ep:"
-        k = Mid(a, 4).ToInt()
+    else if Left(a, 4) = "sep:"
+        k = Mid(a, 5).ToInt()
+        if k >= 0 and k < m.epShown.Count()
+            ep = m.epShown[k]
+            closeOptions()
+            playListedEpisode(ep)
+        end if
+    else if a = "chaps"
+        showChapterList()
+    else if Left(a, 5) = "chap:"
+        k = Mid(a, 6).ToInt()
         closeOptions()
-        if m.showEps <> invalid and k >= 0 and k < m.showEps.Count() and m.showEps[k].Id <> m.item.Id
-            ep = m.showEps[k]
-            ticks = 0
-            if ep.UserData <> invalid and ep.UserData.Played <> true and ep.UserData.PlaybackPositionTicks <> invalid then ticks = ep.UserData.PlaybackPositionTicks
-            switchTo(ep, ticks)
+        if k >= 0 and k < m.chapters.Count()
+            cancelSeek()
+            seekTo(m.chapters[k].start)
+            showChrome()
         end if
     else if a = "sub:off"
         m.video.globalCaptionMode = "Off"
@@ -1288,7 +1476,12 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
     m.lastInput = nowSecs()
     m.autoInRow = 0
     if m.optionsOpen
-        if key = "back" or key = "left" or key = "options" then closeOptions()
+        ' Episodes: left / right go to the season before or after.
+        if m.optMode = "eps" and (key = "left" or key = "right")
+            if key = "left" then switchSeason(-1) else switchSeason(1)
+        else if key = "back" or key = "left" or key = "options"
+            closeOptions()
+        end if
         return true
     end if
     if key = "back"
