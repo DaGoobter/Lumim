@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.MoreVert
@@ -445,8 +446,9 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
     var more by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
     var episodes by remember { mutableStateOf(false) }
+    var chapterList by remember { mutableStateOf(false) }
     // While any of these is open the controls stay up; when it closes their 5 s hide timer starts again.
-    val open = tracks || sync || audioSync || more || info || episodes
+    val open = tracks || sync || audioSync || more || info || episodes || chapterList
     androidx.compose.runtime.DisposableEffect(open) {
         onMenu(open)
         onDispose { if (open) { onMenu(false); onTouch() } }
@@ -479,6 +481,10 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
         }
         if (m.item.type == "Episode" && !m.isLive) {
             RoundIcon(Icons.AutoMirrored.Filled.List, "Episodes") { episodes = true; onTouch() }
+        }
+        // A single chapter is just the whole video, so there's nothing to jump between.
+        if (!m.isLive && m.chapters.size > 1) {
+            RoundIcon(Icons.Filled.Bookmarks, "Chapters") { chapterList = true; onTouch() }
         }
         if (!m.isLive) {
             RoundIcon(Icons.Filled.PictureInPictureAlt, "Picture in picture", onPip)
@@ -517,6 +523,7 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
         }
     }
     if (episodes) EpisodesDialog(m) { episodes = false }
+    if (chapterList) ChaptersDialog(m) { chapterList = false }
     if (info) androidx.compose.material3.AlertDialog({ info = false }, confirmButton = { androidx.compose.material3.TextButton({ info = false }) { Text("Done") } },
         title = { Text("Stream info") }, text = {
             val screen = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
@@ -551,31 +558,121 @@ private fun Transport(m: PlayerModel, onTouch: () -> Unit, modifier: Modifier, p
     }
 }
 
-/** The current season's episodes; picking one plays it. */
+/**
+ * The whole show without leaving the player: the seasons along the top (opening on the one that's playing) and that
+ * season's episodes below, scrolled to the one on screen. Picking an episode plays it.
+ */
 @Composable
 private fun EpisodesDialog(m: PlayerModel, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
     val c = AppState.client
+    val tv = com.huefin.app.ui.isTv()
+    var seasonId by remember { mutableStateOf(m.item.seasonId) }
+    var loaded by remember { mutableStateOf<List<com.huefin.app.core.BaseItem>?>(null) }
+    // The playing season comes from the player (it arrives a moment after an episode starts); others load when picked.
+    val playingSeason = seasonId == m.item.seasonId
+    LaunchedEffect(seasonId) {
+        loaded = null
+        val id = seasonId
+        if (id != null && id != m.item.seasonId) loaded = m.episodesOf(id)
+    }
+    val episodes: List<com.huefin.app.core.BaseItem>? = if (playingSeason) m.seasonEpisodes.takeIf { it.isNotEmpty() } else loaded
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val currentFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var focusedOnce by remember { mutableStateOf(false) }
+    // Open on the episode that's playing (and, on a TV remote, with the highlight on it); another season starts at its top.
+    LaunchedEffect(seasonId, episodes?.size) {
+        val list = episodes ?: return@LaunchedEffect
+        val k = list.indexOfFirst { it.id == m.item.id }
+        listState.scrollToItem(k.coerceAtLeast(0))
+        if (k >= 0 && tv && !focusedOnce) { focusedOnce = true; delay(80); runCatching { currentFocus.requestFocus() } }
+    }
+    val title = if (m.seasons.size > 1) m.item.seriesName ?: "Episodes"
+        else listOfNotNull(m.item.seriesName, m.item.parentIndexNumber?.let { "Season $it" }).joinToString(" · ").ifEmpty { "Episodes" }
     androidx.compose.material3.AlertDialog(onClose, confirmButton = { TextButton(onClose) { Text("Close") } },
-        title = { Text(listOfNotNull(m.item.seriesName, m.item.parentIndexNumber?.let { "Season $it" }).joinToString(" · ").ifEmpty { "Episodes" }) },
+        title = { Text(title) },
         text = {
-            if (m.seasonEpisodes.isEmpty()) Text("Loading episodes…", color = HueNight.secondaryText)
-            else androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(m.seasonEpisodes.size) { i ->
-                    val ep = m.seasonEpisodes[i]
-                    val current = ep.id == m.item.id
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (m.seasons.size > 1) {
+                    val chips = androidx.compose.foundation.lazy.rememberLazyListState()
+                    LaunchedEffect(m.seasons.size) { m.seasons.indexOfFirst { it.id == seasonId }.takeIf { it >= 0 }?.let { chips.scrollToItem(it) } }
+                    androidx.compose.foundation.lazy.LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(4.dp)) {
+                        items(m.seasons.size) { i ->
+                            val s = m.seasons[i]
+                            val on = s.id == seasonId
+                            Text(s.name ?: "Season ${s.indexNumber ?: (i + 1)}", fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                color = if (on) Hue.ink else Color.White,
+                                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                                    .background(if (on) Hue.paper else Color.White.copy(alpha = 0.1f))
+                                    .tvFocusRing(RoundedCornerShape(12.dp))
+                                    .clickable { seasonId = s.id }.padding(horizontal = 14.dp, vertical = 8.dp))
+                        }
+                    }
+                }
+                when {
+                    episodes == null -> Text("Loading episodes…", color = HueNight.secondaryText)
+                    episodes.isEmpty() -> Text("No episodes in this season.", color = HueNight.secondaryText)
+                    else -> androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp), state = listState,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(episodes.size) { i ->
+                            val ep = episodes[i]
+                            val current = ep.id == m.item.id
+                            // The playing one can take the remote's highlight too (picking it just closes the list).
+                            // Started on the player's own scope so closing this list doesn't cancel the switch.
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(if (current) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                                .then(if (current) Modifier.focusRequester(currentFocus) else Modifier)
+                                .tvFocusRing(RoundedCornerShape(12.dp))
+                                .clickable { onClose(); if (!current) m.scope.launch { m.playEpisode(ep) } }.padding(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.width(112.dp).height(63.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.08f))) {
+                                    com.huefin.app.ui.RemoteImage(c?.imageURL(ep.id, "Primary", 320, ep.imageTag("Primary")), Modifier.fillMaxSize())
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(listOfNotNull(ep.indexNumber?.let { "$it." }, ep.name).joinToString(" "), fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                    Text(if (current) "Playing now" else listOfNotNull(ep.runtimeText, if (ep.userData?.played == true) "Watched" else null).joinToString(" · "),
+                                        color = HueNight.secondaryText, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        })
+}
+
+/** The video's chapters and where each starts; picking one jumps there. The one playing now is highlighted. */
+@Composable
+private fun ChaptersDialog(m: PlayerModel, onClose: () -> Unit) {
+    val tv = com.huefin.app.ui.isTv()
+    val chapters = m.chapters
+    val currentIndex = chapters.indexOfLast { it.start <= m.position }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val currentFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (currentIndex < 0) return@LaunchedEffect
+        listState.scrollToItem(currentIndex)
+        if (tv) { delay(80); runCatching { currentFocus.requestFocus() } }
+    }
+    androidx.compose.material3.AlertDialog(onClose, confirmButton = { TextButton(onClose) { Text("Close") } },
+        title = { Text("Chapters") },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 460.dp), state = listState,
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(chapters.size) { i ->
+                    val ch = chapters[i]
+                    val current = i == currentIndex
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .background(if (current) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                        .then(if (current) Modifier.focusRequester(currentFocus) else Modifier)
                         .tvFocusRing(RoundedCornerShape(12.dp))
-                        .clickable(enabled = !current) { onClose(); scope.launch { m.playEpisode(ep) } }.padding(6.dp),
+                        .clickable { m.seek(ch.start); onClose() }.padding(horizontal = 10.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(112.dp).height(63.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.08f))) {
-                            com.huefin.app.ui.RemoteImage(c?.imageURL(ep.id, "Primary", 320, ep.imageTag("Primary")), Modifier.fillMaxSize())
-                        }
+                        Text(fmt(ch.start), color = if (current) Hue.coral else HueNight.secondaryText, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.widthIn(min = 56.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(listOfNotNull(ep.indexNumber?.let { "$it." }, ep.name).joinToString(" "), fontWeight = FontWeight.SemiBold, maxLines = 2)
-                            Text(if (current) "Playing now" else listOfNotNull(ep.runtimeText, if (ep.userData?.played == true) "Watched" else null).joinToString(" · "),
-                                color = HueNight.secondaryText, style = MaterialTheme.typography.labelMedium)
+                            Text(ch.name?.takeIf { it.isNotBlank() } ?: "Chapter ${i + 1}", fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            if (current) Text("Playing now", color = HueNight.secondaryText, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

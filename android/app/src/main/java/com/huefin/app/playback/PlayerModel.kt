@@ -54,6 +54,11 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     var previousEpisode by mutableStateOf<BaseItem?>(null); private set
     /** The current season's episodes, for the Episodes list in the player. */
     var seasonEpisodes by mutableStateOf<List<BaseItem>>(emptyList()); private set
+    /** Every season of the show, so the Episodes list can switch to any of them without leaving the player. */
+    var seasons by mutableStateOf<List<BaseItem>>(emptyList()); private set
+    private var seasonsOf: String? = null
+    /** Episodes of seasons already opened in the list (by season id), so flicking between seasons is instant. */
+    private val seasonCache = HashMap<String, List<BaseItem>>()
     /** Full details of what's playing (story and cast) for the paused screen. */
     var details by mutableStateOf<BaseItem?>(null); private set
     var upNextCountdown by mutableStateOf<Int?>(null); private set
@@ -190,8 +195,25 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         if (playing.type == "Episode") {
             previousEpisode = c.episodeBefore(playing)
             val sid = playing.seriesId; val season = playing.seasonId
-            if (sid != null && season != null) seasonEpisodes = runCatching { c.episodes(sid, season) }.getOrDefault(emptyList())
+            if (sid != null && season != null) {
+                seasonEpisodes = runCatching { c.episodes(sid, season) }.getOrDefault(emptyList())
+                if (seasonEpisodes.isNotEmpty()) seasonCache[season] = seasonEpisodes
+            }
+            // The show's seasons only change with the show, so they're fetched once per series.
+            if (sid != null && sid != seasonsOf) {
+                val list = runCatching { c.seasons(sid) }.getOrNull()
+                if (list != null && item.seriesId == sid) { seasons = list; seasonsOf = sid }
+            }
         }
+    }
+
+    /** One season's episodes for the in-player list: from the cache, or the server the first time. */
+    suspend fun episodesOf(seasonId: String): List<BaseItem> {
+        if (seasonId == item.seasonId && seasonEpisodes.isNotEmpty()) return seasonEpisodes
+        seasonCache[seasonId]?.let { return it }
+        val c = client ?: return emptyList()
+        val sid = item.seriesId ?: return emptyList()
+        return runCatching { c.episodes(sid, seasonId) }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) seasonCache[seasonId] = it }
     }
 
     suspend fun playPrevious() {
@@ -407,6 +429,9 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         playSessionId?.let { id -> client?.stopEncoding(id) }
         nextEpisode = null; upNextCountdown = null; upNextShownAt = null; upNextDismissed = false
         previousEpisode = null; seasonEpisodes = emptyList(); details = null
+        // The season being left has a new watched/resume state now; another show starts with a clean list.
+        item.seasonId?.let { seasonCache.remove(it) }
+        if (next.seriesId != seasonsOf) { seasons = emptyList(); seasonsOf = null; seasonCache.clear() }
         autoSkipDeclined.clear(); autoSkipIn = null; segments = emptyList(); chapters = emptyList(); trickplay = null
         val rec = DownloadManager.records[next.id]?.takeIf { it.state == com.huefin.app.downloads.DownloadState.Completed }
         request = PlaybackRequest(next, startTicks, null, rec?.localPath)
