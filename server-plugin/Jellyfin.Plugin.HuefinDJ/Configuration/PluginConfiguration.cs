@@ -24,4 +24,10 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>Seerr's API key (Seerr → Settings → General). Stays on the server; the apps never see it.</summary>
     public string SeerrApiKey { get; set; } = string.Empty;
+
+    /// <summary>Keep HDR when a movie is sent as a lighter stream to a Huefin app with an HDR screen (Nvidia cards).</summary>
+    public bool KeepHdr { get; set; } = true;
+
+    /// <summary>Also without a graphics card. Off: HEVC on the processor alone is too slow for most servers.</summary>
+    public bool KeepHdrWithoutGpu { get; set; }
 }

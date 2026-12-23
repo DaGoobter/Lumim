@@ -25,6 +25,20 @@ enum DeviceCapabilities {
         return ranges
     }
 
+    /// Asks the Huefin server plugin to keep HDR if the server has to send this movie as a lighter stream (Jellyfin on
+    /// its own always turns it into standard color). Only on an HDR screen and for an HDR movie. A server without the
+    /// plugin ignores it, and when the picture is copied untouched it changes nothing.
+    static func askingForHDR(_ url: URL, source: MediaSource) -> URL? {
+        let range = (source.videoStream?.videoRangeType ?? "").uppercased()
+        // Dolby Vision Profile 5 ("DOVI") has no ordinary HDR picture inside, so the server converts that one itself.
+        guard hevc, hdr10, range.contains("HDR10") || range.contains("HLG") || range.hasPrefix("DOVIWITHEL"),
+              url.path.lowercased().hasSuffix("master.m3u8"),
+              var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        // Added to the address as it is, so nothing already in it gets re-encoded.
+        comps.percentEncodedQuery = (comps.percentEncodedQuery.map { $0 + "&" } ?? "") + "huefinHdr=1"
+        return comps.url
+    }
+
     /// What AirPlay receivers such as car screens reliably decode: 1080p H.264 SDR with stereo AAC over HLS.
     static func airPlayProfile(maxBitrate: Int) -> [String: Any] {
         typealias J = [String: Any]

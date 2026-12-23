@@ -40,6 +40,9 @@ final class PlayerModel {
     @ObservationIgnored private var pictureProbe: AVPlayerItemVideoOutput?
     @ObservationIgnored private var pictureWaitTicks = 0
     @ObservationIgnored private var forceServerStream = false
+    /// This stream asked the server to keep HDR; if it fails, ask once more for the normal one.
+    @ObservationIgnored private var askedForHDR = false
+    @ObservationIgnored private var hdrStreamFailed = false
     @ObservationIgnored private var mediaSourceId: String?
     /// The version picked on the title's page (4K, 1080p, ...); only for that title, not the episodes after it.
     @ObservationIgnored private var preferredSource: (itemId: String, sourceId: String)?
@@ -206,7 +209,7 @@ final class PlayerModel {
     private func load(_ target: BaseItem, startTicks: Int64) async {
         guard let client else { errorMessage = "Not connected to your server."; return }
         isLoading = true; errorMessage = nil; reportedStart = false; skipped = []
-        item = target; pendingSeek = startTicks
+        item = target; pendingSeek = startTicks; askedForHDR = false
         do {
             trace("load \(target.name ?? "") live=\(target.isLiveChannel)")
             let version = preferredSource?.itemId == target.id ? preferredSource?.sourceId : nil
@@ -271,7 +274,12 @@ final class PlayerModel {
                 url = client.directPlayURL(itemId: target.id, mediaSourceId: src.id, container: src.container)
                 method = "DirectPlay"
             } else if let t = src.transcodingUrl, let u = client.absoluteURL(serverRelative: t, allowSubtitleBurnIn: subtitleIndex >= 0) {
-                url = u
+                if !hdrStreamFailed, subtitleIndex < 0, let hdr = DeviceCapabilities.askingForHDR(u, source: src) {
+                    url = hdr
+                    askedForHDR = true
+                } else {
+                    url = u
+                }
                 method = "Transcode"
             } else { throw URLError(.fileDoesNotExist) }
 
@@ -326,6 +334,16 @@ final class PlayerModel {
                             self.errorMessage = "This channel isn't sending a picture right now. Try again in a moment, or pick another channel."
                             self.diary.failed("live: gave up after several reconnects")
                             self.isLoading = false
+                            return
+                        }
+                        if self.askedForHDR, !self.hdrStreamFailed, !self.closed {
+                            // The server couldn't make the HDR version after all: carry on with the normal one.
+                            self.hdrStreamFailed = true
+                            self.trace("HDR stream failed; asking for the normal one")
+                            let now = self.player.currentTime().seconds
+                            let spot = !self.isLoading && now.isFinite && now > 0 ? Int64(now * 10_000_000) : self.pendingSeek
+                            if let old = self.playSessionId, let client = self.client { await client.stopEncoding(playSessionId: old) }
+                            await self.load(target, startTicks: spot)
                             return
                         }
                         self.errorMessage = playerItem.error?.localizedDescription ?? "This couldn't be played."

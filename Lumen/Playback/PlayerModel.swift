@@ -220,6 +220,9 @@ final class PlayerModel {
     @ObservationIgnored private var pictureProbe: AVPlayerItemVideoOutput?
     @ObservationIgnored private var pictureWaitTicks = 0
     @ObservationIgnored private var forceServerStream = false
+    /// This stream asked the server to keep HDR; if it fails, ask once more for the normal one.
+    @ObservationIgnored private var askedForHDR = false
+    @ObservationIgnored private var hdrStreamFailed = false
     @ObservationIgnored private var externalCancellable: AnyCancellable?
     /// True while video is going to an AirPlay screen (car, TV); we then send a stream any receiver can decode.
     private(set) var airPlayMode = false
@@ -758,6 +761,7 @@ final class PlayerModel {
         errorMessage = nil
         itemReady = false
         pendingSeekTicks = startTicks
+        askedForHDR = false
         do {
             let asset: AVURLAsset
             if let local = request.localDownload, let url = local.localURL, !(airPlayMode && client != nil) {
@@ -857,7 +861,12 @@ final class PlayerModel {
                     return
                 } else if let t = src.transcodingUrl,
                           let u = client.absoluteURL(serverRelative: t, allowSubtitleBurnIn: serverSub >= 0) {
-                    url = u
+                    if !airPlayMode, !hdrStreamFailed, serverSub < 0, let hdr = DeviceCapabilities.askingForHDR(u, source: src) {
+                        url = hdr
+                        askedForHDR = true
+                    } else {
+                        url = u
+                    }
                     reportedMethod = "Transcode"
                     diagnostics = StreamDiagnostics.from(source: src, usingHLS: true,
                                                          audioIndex: audioIndex, subtitleIndex: subtitleIndex)
@@ -956,6 +965,16 @@ final class PlayerModel {
             if let e = item.error as NSError?, e.code == NSURLErrorCancelled { return }
             let detail = PlaybackDiary.describe(item, player: player)
             if isLive, await reconnectLive(reason: "The channel dropped. Reconnecting…") { diary.stalled(detail); return }
+            if askedForHDR, !hdrStreamFailed, !stopped {
+                // The server couldn't make the HDR version after all: carry on from here with the normal one.
+                hdrStreamFailed = true
+                diary.note("HDR stream failed (\(detail)); asking for the normal one")
+                let now = player.currentTime().seconds
+                let spot = itemReady && now.isFinite && now > 0 ? Int64(now * 10_000_000) : pendingSeekTicks
+                if let old = playSessionId, let client { await client.stopEncoding(playSessionId: old) }
+                await load(startTicks: spot)
+                return
+            }
             errorMessage = item.error?.localizedDescription ?? "Playback failed."
             diary.failed(detail)
             isLoading = false
