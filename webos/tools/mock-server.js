@@ -30,6 +30,7 @@ const seasons = [1, 2].map(n => ({ Id: 'se' + n, Name: 'Season ' + n, Type: 'Sea
 const episodes = [];
 for (const s of [1, 2]) for (let e = 1; e <= 6; e++) episodes.push({ Id: 'e' + s + e, Name: 'Episode ' + e + ' title', Type: 'Episode', SeriesId: 's1', SeriesName: 'Bluey', SeasonId: 'se' + s,
   ParentIndexNumber: s, IndexNumber: e, RunTimeTicks: 7 * 60 * T, ImageTags: { Primary: 'pe' + s + e }, ParentBackdropItemId: 's1', ParentBackdropImageTags: ['bs'],
+  Chapters: [{ StartPositionTicks: 0, Name: 'Opening' }, { StartPositionTicks: 8 * T, Name: 'At the Park' }, { StartPositionTicks: 18 * T, Name: 'Bedtime' }],
   Overview: 'Episode overview.', UserData: { Played: s === 1 && e < 3, PlaybackPositionTicks: s === 1 && e === 3 ? 60 * T : 0, PlayedPercentage: s === 1 && e === 3 ? 15 : 0 }, MediaSources: [src('e' + s + e)] });
 const studioNames = [['Pixar', 'st1'], ['Walt Disney Pictures', 'st2'], ['Warner Bros. Pictures', 'st3'], ['A24', 'st4']];
 movies.forEach((m, k) => { m.Studios = [{ Name: studioNames[k % 4][0], Id: studioNames[k % 4][1] }]; });

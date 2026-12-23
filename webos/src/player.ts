@@ -2,7 +2,8 @@
 // that's what gives true Dolby Vision, HDR10, HLG and Atmos, with the TV switching modes by itself. Anything else
 // the server converts (only what has to be), and the TV plays its HLS stream.
 //
-// Remote: any key shows the controls (they hide again after 5 s without one, paused too; paused, the show's story and cast then appear). OK pauses/plays, ◀ ▶ skip 10 s (hold to go faster), ▼ opens Audio / Subtitles / Previous & Next Episode / Episodes / Info, Back closes.
+// Remote: any key shows the controls (they hide again after 5 s without one, paused too; paused, the show's story and cast then appear). OK pauses/plays, ◀ ▶ skip 10 s (hold to go faster), ▼ opens Audio / Subtitles / Previous & Next Episode / Episodes (the whole show: ◀ ▶ switch season) / Chapters / Info, Back closes.
+// Chapters show as ticks on the time bar, with the chapter's name next to the time.
 
 interface Cue { start: number; end: number; text: string; }
 
@@ -91,15 +92,15 @@ const Player = (() => {
         const sub = h('div', { class: 'psub' }, episodeLabel(item) || (item.CurrentProgram && item.CurrentProgram.Name) || [item.ProductionYear, runtimeText(item.RunTimeTicks)].filter(Boolean).join(' · '));
         const clock = h('div', { class: 'clock' }, timeOfDay());
         const posBar = h('div', { class: 'pos' }), bufBar = h('div', { class: 'buf' }), knob = h('div', { class: 'knob' });
-        const segLayer = h('div');
-        const timeline = h('div', { class: 'timeline' }, bufBar, segLayer, posBar, knob);
+        const segLayer = h('div'), chapLayer = h('div');
+        const timeline = h('div', { class: 'timeline' }, bufBar, segLayer, posBar, chapLayer, knob);
         const tLeft = h('span'), tRight = h('span', { class: 'r' });
         const times = h('div', { class: 'times' }, tLeft, tRight);
         const controls = h('div', { class: 'controls' });
         const chrome = h('div', { class: 'chrome' }, title, sub, clock, timeline, times, controls);
         const seekHint = h('div', { class: 'seekhint hidden' });
-        const thumbPic = h('div', { class: 'pic' }), thumbTime = h('div', { class: 'tt' });
-        const thumb = h('div', { class: 'trick hidden' }, thumbPic, thumbTime);
+        const thumbPic = h('div', { class: 'pic' }), thumbTime = h('div', { class: 'tt' }), thumbChap = h('div', { class: 'tc' });
+        const thumb = h('div', { class: 'trick hidden' }, thumbPic, thumbTime, thumbChap);
         const skipBox = h('div', { class: 'skip' });
         const infoBox = h('div', { class: 'info hidden' });
         const upNextBox = h('div', { class: 'upnext hidden' });
@@ -248,7 +249,84 @@ const Player = (() => {
                 else { seekTo(0); toast('This is the first episode.'); }
             });
         }
+        // The whole show, right in the player: ◀ ▶ switch season (each season's episodes are fetched once), ▲ ▼ pick an
+        // episode, OK plays it. It opens on the season that's playing, on the episode that's playing.
+        let seasonList: Item[] | null = null;
+        const seasonEps: { [seasonId: string]: Item[] } = {};
+        function loadSeasons(): Promise<Item[]> {
+            if (seasonList) return Promise.resolve(seasonList);
+            if (!item.SeriesId) return Promise.resolve([]);
+            return api.seasons(item.SeriesId).then(l => (seasonList = l)).catch(() => [] as Item[]);
+        }
+        function loadSeasonEpisodes(s: Item): Promise<Item[]> {
+            if (seasonEps[s.Id]) return Promise.resolve(seasonEps[s.Id]);
+            return api.episodes(item.SeriesId!, s.Id).then(l => (seasonEps[s.Id] = l));
+        }
+        function episodeOption(e: Item, onPick: () => void): HTMLElement {
+            const subText = e.Id === item.Id ? 'Playing now' : [runtimeText(e.RunTimeTicks), e.UserData && e.UserData.Played ? 'Watched' : null].filter(Boolean).join(' · ');
+            return h('div', { class: 'mi f' + (e.Id === item.Id ? ' on' : ''), onclick: onPick },
+                (e.IndexNumber != null ? e.IndexNumber + '. ' : '') + (e.Name || ''), subText ? h('div', { class: 'sub' }, subText) : null);
+        }
         function pickEpisode(): void {
+            loadSeasons().then(seasons => {
+                if (closed) return;
+                if (!seasons.length) { pickEpisodeFlat(); return; }
+                let k = seasons.findIndex(s => s.Id === item.SeasonId);
+                if (k < 0) k = seasons.findIndex(s => s.IndexNumber === item.ParentIndexNumber);
+                if (k < 0) k = 0;
+                let run = 0;
+                let closeIt: () => void = () => undefined;
+                const strip = h('div', { class: 'in' });
+                const stripBox = h('div', { class: 'seasons' }, strip);
+                const chips = seasons.map((s, j) => h('span', { onclick: () => showSeason(j) }, s.Name || ('Season ' + (s.IndexNumber != null ? s.IndexNumber : j + 1))));
+                chips.forEach(c => strip.appendChild(c));
+                const list = h('div', { class: 'vlist' });
+                const el = h('div', { class: 'overlay' }, h('div', { class: 'menu eps' },
+                    h('h3', null, item.SeriesName || 'Episodes', seasons.length > 1 ? h('span', { class: 'hint' }, '◀ ▶  Season') : null),
+                    stripBox, h('div', { class: 'items' }, list)));
+                el.onclick = (ev: MouseEvent) => { if (ev.target === el) closeIt(); };
+                function showSeason(i: number): void {
+                    if (i < 0 || i >= seasons.length) return;
+                    k = i;
+                    const my = ++run;
+                    chips.forEach((c, j) => { c.className = j === i ? 'on' : ''; });
+                    // Keep the chosen season's name in view.
+                    const c = chips[i], boxW = stripBox.offsetWidth;
+                    const tx = boxW && c.offsetLeft + c.offsetWidth > boxW ? boxW - c.offsetLeft - c.offsetWidth : 0;
+                    strip.style.transform = strip.style.webkitTransform = 'translateX(' + tx + 'px)';
+                    clear(list);
+                    list.setAttribute('data-ty', '0');
+                    list.style.transform = list.style.webkitTransform = '';
+                    list.appendChild(h('div', { class: 'mi dim' }, 'Loading…'));
+                    const season = seasons[i];
+                    loadSeasonEpisodes(season).then(eps => {
+                        if (my !== run || closed) return;
+                        clear(list);
+                        if (!eps.length) { list.appendChild(h('div', { class: 'mi dim' }, 'No episodes in this season.')); Nav.blur(); return; }
+                        let mine: HTMLElement | null = null;
+                        eps.forEach(e => {
+                            const row = episodeOption(e, () => { closeIt(); if (e.Id !== item.Id) Player.open(e, resumeTicks(e)); });
+                            list.appendChild(row);
+                            if (e.Id === item.Id) mine = row;
+                        });
+                        Nav.focus(mine || list.firstChild as HTMLElement);
+                    }).catch(() => {
+                        if (my !== run || closed) return;
+                        clear(list);
+                        list.appendChild(h('div', { class: 'mi dim' }, 'Couldn’t load this season.'));
+                        Nav.blur();
+                    });
+                }
+                closeIt = Nav.openModal(el, () => { run++; }, (code: number) => {
+                    if (code === Key.LEFT) { showSeason(k - 1); return true; }
+                    if (code === Key.RIGHT) { showSeason(k + 1); return true; }
+                    return false;
+                });
+                showSeason(k);
+            });
+        }
+        /** No seasons from the server (a show without season folders): the playing season's episodes, in a plain list. */
+        function pickEpisodeFlat(): void {
             allEpisodes().then(list => {
                 const season = list.filter(e => item.SeasonId ? e.SeasonId === item.SeasonId : e.ParentIndexNumber === item.ParentIndexNumber);
                 if (!season.length) { toast('No other episodes found.'); return; }
@@ -263,7 +341,7 @@ const Player = (() => {
 
         // ---- Paused: the show or film, its story and cast, once the controls fade ----
         let details: Item | null = null;
-        if (!isLive && !isAudio) api.item(item.Id).then(d => { details = d; }).catch(() => undefined);
+        if (!isLive && !isAudio) api.item(item.Id).then(d => { details = d; setChapters(d); }).catch(() => undefined);
         function showPaused(): void {
             if (isLive || isAudio || !details || !video.paused || closed) return;
             const d = details;
@@ -290,6 +368,37 @@ const Player = (() => {
             pausedBox.classList.remove('hidden');
         }
         function hidePaused(): void { pausedBox.classList.add('hidden'); }
+
+        // ---- Chapters (from the file or the server's chapter images): ticks on the time bar, the name by the time, ▼ → Chapters ----
+        let chapters: { start: number; name: string }[] = [];
+        function setChapters(d: Item): void {
+            const list = (d.Chapters || []).map((c, i) => ({ start: Math.max(0, (c.StartPositionTicks || 0) / 1e7), name: (c.Name || '').trim() || 'Chapter ' + (i + 1) }));
+            list.sort((a, b) => a.start - b.start);
+            chapters = list.length > 1 ? list : [];
+            renderChapters();
+            if (controlsOpen && !Nav.hasModal()) openControls();   // the Chapters button appears
+        }
+        function renderChapters(): void {
+            clear(chapLayer);
+            const d = duration;
+            if (!d) return;
+            for (const c of chapters) {
+                if (c.start < 1 || c.start >= d) continue;   // the first one starts at 0: no tick there
+                chapLayer.appendChild(h('div', { class: 'chap', style: { left: c.start / d * 100 + '%' } }));
+            }
+        }
+        function chapterAt(sec: number): number {
+            let k = -1;
+            for (let i = 0; i < chapters.length; i++) if (chapters[i].start <= sec + 0.05) k = i;
+            return k;
+        }
+        function chapterName(sec: number): string { const k = chapterAt(sec); return k >= 0 ? chapters[k].name : ''; }
+        /** "12:34   ·   The Heist" — the time, and the chapter it falls in. */
+        function timeText(sec: number): string { const n = chapterName(sec); return clockText(sec) + (n ? '   ·   ' + n : ''); }
+        function pickChapter(): void {
+            const cur = chapterAt(seekAcc ? seekTarget : now());
+            menu('Chapters', chapters.map((c, i) => ({ label: c.name, sub: clockText(c.start), on: i === cur, action: () => seekTo(c.start) })));
+        }
 
         function playQueueAt(k: number): void {
             if (!q || k < 0 || k >= q.items.length) return;
@@ -532,7 +641,7 @@ const Player = (() => {
             posBar.style.width = frac * 100 + '%';
             knob.style.left = frac * 100 + '%';
             try { if (video.buffered.length && d) bufBar.style.width = Math.min(100, video.buffered.end(video.buffered.length - 1) / d * 100) + '%'; } catch (e) { /* */ }
-            tLeft.textContent = isLive ? '' : clockText(shown);
+            tLeft.textContent = isLive ? '' : timeText(shown);
             tRight.textContent = isLive ? 'Live' : '-' + clockText(Math.max(0, d - t)) + '   ·   ends ' + timeOfDay(new Date(Date.now() + Math.max(0, d - t) * 1000));
             clock.textContent = timeOfDay();
             drawSubs(t);
@@ -640,6 +749,8 @@ const Player = (() => {
             thumbPic.style.backgroundSize = Math.round(t.TileWidth * t.Width * scale) + 'px ' + Math.round(t.TileHeight * t.Height * scale) + 'px';
             thumbPic.style.backgroundPosition = -Math.round((cell % t.TileWidth) * t.Width * scale) + 'px ' + -Math.round(Math.floor(cell / t.TileWidth) * t.Height * scale) + 'px';
             thumbTime.textContent = clockText(sec);
+            thumbChap.textContent = chapterName(sec);
+            thumbChap.style.display = chapters.length ? '' : 'none';
             // Above the timeline, over where you'll land (kept on screen at the ends).
             const x = 80 + Math.min(1, sec / d) * 1760;
             thumb.style.left = Math.max(80, Math.min(1840 - THUMB_W, x - THUMB_W / 2)) + 'px';
@@ -659,10 +770,12 @@ const Player = (() => {
             const d = duration || video.duration || 0;
             seekTarget = Math.max(0, Math.min(d ? d - 1 : 1e9, seekTarget + dir * step));
             seekHint.textContent = (seekTarget >= now() ? '▶▶  ' : '◀◀  ') + clockText(seekTarget);
+            const chapName = chapterName(seekTarget);
+            if (chapName) seekHint.appendChild(h('div', { class: 'sc' }, chapName));
             // With scrubbing pictures from the server, the picture shows where you'll land instead of the big time.
             if (showThumb(seekTarget, d)) seekHint.classList.add('hidden'); else seekHint.classList.remove('hidden');
             const frac = d ? seekTarget / d : 0;
-            posBar.style.width = frac * 100 + '%'; knob.style.left = frac * 100 + '%'; tLeft.textContent = clockText(seekTarget);
+            posBar.style.width = frac * 100 + '%'; knob.style.left = frac * 100 + '%'; tLeft.textContent = timeText(seekTarget);
             showChrome();
             clearTimeout(seekTimer);
             seekTimer = window.setTimeout(() => { seekHint.classList.add('hidden'); thumb.classList.add('hidden'); seekAcc = 0; seekTo(seekTarget); }, 650);
@@ -693,13 +806,26 @@ const Player = (() => {
                 items.push(button('Next Episode', () => api.episodeAfter(item).then(n => { if (n) Player.open(n, resumeTicks(n)); else toast('This is the last episode.'); }), { icon: '⏭' }));
                 items.push(button('Episodes', pickEpisode, { icon: '☰' }));
             }
+            if (chapters.length && !isLive) items.push(button('Chapters', pickChapter, { icon: '≡' }));
             if (!isLive && !isAudio) items.push(button(SyncPlay.inGroup() ? 'Together · On' : 'Watch Together', () => { closeControls(); SyncPlay.openMenu(sync, itemTitle(item)); }, { icon: '⇄' }));
             items.push(button(Sleep.label(), pickSleep, { icon: '☾' }));
             items.push(button('Info', toggleInfo, { icon: 'ⓘ' }));
             items.push(button('From Start', () => { seekTo(0); closeControls(); }, { icon: '↺' }));
-            items.forEach(b => controls.appendChild(b));
+            items.forEach(b => { (b as any).onfocused = () => keepButtonInView(b); controls.appendChild(b); });
+            controlsX = 0;
+            controls.style.transform = controls.style.webkitTransform = '';
             showChrome();
             Nav.focus(items[0]);
+        }
+        // There are more buttons than fit across the screen (an episode has eleven): the row slides to keep the focused one in view.
+        let controlsX = 0;
+        function keepButtonInView(b: HTMLElement): void {
+            const r = b.getBoundingClientRect(), pad = 60;
+            let tx = controlsX;
+            if (r.right > 1920 - pad) tx -= r.right - (1920 - pad);
+            if (r.left < pad) tx += pad - r.left;
+            controlsX = Math.min(0, tx);
+            controls.style.transform = controls.style.webkitTransform = 'translateX(' + controlsX + 'px)';
         }
         function closeControls(): void { const c = Nav.current(); controlsOpen = false; if (c && controls.contains(c)) Nav.blur(); clear(controls); }
 
@@ -797,6 +923,7 @@ const Player = (() => {
             if (pendingSeek !== null) { try { video.currentTime = pendingSeek; } catch (e) { /* */ } }
             pendingSeek = null;
             renderSegments();
+            renderChapters();
         });
         video.addEventListener('playing', () => {
             if (closed) return;

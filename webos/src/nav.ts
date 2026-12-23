@@ -23,7 +23,7 @@ const Key = {
 
 const Nav = (() => {
     const stack: Page[] = [];
-    let modal: { el: HTMLElement; close: () => void; lastFocus: HTMLElement | null } | null = null;
+    let modal: { el: HTMLElement; close: () => void; lastFocus: HTMLElement | null; onKey?: (code: number) => boolean } | null = null;
     let current: HTMLElement | null = null;
     let pointer = false;
 
@@ -193,7 +193,8 @@ const Nav = (() => {
         show(s);
     }
 
-    function openModal(el: HTMLElement, onClose?: () => void): () => void {
+    /** Shows a pop-up over the screen. onKey (optional) sees each key first; returning true means it was handled. */
+    function openModal(el: HTMLElement, onClose?: () => void, onKey?: (code: number) => boolean): () => void {
         closeModal();
         const prev = current;
         const close = () => {
@@ -203,7 +204,7 @@ const Nav = (() => {
             if (onClose) onClose();
             if (prev && document.body.contains(prev)) focus(prev, { noScroll: true }); else focus(start());
         };
-        modal = { el, close, lastFocus: null };
+        modal = { el, close, lastFocus: null, onKey };
         app().appendChild(el);
         setTimeout(() => focus(start()), 0);
         return close;
@@ -239,6 +240,7 @@ const Nav = (() => {
         }
         const t = top();
         if (!modal && t && t.onKey && t.onKey(code, e)) { e.preventDefault(); return; }
+        if (modal && modal.onKey && modal.onKey(code)) { e.preventDefault(); return; }
         switch (code) {
             case Key.LEFT: case Key.RIGHT: case Key.UP: case Key.DOWN:
                 e.preventDefault(); move(code); return;
