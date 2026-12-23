@@ -108,8 +108,23 @@ jobs:
         if: always()
         with: { name: jellyfin-dj-sample, path: dj.mp3 }
 
+  hdr-test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { jellyfin: ['10.11.11', 'latest'] }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: huefin-dj, path: art }
+      - name: Lighter streams keep HDR on a real Jellyfin
+        run: mkdir t && cd t && bash ../server-plugin/hdr-test.sh "jellyfin/jellyfin:${{ matrix.jellyfin }}" ../art/huefin-dj_*.zip "${{ needs.build.outputs.version }}"
+      - if: always()
+        run: docker logs jf 2>&1 | grep -iE "huefin|version|plugin|error|exception|ffmpeg" | cut -c1-900 | tail -60
+
   publish:
-    needs: [build, voice-test, jellyfin-test]
+    needs: [build, voice-test, jellyfin-test, hdr-test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

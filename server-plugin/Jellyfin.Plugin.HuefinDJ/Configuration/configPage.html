@@ -56,6 +56,19 @@
                     <input id="CacheSize" name="CacheSize" type="number" is="emby-input" min="20" max="5000" />
                     <div class="fieldDescription">Recently spoken lines are kept on disk so repeats play instantly.</div>
                 </div>
+                <h2 class="sectionTitle" style="margin-top:2em">Away from home</h2>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="OutsideAddress">Outside address</label>
+                    <input id="OutsideAddress" name="OutsideAddress" type="text" is="emby-input" placeholder="https://example.duckdns.org" />
+                    <div class="fieldDescription">The address that reaches this server from anywhere. Huefin apps that signed in at home learn it from here, so they keep working when people leave the house.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="KeepHdr" name="KeepHdr" type="checkbox" is="emby-checkbox" />
+                        <span>Keep HDR in lighter streams</span>
+                    </label>
+                    <div class="fieldDescription checkboxFieldDescription">When a connection is too slow for the original, HDR movies stay in HDR on HDR screens. Needs an Nvidia card, with HEVC encoding and tone mapping turned on in Playback → Transcoding.</div>
+                </div>
                 <h2 class="sectionTitle" style="margin-top:2em">Requests (Seerr)</h2>
                 <div class="fieldDescription" style="margin-bottom:1em">Everyone signed in to Jellyfin can request movies and shows in Huefin with no Seerr sign-in. Every Jellyfin user is added to Seerr automatically. If Seerr is already connected in the Jellyfin Enhanced plugin, leave these empty.</div>
                 <div class="inputContainer">
@@ -118,6 +131,8 @@
                     page.querySelector('#Threads').value = config.Threads;
                     page.querySelector('#CacheSize').value = config.CacheSize;
                     page.querySelector('#SeerrAddress').value = config.SeerrAddress || '';
+                    page.querySelector('#OutsideAddress').value = config.OutsideAddress || '';
+                    page.querySelector('#KeepHdr').checked = config.KeepHdr !== false;
                     page.querySelector('#SeerrApiKey').value = config.SeerrApiKey || '';
                     Dashboard.hideLoadingMsg();
                     seerrStatus();
@@ -166,6 +181,8 @@
                     config.DownloadOnStartup = page.querySelector('#DownloadOnStartup').checked;
                     config.Threads = parseInt(page.querySelector('#Threads').value, 10) || 0;
                     config.CacheSize = parseInt(page.querySelector('#CacheSize').value, 10) || 300;
+                    config.OutsideAddress = page.querySelector('#OutsideAddress').value.trim();
+                    config.KeepHdr = page.querySelector('#KeepHdr').checked;
                     config.SeerrAddress = page.querySelector('#SeerrAddress').value.trim();
                     config.SeerrApiKey = page.querySelector('#SeerrApiKey').value.trim();
                     ApiClient.updatePluginConfiguration(pluginId, config).then(function (r) { Dashboard.processPluginConfigurationUpdateResult(r); seerrStatus(); });

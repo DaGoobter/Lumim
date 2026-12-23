@@ -44,6 +44,9 @@ final class AppState {
     /// What the speed test found, for Settings.
     private(set) var speedStatus: String = "Not tested yet"
     @ObservationIgnored private var lastSpeedTest: Date?
+    /// The connection was too poor to even finish the speed test.
+    private(set) var speedTestFailed = false
+    @ObservationIgnored private var speedRetry: Task<Void, Never>?
     @ObservationIgnored private var speedTask: Task<Void, Never>?
 
     /// On cellular or another metered connection (Instant Play doesn't pre-load there).
@@ -52,7 +55,10 @@ final class AppState {
     /// The quality limit playback actually uses. With Automatic on, it's what the connection can carry with
     /// headroom (so big files play untouched when it can, and the server sends a lighter stream when it can't).
     var playbackBitrate: Int {
-        guard autoQuality, let m = measuredBitrate else { return maxBitrate }
+        guard autoQuality else { return maxBitrate }
+        // The test couldn't finish: that's a bad connection, so start small. (It used to ask for full quality here.)
+        if speedTestFailed, route == .remote { return min(maxBitrate, 3_000_000) }
+        guard let m = measuredBitrate else { return maxBitrate }
         // Plenty of speed (home network): no limit, so everything plays untouched.
         if m >= 150_000_000 { return maxBitrate }
         // Never below 0.7 Mbps: with a higher minimum, video never started on a connection carrying about 1 Mbps.
@@ -65,6 +71,7 @@ final class AppState {
         guard let client else { return }
         if !force, let last = lastSpeedTest, Date().timeIntervalSince(last) < 600 { return }
         speedTask?.cancel()
+        speedRetry?.cancel()
         if measuredBitrate == nil { speedStatus = "Testing…" }
         let expensive = monitor.currentPath.isExpensive
         speedTask = Task { [weak self] in
@@ -75,13 +82,25 @@ final class AppState {
                 if speed > 80_000_000 && !expensive { speed = try await client.measureSpeed(bytes: 30_000_000) }
             } catch {
                 if speed == 0 {
-                    await MainActor.run { if self?.measuredBitrate == nil { self?.speedStatus = "Couldn't test the connection" } }
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        guard let self else { return }
+                        self.speedTestFailed = true
+                        self.speedStatus = "Couldn't test the connection · videos start in low quality until it improves"
+                        // Try again shortly, so quality comes back by itself when the connection does.
+                        self.speedRetry = Task { [weak self] in
+                            try? await Task.sleep(for: .seconds(30))
+                            guard !Task.isCancelled else { return }
+                            self?.checkSpeed(force: true)
+                        }
+                    }
                     return
                 }
             }
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard let self else { return }
+                self.speedTestFailed = false
                 self.measuredBitrate = Int(speed)
                 MusicStreaming.shared.measuredBitrate = Int(speed)
                 self.lastSpeedTest = Date()
@@ -238,6 +257,7 @@ final class AppState {
         // and (on Wi‑Fi) save favorites and most-played songs for later.
         if let client {
             AudioPlayer.shared.updateClient(client)
+            if homeAddressOnly { Task { await learnRemoteAddress(from: client) } }
             AudioPlayer.shared.onNeedRoute = { [weak self] in Task { await self?.refreshRoute() } }
             MusicCache.shared.smartFill(client: client)
         }
@@ -251,6 +271,38 @@ final class AppState {
                 await refreshRoute()
             }
         }
+    }
+
+    /// Signed in at home with the home address and nothing else, so nothing works once this device leaves the house.
+    var homeAddressOnly: Bool {
+        guard let host = session.flatMap({ URL(string: $0.serverURL)?.host }) else { return false }
+        return Self.isHomeOnly(host)
+    }
+
+    /// Addresses that only work inside the house: 192.168.x.x, 10.x.x.x, 172.16–31.x.x, "name.local", "name".
+    static func isHomeOnly(_ host: String) -> Bool {
+        let h = host.lowercased()
+        if h == "localhost" || h.hasSuffix(".local") { return true }
+        let parts = h.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        if parts.count == 4, let a = parts[0], let b = parts[1], parts[2] != nil, parts[3] != nil {
+            return a == 10 || a == 127 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168) || (a == 169 && b == 254)
+        }
+        return !h.contains(".") && !h.contains(":")
+    }
+
+    /// Asks the Huefin server plugin for the server's outside address and saves it as the main one, keeping the home
+    /// address for when this device is at home. Does nothing on servers without the plugin or without that address set.
+    private func learnRemoteAddress(from client: JellyfinClient) async {
+        guard let data = try? await client.send("HuefinDJ/Addresses", method: "GET"),
+              let found = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let text = (found["Remote"] ?? found["remote"]) as? String,
+              let url = URL(string: text), url.scheme == "https" || url.scheme == "http",
+              let host = url.host, !Self.isHomeOnly(host),
+              var s = session, homeAddressOnly, s.token == client.accessToken else { return }
+        if s.localURL == nil { s.localURL = s.serverURL }
+        s.serverURL = url.absoluteString
+        save(s)
+        await refreshRoute()
     }
 
     /// Quick reachability check that also confirms it's the same server (not some other device on this Wi-Fi).

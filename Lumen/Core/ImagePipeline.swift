@@ -12,6 +12,15 @@ final class ImagePipeline: @unchecked Sendable {
     private let memory = NSCache<NSURL, UIImage>()
     private var inFlight: [URL: Task<UIImage?, Never>] = [:]
     private let lock = NSLock()
+    /// Pictures the server says don't exist: no point asking again.
+    private var missing: Set<URL> = []
+    /// Pictures have their own connections, so songs being saved or a stuck request can't hold them up.
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 60
+        return URLSession(configuration: config)
+    }()
 
     private init() {
         #if os(tvOS)
@@ -31,10 +40,11 @@ final class ImagePipeline: @unchecked Sendable {
         if let hit = cached(url) { return hit }
         lock.lock()
         if let running = inFlight[url] { lock.unlock(); return await running.value }
-        let task = Task.detached(priority: .userInitiated) { [memory] () -> UIImage? in
-            guard let (data, response) = try? await URLSession.shared.data(from: url),
-                  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
-                  let raw = UIImage(data: data) else { return nil }
+        let task = Task.detached(priority: .userInitiated) { [memory, session, weak self] () -> UIImage? in
+            guard let (data, response) = try? await session.data(from: url) else { return nil }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+            if status == 404 { self?.markMissing(url) }
+            guard (200..<300).contains(status), let raw = UIImage(data: data) else { return nil }
             let img = await raw.byPreparingForDisplay() ?? raw
             let cost = Int(img.size.width * img.scale * img.size.height * img.scale * 4)
             memory.setObject(img, forKey: url as NSURL, cost: cost)
@@ -45,6 +55,20 @@ final class ImagePipeline: @unchecked Sendable {
         let img = await task.value
         lock.lock(); inFlight[url] = nil; lock.unlock()
         return img
+    }
+
+    private func markMissing(_ url: URL) { lock.lock(); missing.insert(url); lock.unlock() }
+    private func isMissing(_ url: URL) -> Bool { lock.lock(); defer { lock.unlock() }; return missing.contains(url) }
+
+    /// Keeps trying while the picture is on screen (a poor connection used to leave it blank for good).
+    func loadPatiently(_ url: URL) async -> UIImage? {
+        for wait in [2.0, 4, 8, 15, 30, 30, 60, 60] {
+            if let image = await load(url) { return image }
+            if isMissing(url) || Task.isCancelled { return nil }
+            try? await Task.sleep(for: .seconds(wait))
+            if Task.isCancelled { return nil }
+        }
+        return await load(url)
     }
 
     /// Starts fetching pictures that are about to be needed (the next shelf, the page you're about to open).
@@ -81,7 +105,7 @@ struct CachedImage<Placeholder: View>: View {
         .task(id: url) {
             guard let url else { image = nil; return }
             if let hit = ImagePipeline.shared.cached(url) { image = hit; return }
-            let loaded = await ImagePipeline.shared.load(url)
+            let loaded = await ImagePipeline.shared.loadPatiently(url)
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { image = loaded } }
         }
     }

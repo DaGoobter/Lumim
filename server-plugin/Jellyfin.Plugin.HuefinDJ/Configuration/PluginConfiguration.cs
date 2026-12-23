@@ -25,6 +25,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Seerr's API key (Seerr → Settings → General). Stays on the server; the apps never see it.</summary>
     public string SeerrApiKey { get; set; } = string.Empty;
 
+    /// <summary>The address that works away from home (https://…). Apps signed in at home learn it from here.</summary>
+    public string OutsideAddress { get; set; } = string.Empty;
+
     /// <summary>Keep HDR when a movie is sent as a lighter stream to a Huefin app with an HDR screen (Nvidia cards).</summary>
     public bool KeepHdr { get; set; } = true;
 

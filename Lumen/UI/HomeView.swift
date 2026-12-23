@@ -264,7 +264,9 @@ struct HomeView: View {
             await studios.load(client)
             error = nil
         } catch {
-            self.error = "Can't reach your server. Downloads still work offline."
+            self.error = app.homeAddressOnly
+                ? "Huefin only has your server's home address, so it can't connect away from home. Add the outside address in Settings → Connection. Downloads still work offline."
+                : "Can't reach your server. Downloads still work offline."
         }
         loaded = true
     }

@@ -41,7 +41,7 @@ cat > "$HERE/manifest.json" <<JSON
     "versions": [
       {
         "version": "$VERSION",
-        "changelog": "Keeps HDR when a movie is sent as a lighter stream (Nvidia cards).",
+        "changelog": "Keeps HDR when a movie is sent as a lighter stream (Nvidia cards). Apps signed in at home learn the outside address.",
         "targetAbi": "10.11.0.0",
         "sourceUrl": "$BASE/$ZIP",
         "checksum": "$MD5",
