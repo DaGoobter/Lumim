@@ -259,8 +259,8 @@ struct PlayerEpisodeList: View {
                                 .font(.sora(.subheadline).weight(.semibold))
                                 .lineLimit(1)
                                 .padding(.horizontal, 14).padding(.vertical, 7)
-                                .foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
-                                .background(on ? Color.primary : Color.primary.opacity(0.1), in: Capsule())
+                                .foregroundStyle(on ? Color.black : Color.primary)
+                                .background(on ? Color.white : Color.primary.opacity(0.1), in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .id(s.id)
