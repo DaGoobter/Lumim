@@ -354,7 +354,10 @@ async function mockCall<T>(cmd: string, args: Record<string, unknown>): Promise<
     case 'recent_searches':
       return ['Dune', 'Severance', 'Sci-Fi'] as T;
     case 'get_item': {
-      const found = MOCK_DATA.items.find((i) => i.id === args.itemId) ?? MOCK_DATA.items[0];
+      const found =
+        MOCK_DATA.items.find((i) => i.id === args.itemId) ??
+        [...MOCK_DATA.episodes, ...MOCK_DATA.seasonOneEpisodes].find((i) => i.id === args.itemId) ??
+        MOCK_DATA.items[0];
       return structuredClone(found) as T;
     }
     case 'get_seasons':
@@ -363,7 +366,7 @@ async function mockCall<T>(cmd: string, args: Record<string, unknown>): Promise<
         { id: 'sn-2', name: 'Season 2', indexNumber: 2, type: 'Season' },
       ] as T;
     case 'get_episodes':
-      return MOCK_DATA.episodes as T;
+      return structuredClone(args.seasonId === 'sn-1' ? MOCK_DATA.seasonOneEpisodes : MOCK_DATA.episodes) as T;
     case 'get_similar':
     case 'get_special_features':
     case 'get_additional_parts':

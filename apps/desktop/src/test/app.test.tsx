@@ -367,4 +367,35 @@ describe('Huefin Desktop UI parity & v0.4.63 upgrades', () => {
       }
     }
   });
+
+  it('lets you browse every season and jump to a chapter from inside the player', async () => {
+    await act(async () => {
+      await useAppStore.getState().boot();
+    });
+    const { ipc } = await import('../ipc/bridge');
+    const base = useAppStore.getState().player ?? (await ipc.playerSnapshot());
+    await act(async () => {
+      useAppStore.setState({ player: { ...base, active: true, itemId: 'sev-s2e1', isEpisode: true, positionSecs: 1820 } });
+    });
+    await act(async () => {
+      render(<PlayerScreen initialHudVisible={true} />);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Episodes' }));
+    expect(await screen.findByText('Playing now')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Season 2/ })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: /Season 1/ }));
+    expect(await screen.findByText('1. Good News About Hell')).toBeInTheDocument();
+    expect(screen.queryByText('Playing now')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chapters' }));
+    const title = await screen.findByRole('button', { name: /Title Sequence/ });
+    expect(title).toHaveAttribute('aria-current', 'true');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Arrakis Desert/ }));
+    });
+    await waitFor(async () => {
+      expect((await ipc.playerSnapshot()).positionSecs).toBe(3800);
+    });
+  });
 });

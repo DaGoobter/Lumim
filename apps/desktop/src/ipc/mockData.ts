@@ -180,9 +180,16 @@ const items: BaseItem[] = [
 ];
 
 const episodes: BaseItem[] = [
-  { id: 'sev-s2e1', name: 'Hello, Ms. Cobel', seriesName: 'Severance', seriesId: 'sev-1', type: 'Episode', parentIndexNumber: 2, indexNumber: 1, runTimeTicks: 28_800_000_000, overview: 'Mark returns to Lumon under unfamiliar conditions.', userData: { playbackPositionTicks: 9_000_000_000 } },
-  { id: 'sev-s2e2', name: 'Goodbye, Mrs. Selvig', seriesName: 'Severance', seriesId: 'sev-1', type: 'Episode', parentIndexNumber: 2, indexNumber: 2, runTimeTicks: 29_400_000_000, overview: 'Outie Mark grapples with the aftermath of the Overtime Contingency.' },
-  { id: 'sev-s2e3', name: 'Who Is Alive?', seriesName: 'Severance', seriesId: 'sev-1', type: 'Episode', parentIndexNumber: 2, indexNumber: 3, runTimeTicks: 31_200_000_000, overview: 'MDR ventures into an unmapped wing of the floor.' },
+  { id: 'sev-s2e1', name: 'Hello, Ms. Cobel', seriesName: 'Severance', seriesId: 'sev-1', seasonId: 'sn-2', type: 'Episode', parentIndexNumber: 2, indexNumber: 1, runTimeTicks: 28_800_000_000, overview: 'Mark returns to Lumon under unfamiliar conditions.', userData: { playbackPositionTicks: 9_000_000_000 } },
+  { id: 'sev-s2e2', name: 'Goodbye, Mrs. Selvig', seriesName: 'Severance', seriesId: 'sev-1', seasonId: 'sn-2', type: 'Episode', parentIndexNumber: 2, indexNumber: 2, runTimeTicks: 29_400_000_000, overview: 'Outie Mark grapples with the aftermath of the Overtime Contingency.' },
+  { id: 'sev-s2e3', name: 'Who Is Alive?', seriesName: 'Severance', seriesId: 'sev-1', seasonId: 'sn-2', type: 'Episode', parentIndexNumber: 2, indexNumber: 3, runTimeTicks: 31_200_000_000, overview: 'MDR ventures into an unmapped wing of the floor.' },
+];
+
+// Season 1 of the mock show, so the in-player season switcher has something to switch to.
+const seasonOneEpisodes: BaseItem[] = [
+  { id: 'sev-s1e1', name: 'Good News About Hell', seriesName: 'Severance', seriesId: 'sev-1', seasonId: 'sn-1', type: 'Episode', parentIndexNumber: 1, indexNumber: 1, runTimeTicks: 34_200_000_000, overview: 'Mark is promoted to department chief.', userData: { played: true } },
+  { id: 'sev-s1e2', name: 'Half Loop', seriesName: 'Severance', seriesId: 'sev-1', seasonId: 'sn-1', type: 'Episode', parentIndexNumber: 1, indexNumber: 2, runTimeTicks: 32_400_000_000, overview: 'Mark trains the new hire.', userData: { played: true } },
+  { id: 'sev-s1e3', name: 'In Perpetuity', seriesName: 'Severance', seriesId: 'sev-1', seasonId: 'sn-1', type: 'Episode', parentIndexNumber: 1, indexNumber: 3, runTimeTicks: 30_600_000_000, overview: 'The team visits the Perpetuity Wing.', userData: { played: true } },
 ];
 
 const songs: BaseItem[] = [
@@ -291,6 +298,7 @@ const seerrRequests: SeerrRequestItem[] = [
 export const MOCK_DATA = {
   items,
   episodes,
+  seasonOneEpisodes,
   songs,
   liveChannels,
   liveGuide,

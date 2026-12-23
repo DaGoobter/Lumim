@@ -18,6 +18,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  ListOrdered,
   ListVideo,
   X,
 } from 'lucide-react';
@@ -27,7 +28,7 @@ import type { BaseItem, SubtitleStyleSettings } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { WindowControls } from '../components/WindowControls';
 
-type PlayerPopover = null | 'info' | 'tracks' | 'speed' | 'aspect' | 'audio' | 'sleep' | 'episodes';
+type PlayerPopover = null | 'info' | 'tracks' | 'speed' | 'aspect' | 'audio' | 'sleep' | 'episodes' | 'chapters';
 
 function episodeCode(item: BaseItem): string {
   const s = item.parentIndexNumber;
@@ -71,7 +72,14 @@ export function PlayerScreen({
   const baseUrl = session?.activeUrl ?? '';
   // Full details of what's playing (overview and cast), for the paused screen and the episode list.
   const [details, setDetails] = useState<BaseItem | null>(null);
-  const [seasonEpisodes, setSeasonEpisodes] = useState<BaseItem[]>([]);
+  // The whole show for the in-player Episodes panel: its seasons, and each season's episodes as they're
+  // opened (cached per season, so flipping back and forth doesn't refetch).
+  const [seasons, setSeasons] = useState<BaseItem[]>([]);
+  const [episodesBySeason, setEpisodesBySeason] = useState<Record<string, BaseItem[]>>({});
+  const [viewSeasonId, setViewSeasonId] = useState<string | null>(null);
+  const popoverScrollRef = useRef<HTMLDivElement | null>(null);
+  const currentEpisodeRef = useRef<HTMLButtonElement | null>(null);
+  const tickClickRef = useRef<{ x: number; moved: boolean } | null>(null);
 
   const [hudVisible, setHudVisible] = useState(initialHudVisible);
   const [popover, setPopover] = useState<PlayerPopover>(null);
@@ -115,10 +123,40 @@ export function PlayerScreen({
     setTrickplayFailed(false);
   }, [player?.itemId]);
 
+  // Load a season's episodes the first time it's picked in the Episodes panel.
+  const seriesIdForPanel = details?.type === 'Episode' ? details.seriesId : undefined;
+  const viewSeasonLoaded = viewSeasonId != null && episodesBySeason[viewSeasonId] !== undefined;
+  useEffect(() => {
+    if (popover !== 'episodes' || !seriesIdForPanel || !viewSeasonId || viewSeasonLoaded) return;
+    let cancelled = false;
+    const seasonId = viewSeasonId;
+    ipc
+      .getEpisodes(seriesIdForPanel, seasonId)
+      .then((eps) => !cancelled && setEpisodesBySeason((prev) => ({ ...prev, [seasonId]: eps })))
+      .catch(() => !cancelled && setEpisodesBySeason((prev) => ({ ...prev, [seasonId]: [] })));
+    return () => {
+      cancelled = true;
+    };
+  }, [popover, seriesIdForPanel, viewSeasonId, viewSeasonLoaded]);
+
+  // Open the Episodes panel scrolled to the playing episode.
+  useEffect(() => {
+    if (popover !== 'episodes' || !viewSeasonLoaded) return;
+    const box = popoverScrollRef.current;
+    const el = currentEpisodeRef.current;
+    if (!box) return;
+    if (!el) {
+      box.scrollTop = 0;
+      return;
+    }
+    const boxRect = box.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    box.scrollTop += elRect.top - boxRect.top - (boxRect.height - elRect.height) / 2;
+  }, [popover, viewSeasonId, viewSeasonLoaded]);
+
   useEffect(() => {
     const id = player?.itemId;
     setDetails(null);
-    setSeasonEpisodes([]);
     if (!id || player?.isLive) return;
     let cancelled = false;
     ipc
@@ -126,12 +164,30 @@ export function PlayerScreen({
       .then((item) => {
         if (cancelled) return;
         setDetails(item);
-        if (item.type === 'Episode' && item.seriesId && item.seasonId) {
-          ipc
-            .getEpisodes(item.seriesId, item.seasonId)
-            .then((eps) => !cancelled && setSeasonEpisodes(eps))
-            .catch(() => {});
+        const seriesId = item.type === 'Episode' ? item.seriesId : undefined;
+        const seasonId = item.seasonId;
+        if (!seriesId || !seasonId) {
+          setSeasons([]);
+          setEpisodesBySeason({});
+          setViewSeasonId(null);
+          return;
         }
+        setViewSeasonId(seasonId);
+        // A different show starts a fresh cache; the same show keeps the other seasons it already loaded.
+        setSeasons((prev) => (prev.length && prev[0].seriesId === seriesId ? prev : []));
+        setEpisodesBySeason((prev) => {
+          const sameShow = Object.values(prev).some((eps) => eps[0]?.seriesId === seriesId);
+          return sameShow ? prev : {};
+        });
+        ipc
+          .getSeasons(seriesId)
+          .then((sn) => !cancelled && setSeasons(sn.map((x) => ({ ...x, seriesId: x.seriesId ?? seriesId }))))
+          .catch(() => {});
+        // Always refresh the playing season so its watched / playing state is current.
+        ipc
+          .getEpisodes(seriesId, seasonId)
+          .then((eps) => !cancelled && setEpisodesBySeason((prev) => ({ ...prev, [seasonId]: eps })))
+          .catch(() => {});
       })
       .catch(() => {});
     return () => {
@@ -250,6 +306,41 @@ export function PlayerScreen({
         .filter((c) => ((c.startPositionTicks ?? 0) / 10_000_000) <= hoverTime.secs)
         .pop()?.name
     : undefined;
+
+  // Chapters in order with their start in seconds, and the one playing now.
+  const chapterList = (player?.chapters ?? [])
+    .map((c, idx) => ({ idx, name: c.name, secs: (c.startPositionTicks ?? 0) / 10_000_000 }))
+    .sort((a, b) => a.secs - b.secs);
+  const currentChapterIdx = chapterList.reduce((acc, c, i) => (c.secs <= pos + 0.5 ? i : acc), -1);
+  const showChapters = !player?.isLive && chapterList.length > 1;
+
+  // Clicking on (or right next to) a chapter tick jumps to that chapter's exact start.
+  const chapterNear = (clientX: number, rect: DOMRect): number | null => {
+    if (dur <= 0 || rect.width <= 0) return null;
+    const x = clientX - rect.left;
+    let best: number | null = null;
+    let bestDist = 6;
+    for (const c of chapterList) {
+      if (c.secs <= 1 || c.secs >= dur) continue;
+      const dist = Math.abs((c.secs / dur) * rect.width - x);
+      if (dist <= bestDist) {
+        best = c.secs;
+        bestDist = dist;
+      }
+    }
+    return best;
+  };
+
+  const viewSeasonEpisodes = viewSeasonId ? episodesBySeason[viewSeasonId] : undefined;
+  const openEpisodes = () => {
+    if (popover === 'episodes') {
+      setPopover(null);
+      return;
+    }
+    // Always open on the season that's playing.
+    if (details?.seasonId) setViewSeasonId(details.seasonId);
+    setPopover('episodes');
+  };
 
   const isVideoSurfaceTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof Element)) return true;
@@ -626,7 +717,9 @@ export function PlayerScreen({
             {/* Popover Sheets */}
             {popover && popover !== 'info' && (
               <div id="player-popovers" className="w-full max-w-[820px] flex justify-end">
-                <div className="w-[340px] max-h-[360px] overflow-y-auto hf-scroll rounded-[18px] liquid-glass-strong p-4 space-y-4 text-xs">
+                <div
+                  ref={popoverScrollRef}
+                  className="w-[340px] max-h-[360px] overflow-y-auto hf-scroll rounded-[18px] liquid-glass-strong p-4 space-y-4 text-xs">
                   {popover === 'tracks' && (
                     <div className="space-y-4">
                       <div>
@@ -975,16 +1068,47 @@ export function PlayerScreen({
                     <div className="space-y-2">
                       <div className="font-semibold text-[#F4F5F7]">
                         {details?.seriesName ?? 'Episodes'}
-                        {details?.parentIndexNumber != null ? ` · Season ${details.parentIndexNumber}` : ''}
+                        {seasons.length <= 1 && details?.parentIndexNumber != null
+                          ? ` · Season ${details.parentIndexNumber}`
+                          : ''}
                       </div>
-                      {seasonEpisodes.length === 0 && <div className="text-[#9CA3B2]">Loading episodes…</div>}
-                      {seasonEpisodes.map((ep) => {
+                      {seasons.length > 1 && (
+                        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Seasons">
+                          {seasons.map((sn) => {
+                            const selected = sn.id === viewSeasonId;
+                            const playing = sn.id === details?.seasonId;
+                            return (
+                              <button
+                                key={sn.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={selected}
+                                onClick={() => setViewSeasonId(sn.id)}
+                                className={`px-2.5 py-1 rounded-[7px] ${
+                                  selected
+                                    ? 'bg-white text-[#090A0D] font-semibold'
+                                    : 'bg-white/10 text-[#F4F5F7] hover:bg-white/20'
+                                }`}
+                                title={playing ? `${sn.name ?? 'Season'} (playing)` : sn.name}
+                              >
+                                {sn.name ?? (sn.indexNumber != null ? `Season ${sn.indexNumber}` : 'Season')}
+                                {playing && !selected ? ' •' : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {viewSeasonEpisodes === undefined && <div className="text-[#9CA3B2]">Loading episodes…</div>}
+                      {viewSeasonEpisodes?.length === 0 && <div className="text-[#9CA3B2]">No episodes in this season.</div>}
+                      {(viewSeasonEpisodes ?? []).map((ep) => {
                         const current = ep.id === player?.itemId;
                         return (
                           <button
                             key={ep.id}
+                            ref={current ? currentEpisodeRef : undefined}
                             type="button"
                             disabled={current}
+                            aria-current={current ? 'true' : undefined}
                             onClick={() => {
                               setPopover(null);
                               playItem(ep);
@@ -1006,6 +1130,47 @@ export function PlayerScreen({
                               <div className="text-[#9CA3B2]">
                                 {current ? 'Playing now' : runtimeLabel(ep.runTimeTicks)}
                                 {!current && ep.userData?.played ? ' · Watched' : ''}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {popover === 'chapters' && (
+                    <div className="space-y-2">
+                      <div className="font-semibold text-[#F4F5F7]">Chapters</div>
+                      {chapterList.map((ch, i) => {
+                        const current = i === currentChapterIdx;
+                        return (
+                          <button
+                            key={`${ch.name ?? 'ch'}-${ch.idx}`}
+                            type="button"
+                            aria-current={current ? 'true' : undefined}
+                            onClick={() => {
+                              setPopover(null);
+                              ipc.playerSeek(ch.secs);
+                            }}
+                            className={`w-full flex gap-3 items-center text-left p-1.5 rounded-[10px] ${
+                              current ? 'bg-white/20' : 'hover:bg-white/10'
+                            }`}
+                          >
+                            {player?.itemId && !trickplayFailed && (
+                              <img
+                                src={huefinTrickplayUrl(player.itemId, ch.secs * 1000)}
+                                alt=""
+                                onError={() => setTrickplayFailed(true)}
+                                className="w-[88px] h-[50px] rounded-[6px] object-cover bg-white/10 shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-[#F4F5F7] font-semibold truncate">
+                                {ch.name || `Chapter ${i + 1}`}
+                              </div>
+                              <div className="text-[#9CA3B2] tabular">
+                                {formatClock(ch.secs)}
+                                {current ? ' · Playing now' : ''}
                               </div>
                             </div>
                           </button>
@@ -1057,6 +1222,7 @@ export function PlayerScreen({
                   onPointerDown={(e) => {
                     if (dur <= 0) return;
                     scrubbingRef.current = true;
+                    tickClickRef.current = { x: e.clientX, moved: false };
                     e.currentTarget.setPointerCapture?.(e.pointerId);
                     const rect = e.currentTarget.getBoundingClientRect();
                     const p = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0;
@@ -1069,7 +1235,13 @@ export function PlayerScreen({
                     const rect = e.currentTarget.getBoundingClientRect();
                     const p = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0;
                     const targetSecs = p * dur;
-                    setHoverTime({ pct: p * 100, secs: targetSecs });
+                    if (tickClickRef.current && Math.abs(e.clientX - tickClickRef.current.x) > 3) {
+                      tickClickRef.current.moved = true;
+                    }
+                    const snap = scrubbingRef.current ? null : chapterNear(e.clientX, rect);
+                    setHoverTime(
+                      snap != null ? { pct: (snap / dur) * 100, secs: snap } : { pct: p * 100, secs: targetSecs },
+                    );
                     if (scrubbingRef.current) {
                       setScrubSecs(targetSecs);
                     }
@@ -1081,12 +1253,15 @@ export function PlayerScreen({
                     if (dur > 0) {
                       const rect = e.currentTarget.getBoundingClientRect();
                       const p = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0;
-                      ipc.playerSeek(p * dur);
+                      const snap = tickClickRef.current && !tickClickRef.current.moved ? chapterNear(e.clientX, rect) : null;
+                      ipc.playerSeek(snap ?? p * dur);
                     }
+                    tickClickRef.current = null;
                     setScrubSecs(null);
                   }}
                   onPointerCancel={() => {
                     scrubbingRef.current = false;
+                    tickClickRef.current = null;
                     setScrubSecs(null);
                   }}
                   onPointerLeave={() => {
@@ -1231,12 +1406,12 @@ export function PlayerScreen({
                   {player?.isEpisode && (
                     <button
                       type="button"
-                      onClick={() => setPopover(popover === 'episodes' ? null : 'episodes')}
+                      onClick={openEpisodes}
                       className={`w-9 h-9 rounded-full flex items-center justify-center ${
                         popover === 'episodes' ? 'bg-white/20 text-[#F4F5F7]' : 'text-[#F4F5F7] hover:bg-white/10'
                       }`}
                       aria-label="Episodes"
-                      title="Episodes in this season"
+                      title="Episodes"
                     >
                       <ListVideo className="w-4 h-4" />
                     </button>
@@ -1245,6 +1420,19 @@ export function PlayerScreen({
 
                 {/* Right: Popover Toggles */}
                 <div className="flex items-center justify-end gap-1">
+                  {showChapters && (
+                    <button
+                      type="button"
+                      onClick={() => setPopover(popover === 'chapters' ? null : 'chapters')}
+                      className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                        popover === 'chapters' ? 'bg-white/20 text-[#F4F5F7]' : 'text-[#9CA3B2] hover:text-[#F4F5F7] hover:bg-white/10'
+                      }`}
+                      title="Chapters"
+                      aria-label="Chapters"
+                    >
+                      <ListOrdered className="w-4 h-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setPopover(popover === 'tracks' ? null : 'tracks')}
