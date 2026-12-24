@@ -76,6 +76,10 @@ final class NativeCore: NSObject, EngineCore {
     private(set) var startTimings = ""
     /// Huefin Sharp for this video (SD / 720p on a big screen); only touched on the video feed queue.
     private var upscaler: VideoUpscaler?
+    #if os(iOS)
+    /// While floating in Picture in Picture with subtitles on: decodes the video itself and paints the subtitle in.
+    private var burner: PiPSubtitleBurner?
+    #endif
     /// The latest enlarged picture handed to the screen (video feed queue only).
     private var lastShownPTS = -Double.infinity {
         didSet { statsLock.lock(); shownEdge = lastShownPTS; statsLock.unlock() }
@@ -565,13 +569,21 @@ final class NativeCore: NSObject, EngineCore {
         pendingExternal = []
     }
 
+    /// After a seek or stop: whoever decodes pictures ahead forgets the old ones (call on the video feed's queue).
+    private func resetPictureStages() {
+        upscaler?.reset()
+        #if os(iOS)
+        burner?.reset()
+        #endif
+    }
+
     private func teardown() {
         lock.lock(); let wasRunning = demuxRunning; demuxRunning = false; lock.unlock()
         if wasRunning { _ = demuxDone.wait(timeout: .now() + 3) }
         demuxThread = nil
         layer.stopRequestingMediaData()
         audioRenderer.stopRequestingMediaData()
-        videoFeed.sync { layer.flush(); upscaler?.reset(); lastShownPTS = -.infinity }
+        videoFeed.sync { layer.flush(); resetPictureStages(); lastShownPTS = -.infinity }
         audioFeed.sync { audioRenderer.flush() }
     }
 
@@ -780,7 +792,7 @@ final class NativeCore: NSObject, EngineCore {
                 lock.lock(); videoQ = []; audioQ = []; videoBytes = 0; eof = false; lastQueuedAudio = target; lastQueuedVideo = target
                 if target != s { snappedTo = target }
                 lock.unlock()
-                videoFeed.sync { layer.flush(); upscaler?.reset(); lastShownPTS = -.infinity }
+                videoFeed.sync { layer.flush(); resetPictureStages(); lastShownPTS = -.infinity }
                 statsLock.lock(); seekInFlight = false; statsLock.unlock()
                 audioFeed.sync { audioRenderer.flush() }
                 seekTarget = target
@@ -1474,8 +1486,23 @@ final class NativeCore: NSObject, EngineCore {
                     self.videoWaiting = true
                     self.lock.unlock()
                     if atEnd, let up = self.upscaler { for f in up.drain() { self.layer.enqueue(f) } }
+                    #if os(iOS)
+                    if atEnd, let b = self.burner { for f in b.drain() { self.layer.enqueue(f) } }
+                    #endif
                     return
                 }
+                #if os(iOS)
+                // Painted pictures are finished pictures: keep only a short run of them ahead of the clock.
+                if self.burner != nil {
+                    let ahead = self.lastShownPTS - self.sync.currentTime().seconds
+                    if ahead.isFinite && ahead > 0.4 {
+                        self.layer.stopRequestingMediaData()
+                        self.videoWaiting = true   // the clock wakes the feeder again in 50 ms
+                        self.lock.unlock()
+                        return
+                    }
+                }
+                #endif
                 // Enlarged frames are big: keep only a short run of them queued ahead of the clock.
                 if let up = self.upscaler {
                     // Measured from the finished pictures already handed to the screen (they trail the compressed
@@ -1493,6 +1520,16 @@ final class NativeCore: NSObject, EngineCore {
                 let sb = self.videoQ.removeFirst()
                 self.videoBytes -= CMSampleBufferGetTotalSampleSize(sb)
                 self.lock.unlock()
+                #if os(iOS)
+                if let b = self.burner {
+                    for f in b.process(sb) {
+                        self.countFrame(f)
+                        self.layer.enqueue(f)
+                        self.lastShownPTS = CMSampleBufferGetPresentationTimeStamp(f).seconds
+                    }
+                    continue
+                }
+                #endif
                 if let up = self.upscaler {
                     for f in up.process(sb) {
                         self.countFrame(f)
@@ -1726,8 +1763,10 @@ final class NativeCore: NSObject, EngineCore {
         if changed && id >= 0 && id < 1000 && !haveCues { seek(to: time) }
     }
 
-    var overlaySubtitle: EngineSubtitle? {
-        let t = time - subtitleDelay
+    var overlaySubtitle: EngineSubtitle? { subtitle(at: time - subtitleDelay) }
+
+    /// The subtitle showing at a moment of the video (seconds, after the timing nudge). Safe from any thread.
+    func subtitle(at t: Double) -> EngineSubtitle? {
         lock.lock()
         let track = subStreamIndex, size = videoPixels
         #if canImport(Libass)
@@ -1975,7 +2014,7 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
         })
     }
     func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
-        DispatchQueue.main.async { self.pipActive = true; self.onNote?("Picture in Picture starting"); self.parkSharp() }
+        DispatchQueue.main.async { self.pipActive = true; self.onNote?("Picture in Picture starting"); self.parkSharp(); self.startPaintingSubtitles() }
     }
     func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) {
         DispatchQueue.main.async {
@@ -2016,7 +2055,7 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
     }
     func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
         DispatchQueue.main.async {
-            self.pipActive = false; self.onNote?("Picture in Picture ended"); self.unparkSharp()
+            self.pipActive = false; self.onNote?("Picture in Picture ended"); self.stopPaintingSubtitles(); self.unparkSharp()
             if self.playingWhenPiPStopped, self.userPaused, UIApplication.shared.applicationState != .background {
                 self.onNote?("carrying on playing after Picture in Picture")
                 self.play()
@@ -2025,7 +2064,33 @@ extension NativeCore: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureI
         }
     }
     func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
-        DispatchQueue.main.async { self.pipActive = false; self.onNote?("Picture in Picture couldn't start: \(error.localizedDescription)"); self.unparkSharp() }
+        DispatchQueue.main.async { self.pipActive = false; self.onNote?("Picture in Picture couldn't start: \(error.localizedDescription)"); self.stopPaintingSubtitles(); self.unparkSharp() }
+    }
+    /// The little window shows only the video: with subtitles on, paint them into the pictures while it floats.
+    private func startPaintingSubtitles() {
+        lock.lock(); let track = subStreamIndex; lock.unlock()
+        guard track >= 0, let format = videoFormat else { return }
+        // Dolby Vision without an HDR10/SDR base (profile 5) only has the right colours through Apple's decoder.
+        if hdrLabel.hasPrefix("Dolby Vision"), hdrLabel.hasSuffix(".0") {
+            onNote?("Picture in Picture: subtitles can't be painted into this Dolby Vision video"); return
+        }
+        guard let b = PiPSubtitleBurner(format: format, subtitleAt: { [weak self] t in
+            guard let self else { return nil }
+            return self.subtitle(at: t - self.subtitleDelay)
+        }) else { onNote?("Picture in Picture: couldn't start painting the subtitles in"); return }
+        b.onGiveUp = { [weak self] in
+            DispatchQueue.main.async { self?.stopPaintingSubtitles(reason: "this device couldn't keep up") }
+        }
+        videoFeed.sync { burner = b }
+        onNote?("Picture in Picture: Huefin paints the subtitles into the picture")
+        seek(to: time)   // start again from the nearest keyframe, through the painter
+    }
+    private func stopPaintingSubtitles(reason: String? = nil) {
+        var had = false
+        videoFeed.sync { had = burner != nil; burner = nil }
+        guard had else { return }
+        onNote?("Picture in Picture: subtitle painting stopped" + (reason.map { " (\($0))" } ?? ""))
+        seek(to: time)   // back to Apple's decoder from the nearest keyframe
     }
     private func parkSharp() {
         guard rebuildSharp != nil, !sharpParked else { return }
