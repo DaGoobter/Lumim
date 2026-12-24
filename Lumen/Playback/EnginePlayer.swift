@@ -450,8 +450,10 @@ final class EnginePlayerModel {
     var serverSubtitleIndex: Int? {
         guard subtitleTrack >= 0 else { return -1 }
         let tracks = Array(subtitleTracks.dropFirst())
-        guard let pos = tracks.firstIndex(where: { $0.index == subtitleTrack }), serverSubStreams.count == tracks.count else { return nil }
-        return serverSubStreams[pos].index
+        guard let pos = tracks.firstIndex(where: { $0.index == subtitleTrack }) else { return nil }
+        if serverSubStreams.count == tracks.count { return serverSubStreams[pos].index }
+        // The lists don't line up (extra subtitle files, say): find it on the server by its name.
+        return ShowTrackChoice.match(.init(name: tracks[pos].name), in: serverSubStreams)
     }
 
     private func pick(for index: Int32, in tracks: [Track], streams: [MediaStream]) -> ShowTrackChoice.Pick? {
@@ -780,6 +782,55 @@ struct EngineSubtitleView: View {
 
 #if os(iOS)
 /// Full-screen player for the Huefin Engine.
+/// Audio and subtitles for the Huefin Engine. Its own view so it only redraws when the tracks or the choice change:
+/// redrawn with the clock (several times a second), the open menu was rebuilt and a long subtitle list jumped back
+/// while you scrolled it.
+struct EngineTrackMenu: View, Equatable {
+    let model: EnginePlayerModel
+    let onAudioSync: () -> Void
+    let onSubtitleSync: () -> Void
+
+    nonisolated static func == (a: EngineTrackMenu, b: EngineTrackMenu) -> Bool { a.model === b.model }
+
+    var body: some View {
+        let m = model
+        Menu {
+            Section("Audio") {
+                ForEach(m.audioTracks, id: \.index) { t in
+                    Button { m.setAudio(t.index) } label: { check(t.name, t.index == m.audioTrack) }
+                }
+            }
+            Section {
+                Toggle(isOn: Binding(get: { m.nightMode }, set: { m.setNightMode($0) })) {
+                    Label("Night mode", systemImage: "moon.stars")
+                }
+                Button(action: onAudioSync) {
+                    Label(m.audioDelay == 0 ? "Audio sync" : "Audio sync (\(SubtitleSyncPanel.label(m.audioDelay)))",
+                          systemImage: "waveform.badge.magnifyingglass")
+                }
+            }
+            Section("Subtitles") {
+                ForEach(m.subtitleTracks, id: \.index) { t in
+                    Button { m.setSubtitle(t.index) } label: { check(t.name, t.index == m.subtitleTrack) }
+                }
+            }
+            Section {
+                Button(action: onSubtitleSync) {
+                    Label(m.subtitleDelay == 0 ? "Subtitle timing" : "Subtitle timing (\(SubtitleSyncPanel.label(m.subtitleDelay)))",
+                          systemImage: "timer")
+                }
+            }
+        } label: {
+            Image(systemName: "captions.bubble").font(.system(size: 19, weight: .semibold)).playerCircle()
+        }
+        .accessibilityLabel("Audio and subtitles")
+    }
+
+    @ViewBuilder private func check(_ title: String, _ on: Bool) -> some View {
+        if on { Label(title, systemImage: "checkmark") } else { Text(title) }
+    }
+}
+
 struct EnginePlayerScreen: View {
     let request: PlaybackRequest
     /// Hands the video to Apple's player (AirPlay to a TV), continuing at the same moment.
@@ -1030,38 +1081,13 @@ struct EnginePlayerScreen: View {
                     if m.extras.chapters.count > 1 {
                         ChapterMenu(chapters: m.extras.chapters, current: m.extras.chapter(at: m.currentTime),
                                     seek: { m.seek(to: $0) }, timeString: time) { scheduleHide() }
+                            .equatable()
                     }
                     SleepTimerMenu(timer: m.sleepTimer, episode: m.item.type == "Episode", allowsEnd: true) { scheduleHide() }
-                    Menu {
-                        Section("Audio") {
-                            ForEach(m.audioTracks, id: \.index) { t in
-                                Button { m.setAudio(t.index) } label: { check(t.name, t.index == m.audioTrack) }
-                            }
-                        }
-                        Section {
-                            Toggle(isOn: Binding(get: { m.nightMode }, set: { m.setNightMode($0) })) {
-                                Label("Night mode", systemImage: "moon.stars")
-                            }
-                            Button { showAudioSync = true; controlsVisible = false } label: {
-                                Label(m.audioDelay == 0 ? "Audio sync" : "Audio sync (\(SubtitleSyncPanel.label(m.audioDelay)))",
-                                      systemImage: "waveform.badge.magnifyingglass")
-                            }
-                        }
-                        Section("Subtitles") {
-                            ForEach(m.subtitleTracks, id: \.index) { t in
-                                Button { m.setSubtitle(t.index) } label: { check(t.name, t.index == m.subtitleTrack) }
-                            }
-                        }
-                        Section {
-                            Button { showSubSync = true; controlsVisible = false } label: {
-                                Label(m.subtitleDelay == 0 ? "Subtitle timing" : "Subtitle timing (\(SubtitleSyncPanel.label(m.subtitleDelay)))",
-                                      systemImage: "timer")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "captions.bubble").font(.system(size: 19, weight: .semibold)).playerCircle()
-                    }
-                    .accessibilityLabel("Audio and subtitles")
+                    EngineTrackMenu(model: m,
+                                    onAudioSync: { showAudioSync = true; controlsVisible = false },
+                                    onSubtitleSync: { showSubSync = true; controlsVisible = false })
+                        .equatable()
                 }
                 .padding(.horizontal, 16).padding(.bottom, 10)
             }

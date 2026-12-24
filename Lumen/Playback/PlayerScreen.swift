@@ -388,6 +388,7 @@ struct AppleVideoPlayerScreen: View {
                         PlayerSpeedMenu(speed: model.speed) { model.setSpeed($0); scheduleHide() }
                         if wide && model.chapters.count > 1 {
                             ChapterMenu(model: model, timeString: timeString) { scheduleHide() }
+                                .equatable()
                         }
                     }
                     if !model.isOffline, let source = model.source {
@@ -395,10 +396,13 @@ struct AppleVideoPlayerScreen: View {
                                   onSearch: { showSubtitleSearch = true },
                                   onPick: { scheduleHide() },
                                   onSync: { showSubSync = true; controlsVisible = false })
+                            .equatable()
                     }
                     PlayerMoreMenu(model: model, compact: !wide, timeString: timeString,
+                                   currentChapter: model.chapters.count > 1 ? model.chapter(at: model.currentTime) : nil,
                                    onSyncPlay: { showSyncPlay = true }, onInfo: { showInfo = true },
                                    onPick: { scheduleHide() })
+                        .equatable()
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
@@ -1135,6 +1139,9 @@ struct PlayerMoreMenu: View {
     /// Phone held upright: Chapters and Cast live in here instead of on their own buttons.
     var compact = false
     var timeString: (Double) -> String = { String(Int($0)) }
+    /// The chapter playing now, worked out by the screen (reading the clock in here rebuilt the open menu several
+    /// times a second, which threw away its scroll position).
+    var currentChapter: ChapterMarker? = nil
     let onSyncPlay: () -> Void
     let onInfo: () -> Void
     let onPick: () -> Void
@@ -1173,7 +1180,7 @@ struct PlayerMoreMenu: View {
                             model.seek(to: ch.start); onPick()
                         } label: {
                             let title = "\(ch.name?.isEmpty == false ? ch.name! : "Chapter \(i + 1)")  ·  \(timeString(ch.start))"
-                            if model.chapter(at: model.currentTime) == ch { Label(title, systemImage: "play.fill") } else { Text(title) }
+                            if currentChapter == ch { Label(title, systemImage: "play.fill") } else { Text(title) }
                         }
                     }
                 } label: { Label("Chapters", systemImage: "list.bullet.rectangle") }
@@ -1229,5 +1236,31 @@ extension AppleVideoPlayerScreen {
     func videoAspect(_ model: PlayerModel) -> Double {
         let size = model.player.currentItem?.presentationSize ?? .zero
         return size.width > 0 && size.height > 0 ? Double(size.width / size.height) : 16.0 / 9.0
+    }
+}
+
+
+// MARK: - Menus that keep their place
+// The player's controls redraw several times a second while the video plays. A menu that is redrawn while it is
+// open is rebuilt from scratch, so a long list (subtitles, chapters) jumped back while you scrolled it. These menus
+// only redraw when what they show changes; picking something still updates them (they watch the player for that).
+
+extension TrackMenu: Equatable {
+    nonisolated static func == (a: TrackMenu, b: TrackMenu) -> Bool {
+        a.model === b.model && a.source.id == b.source.id
+            && a.source.audioStreams.map(\.index) == b.source.audioStreams.map(\.index)
+            && a.source.subtitleStreams.map(\.index) == b.source.subtitleStreams.map(\.index)
+    }
+}
+
+extension ChapterMenu: Equatable {
+    nonisolated static func == (a: ChapterMenu, b: ChapterMenu) -> Bool {
+        a.chapters == b.chapters && a.current == b.current
+    }
+}
+
+extension PlayerMoreMenu: Equatable {
+    nonisolated static func == (a: PlayerMoreMenu, b: PlayerMoreMenu) -> Bool {
+        a.model === b.model && a.compact == b.compact && a.currentChapter == b.currentChapter
     }
 }
