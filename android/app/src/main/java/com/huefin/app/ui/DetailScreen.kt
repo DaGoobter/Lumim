@@ -114,6 +114,15 @@ fun DetailScreen(initial: BaseItem, nav: NavHostController) {
             season = seasons.firstOrNull { it.id == nextUp?.seasonId } ?: seasons.firstOrNull()
         }
     }
+    // Back from watching: the resume spot, watched marks and next episode have changed.
+    val opened = remember(initial.id) { Player.finished }
+    LaunchedEffect(Player.finished) {
+        val cl = c ?: return@LaunchedEffect
+        if (Player.finished == opened) return@LaunchedEffect
+        runCatching { cl.item(initial.id) }.onSuccess { item = it }
+        if (item.isSeries) nextUp = runCatching { cl.nextUp(item.id).firstOrNull() }.getOrNull()
+        season?.let { s -> runCatching { cl.episodes(item.id, s.id) }.onSuccess { episodes = it } }
+    }
     LaunchedEffect(season?.id) {
         val s = season ?: return@LaunchedEffect
         episodes = runCatching { c?.episodes(item.id, s.id) ?: emptyList() }.getOrDefault(emptyList())

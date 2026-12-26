@@ -106,7 +106,7 @@ fun HomeScreen(nav: NavHostController) {
             error = null
         } catch (e: Exception) { error = e.message }
     }
-    LaunchedEffect(key) { load() }
+    LaunchedEffect(key, Player.finished) { load() }   // again after watching something, for Continue Watching and Up Next
 
     fun play(item: BaseItem) = scope.launch {
         if (item.isSeries) {

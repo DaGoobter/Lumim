@@ -459,6 +459,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend, val sessio
     /** Swap what's playing without closing the player (next episode, Watch Together). */
     suspend fun switchItem(next: BaseItem, startTicks: Long) {
         if (stopped) return
+        if (!isLive) Player.left(item, positionTicks)
         report("Sessions/Playing/Stopped")
         playSessionId?.let { id -> client?.stopEncoding(id) }
         nextEpisode = null; upNextCountdown = null; upNextShownAt = null; upNextDismissed = false
@@ -617,8 +618,10 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend, val sessio
         stopped = true
         // Read before anything else so nothing below can lose it.
         runCatching { diary.droppedFrames = backend.droppedFrames; backend.diagnostics().takeIf { it.isNotEmpty() }?.let(diary::note) }
-        val at = runCatching { backend.positionMs * 10_000 }.getOrDefault(0L)
+        // Closed before the picture ever came up: it's still where it was, not at the very start.
+        val at = runCatching { backend.positionMs * 10_000 }.getOrDefault(0L).takeIf { it > 0 } ?: request.startTicks
         val paused = runCatching { !backend.isPlaying }.getOrDefault(true)
+        if (!isLive) Player.left(item, at)
         if (active === this) active = null
         sleepJob?.cancel(); tickJob?.cancel(); stillWatchingJob?.cancel()
         SyncPlay.unbind(this)
@@ -627,6 +630,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend, val sessio
         backend.release()
         diary.end(client)
         runCatching { report("Sessions/Playing/Stopped", at, paused) }
+        Player.reported()
         playSessionId?.let { client?.stopEncoding(it) }
         liveStreamId?.let { client?.closeLiveStream(it) }
         if (item.type == "Episode") DownloadManager.runSmart(force = true)

@@ -1,14 +1,24 @@
 package com.huefin.app.ui
 
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.FocusInteraction
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,18 +31,24 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Many TVs trim the outer few percent of the picture. On a TV this keeps things 5% clear of every side; elsewhere nothing. */
 fun Modifier.tvSafeArea(): Modifier = composed {
@@ -46,6 +62,48 @@ fun Modifier.tvSafeArea(): Modifier = composed {
 fun Modifier.pageColor(color: Color, long: Boolean = false): Modifier = composed {
     if (isTv()) this
     else background(Brush.verticalGradient(if (long) listOf(color, Hue.night) else listOf(color, Hue.night, Hue.night)))
+}
+
+/** From across the room a faint tint isn't enough to see what the remote is on: on a TV every row, button and icon it
+ *  lands on lights up clearly. Phones keep the normal look. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TvHighlight(content: @Composable () -> Unit) {
+    if (!isTv()) { content(); return }
+    CompositionLocalProvider(
+        LocalIndication provides TvIndication,
+        LocalRippleConfiguration provides RippleConfiguration(Color.White, RippleAlpha(draggedAlpha = 0.2f, focusedAlpha = 0.34f, hoveredAlpha = 0.1f, pressedAlpha = 0.4f)),
+        content = content,
+    )
+}
+
+private object TvIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = Light(interactionSource)
+    override fun hashCode() = 1
+    override fun equals(other: Any?) = other === this
+
+    private class Light(val source: InteractionSource) : Modifier.Node(), DrawModifierNode {
+        private var focused = 0
+        private var pressed = 0
+        override fun onAttach() {
+            coroutineScope.launch {
+                source.interactions.collect {
+                    when (it) {
+                        is FocusInteraction.Focus -> focused++
+                        is FocusInteraction.Unfocus -> focused--
+                        is PressInteraction.Press -> pressed++
+                        is PressInteraction.Release, is PressInteraction.Cancel -> pressed--
+                    }
+                    invalidateDraw()
+                }
+            }
+        }
+        override fun ContentDrawScope.draw() {
+            drawContent()
+            val light = if (pressed > 0) 0.3f else if (focused > 0) 0.2f else 0f
+            if (light > 0f) drawRoundRect(Color.White.copy(alpha = light), cornerRadius = CornerRadius(12.dp.toPx()))
+        }
+    }
 }
 
 /**

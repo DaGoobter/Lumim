@@ -116,7 +116,7 @@ fun SectionHue(color: Color, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalHue provides hue) {
         // Switches and sliders take the accent; buttons and headings the section's colour.
         MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = Accent.color, secondary = hue), typography = MaterialTheme.typography) {
-            content()
+            TvHighlight(content)
         }
     }
 }
@@ -142,7 +142,7 @@ fun HuefinTheme(dark: Boolean = false, content: @Composable () -> Unit) {
     }
     val typography = remember { huefinTypography(context.assets) }
     MaterialTheme(colorScheme = scheme, typography = typography) {
-        Surface(color = Hue.night, contentColor = Hue.text) { content() }
+        Surface(color = Hue.night, contentColor = Hue.text) { TvHighlight(content) }
     }
 }
 
