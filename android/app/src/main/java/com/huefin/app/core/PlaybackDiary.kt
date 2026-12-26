@@ -53,7 +53,21 @@ class PlaybackDiary(private val player: String, private val title: String) {
             else -> null
         } ?: return
         if (!enabled || client == null) return
-        val text = "Huefin problem report · Android · ${JellyfinClient.VERSION} · $player\nTitle: $title\nWhat went wrong: $why\n\n" +
+        upload(client, "Huefin problem report", why)
+    }
+
+    /**
+     * "Send a playback report" from the player menu: the diary so far goes to the server now, whatever happened
+     * (the person asked for it, so the automatic-reports switch doesn't apply). The diary keeps going afterwards.
+     */
+    fun sendNow(client: JellyfinClient?, extra: String) {
+        note(extra)
+        if (client == null) return
+        upload(client, "Huefin playback report (sent from the player)", "sent by the viewer" + (problem?.let { " · error: $it" } ?: ""))
+    }
+
+    private fun upload(client: JellyfinClient, heading: String, why: String) {
+        val text = "$heading · Android · ${JellyfinClient.VERSION} · $player\nTitle: $title\nWhat went wrong: $why\n\n" +
             synchronized(this) { lines.joinToString("\n") } + "\n"
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {

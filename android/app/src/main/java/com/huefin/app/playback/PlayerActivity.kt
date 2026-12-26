@@ -139,15 +139,20 @@ class PlayerActivity : ComponentActivity() {
             .setAspectRatio(Rational(16, 9)).build())
     }
 
-    private suspend fun startModel(request: PlaybackRequest) {
-        val engine = EngineDecider.useEngine(request, AppState.client, AppState.playbackBitrate) && SyncPlay.groupId == null
+    private suspend fun startModel(request: PlaybackRequest, sessionBitrate: Int? = null) {
+        // A lower quality from the player's Quality menu needs the server's converted stream: the Huefin Engine
+        // always plays the original file, so it's only used at the normal quality.
+        val max = sessionBitrate ?: AppState.playbackBitrate
+        val engine = (sessionBitrate == null || sessionBitrate >= AppState.maxBitrate) &&
+            EngineDecider.useEngine(request, AppState.client, max) && SyncPlay.groupId == null
         val backend: Backend = if (engine) runCatching { MpvBackend(this@PlayerActivity) }.onFailure {
             com.huefin.app.core.CrashReport.engineStarting(false)
             com.huefin.app.core.CrashReport.note("The Huefin Engine couldn't load, so Android's player was used.", it)
         }.getOrNull() ?: ExoBackend(this@PlayerActivity) else ExoBackend(this@PlayerActivity)
         com.huefin.app.core.CrashReport.step("Player: ${backend.name} (engine wanted: $engine)")
-        val m = PlayerModel(request, backend)
+        val m = PlayerModel(request, backend, sessionBitrate)
         m.onClose = { finish() }
+        m.onQuality = { bitrate -> changeQuality(m, bitrate) }
         model = m
         m.start()
         SyncPlay.playerOpened(m)
@@ -168,6 +173,22 @@ class PlayerActivity : ComponentActivity() {
         lifecycleScope.launch {
             old?.stop()
             startModel(request)
+        }
+    }
+
+    /**
+     * Quality menu: start what's playing again from the same spot with that limit (null = back to Settings' quality),
+     * with a fresh player so the Huefin Engine / Android's player choice can change with it.
+     */
+    private fun changeQuality(old: PlayerModel, bitrate: Int?) {
+        if (model !== old || (bitrate ?: AppState.playbackBitrate) == old.maxBitrate) return
+        val at = runCatching { old.positionTicks }.getOrDefault(old.request.startTicks)
+        val request = PlaybackRequest(old.item, if (old.isLive) 0 else at, old.request.mediaSourceId, old.request.localPath)
+        com.huefin.app.core.CrashReport.step("Player quality: ${bitrate ?: "normal"}")
+        model = null
+        lifecycleScope.launch {
+            old.stop()
+            startModel(request, bitrate)
         }
     }
 
@@ -499,6 +520,22 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
                     }
                     HorizontalDivider()
                 }
+                // Quality: the same choices on every Huefin app. For this player session only (Settings stay as they are).
+                if (!m.isOffline) {
+                    Text("Quality", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = HueNight.secondaryText)
+                    val top = AppState.maxBitrate
+                    val now = m.maxBitrate
+                    DropdownMenuItem({ Text((if (now >= top) "✓ " else "") + "Maximum (original file)") }, {
+                        more = false
+                        // Back to the normal choice, or Settings' maximum if automatic quality had lowered it.
+                        m.onQuality(if (AppState.playbackBitrate >= top) null else top)
+                    })
+                    listOf(40, 20, 10, 8, 4, 2).forEach { mbps ->
+                        val v = mbps * 1_000_000
+                        DropdownMenuItem({ Text((if (now == v && v < top) "✓ " else "") + "$mbps Mbps") }, { more = false; m.onQuality(v) })
+                    }
+                    HorizontalDivider()
+                }
                 Text("Sleep timer", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = HueNight.secondaryText)
                 DropdownMenuItem({ Text((if (m.sleepAt == null && !m.sleepAtEnd) "✓ " else "") + "Off") }, { m.setSleepTimer(null); more = false })
                 listOf(15, 30, 45, 60, 90).forEach { n -> DropdownMenuItem({ Text("$n minutes") }, { m.setSleepTimer(n); more = false }) }
@@ -519,6 +556,9 @@ private fun TopBar(m: PlayerModel, onClose: () -> Unit, onPip: () -> Unit, onSyn
                 if (!m.isLive && !m.isOffline) DropdownMenuItem({ Text(if (SyncPlay.groupId == null) "Watch Together" else "Watch Together · On") }, { more = false; onSync() })
                 if (!m.isLive && !m.isOffline) DropdownMenuItem({ Text("Cast to a TV") }, { more = false; Cast.showPicker(ctx, m) })
                 DropdownMenuItem({ Text("Stream info") }, { more = false; info = true })
+                // Stays open so the "Report sent" tick is seen.
+                if (AppState.client != null) DropdownMenuItem({ Text(if (m.reportSent) "✓ Report sent" else "Send a playback report") },
+                    { if (!m.reportSent) m.sendReport() })
             }
         }
     }

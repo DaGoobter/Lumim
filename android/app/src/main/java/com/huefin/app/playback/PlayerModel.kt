@@ -28,7 +28,11 @@ import kotlinx.serialization.json.put
 import okhttp3.Request
 
 /** Everything about one viewing: what's playing, the server session, skipping, up next, sleep timer. */
-class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
+/**
+ * [sessionBitrate]: a quality picked from the player's Quality menu, for this player session only (the next episodes
+ * keep it; Settings don't change). Null = the normal quality from Settings.
+ */
+class PlayerModel(var request: PlaybackRequest, val backend: Backend, val sessionBitrate: Int? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val client: JellyfinClient? = AppState.client
 
@@ -71,6 +75,18 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     var overlaySubtitle by mutableStateOf<String?>(null); private set
 
     val isLive get() = item.isLiveChannel
+    /** The streaming limit in effect: the Quality menu's pick, or the one from Settings. */
+    val maxBitrate get() = sessionBitrate ?: AppState.playbackBitrate
+
+    /** "Send a playback report" from the player menu: everything about this playback, sent to your server now. */
+    var reportSent by mutableStateOf(false); private set
+    fun sendReport() {
+        reportSent = true
+        val at = runCatching { backend.positionMs / 1000 }.getOrDefault(0L)
+        val diag = runCatching { backend.diagnostics() }.getOrDefault("")
+        diary.sendNow(client, "report requested at $at s · $playMethod · quality ${maxBitrate / 1_000_000} Mbps" +
+            (if (diag.isNotEmpty()) " · $diag" else ""))
+    }
     val isOffline get() = request.localPath != null
 
     private var mediaSourceId: String? = null
@@ -89,6 +105,8 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
     private var lastReport = 0L
     private var reconnects = mutableListOf<Long>()
     var onClose: () -> Unit = {}
+    /** Set by the player screen: restart with another quality (null = the one from Settings). */
+    var onQuality: (Int?) -> Unit = {}
 
     init {
         backend.onEnded = { com.huefin.app.core.CrashReport.step("Video ended"); scope.launch { ended() } }
@@ -118,7 +136,7 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
             return
         }
         val c = client ?: run { error = "Not connected to your server."; return }
-        val max = AppState.playbackBitrate
+        val max = maxBitrate
         val first = try {
             // The engine plays the original file, so the item page's answer is all it needs (Instant Play).
             (if (backend is MpvBackend) EngineDecider.recentInfo(item.id, request.mediaSourceId, max) else null)
