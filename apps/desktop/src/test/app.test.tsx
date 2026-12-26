@@ -398,4 +398,43 @@ describe('Huefin Desktop UI parity & v0.4.63 upgrades', () => {
       expect((await ipc.playerSnapshot()).positionSecs).toBe(3800);
     });
   });
+
+  it('picks a streaming quality from the player and sends a playback report', async () => {
+    await act(async () => {
+      await useAppStore.getState().boot();
+    });
+    const { ipc } = await import('../ipc/bridge');
+    const base = useAppStore.getState().player ?? (await ipc.playerSnapshot());
+    await act(async () => {
+      useAppStore.setState({ player: { ...base, active: true, qualityMaxBitrate: null } });
+    });
+    await act(async () => {
+      render(<PlayerScreen initialHudVisible={true} />);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quality' }));
+    const labels = screen.getAllByRole('menuitemradio').map((b) => b.textContent);
+    expect(labels).toEqual([
+      'Maximum (original file)',
+      '40 Mbps',
+      '20 Mbps',
+      '10 Mbps',
+      '8 Mbps',
+      '4 Mbps',
+      '2 Mbps',
+    ]);
+    expect(screen.getByRole('menuitemradio', { name: 'Maximum (original file)' })).toHaveAttribute('aria-checked', 'true');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitemradio', { name: '8 Mbps' }));
+    });
+    await waitFor(async () => {
+      expect((await ipc.playerSnapshot()).qualityMaxBitrate).toBe(8_000_000);
+    });
+
+    fireEvent.click(screen.getByText(base.playbackMethod ?? 'Direct Play', { exact: false }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Send a playback report/ }));
+    });
+    expect(await screen.findByText('Report sent')).toBeInTheDocument();
+  });
 });

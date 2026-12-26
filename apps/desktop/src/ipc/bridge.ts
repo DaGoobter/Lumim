@@ -276,6 +276,7 @@ const mockState: {
     droppedFrames: 0,
     qualityPreset: 'high',
     deband: false,
+    qualityMaxBitrate: null,
   },
   audio: {
     active: false,
@@ -508,6 +509,12 @@ async function mockCall<T>(cmd: string, args: Record<string, unknown>): Promise<
     case 'player_set_rate':
       mockState.player.rate = Number(args.rate ?? 1);
       return undefined as T;
+    case 'player_set_quality':
+      mockState.player.qualityMaxBitrate = args.bitrate == null ? null : Number(args.bitrate);
+      mockState.player.playbackMethod = args.bitrate == null ? 'Direct Play' : 'Transcode';
+      return undefined as T;
+    case 'player_send_report':
+      return undefined as T;
     case 'player_set_volume':
       mockState.player.volume = Math.max(0, Math.min(100, Number(args.volume ?? 100)));
       return undefined as T;
@@ -709,6 +716,9 @@ export const ipc = {
   playerSeek: (secs: number) => call<void>('player_seek', { secs }),
   playerSkipRelative: (deltaSecs: number) => call<void>('player_skip_relative', { deltaSecs }),
   playerSetRate: (rate: number) => call<void>('player_set_rate', { rate }),
+  /** null = "Maximum (original file)". Restarts the video where it is; Settings stay as they are. */
+  playerSetQuality: (bitrate: number | null) => call<void>('player_set_quality', { bitrate }),
+  playerSendReport: () => call<void>('player_send_report'),
   playerSetVolume: (volume: number) => call<void>('player_set_volume', { volume }),
   playerToggleMute: () => call<void>('player_toggle_mute'),
   playerSetAudioTrack: (id: number) => call<void>('player_set_audio_track', { id }),

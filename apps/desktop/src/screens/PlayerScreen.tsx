@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Captions,
+  Check,
   ChevronRight,
   Gauge,
   Loader2,
   Maximize2,
   Minimize2,
+  MonitorCog,
   Moon,
   Pause,
+  Send,
   Play,
   RotateCcw,
   RotateCw,
@@ -28,7 +31,28 @@ import type { BaseItem, SubtitleStyleSettings } from '../ipc/types';
 import { useAppStore } from '../state/useAppStore';
 import { WindowControls } from '../components/WindowControls';
 
-type PlayerPopover = null | 'info' | 'tracks' | 'speed' | 'aspect' | 'audio' | 'sleep' | 'episodes' | 'chapters';
+type PlayerPopover =
+  | null
+  | 'info'
+  | 'tracks'
+  | 'speed'
+  | 'quality'
+  | 'aspect'
+  | 'audio'
+  | 'sleep'
+  | 'episodes'
+  | 'chapters';
+
+/** The player's Quality menu: the same choices on every Huefin app. null = the Settings maximum. */
+const QUALITY_CHOICES: Array<{ label: string; bitrate: number | null }> = [
+  { label: 'Maximum (original file)', bitrate: null },
+  { label: '40 Mbps', bitrate: 40_000_000 },
+  { label: '20 Mbps', bitrate: 20_000_000 },
+  { label: '10 Mbps', bitrate: 10_000_000 },
+  { label: '8 Mbps', bitrate: 8_000_000 },
+  { label: '4 Mbps', bitrate: 4_000_000 },
+  { label: '2 Mbps', bitrate: 2_000_000 },
+];
 
 function episodeCode(item: BaseItem): string {
   const s = item.parentIndexNumber;
@@ -100,6 +124,8 @@ export function PlayerScreen({
   const [scrubSecs, setScrubSecs] = useState<number | null>(null);
   const [trickplayFailed, setTrickplayFailed] = useState(false);
   const [volumeToast, setVolumeToast] = useState<string | null>(null);
+  // "Send a playback report": 'sent' shows "Report sent" until the next video.
+  const [reportState, setReportState] = useState<'idle' | 'sending' | 'sent'>('idle');
 
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -121,7 +147,28 @@ export function PlayerScreen({
 
   useEffect(() => {
     setTrickplayFailed(false);
+    setReportState('idle');
   }, [player?.itemId]);
+
+  const sendReport = async () => {
+    if (reportState !== 'idle') return;
+    setReportState('sending');
+    try {
+      await ipc.playerSendReport();
+      setReportState('sent');
+    } catch (e) {
+      setReportState('idle');
+      pushNotice("Couldn't send the report", e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const pickQuality = (bitrate: number | null) => {
+    setPopover(null);
+    if ((player?.qualityMaxBitrate ?? null) === bitrate) return;
+    ipc.playerSetQuality(bitrate).catch((e) =>
+      pushNotice('Quality', e instanceof Error ? e.message : String(e)),
+    );
+  };
 
   // Load a season's episodes the first time it's picked in the Episodes panel.
   const seriesIdForPanel = details?.type === 'Episode' ? details.seriesId : undefined;
@@ -693,6 +740,24 @@ export function PlayerScreen({
                     <span className="text-[#9CA3B2]">Colorspace Hint</span>
                     <span className="text-[#F4F5F7]">{player?.colorspaceHint ? 'Enabled' : 'Off'}</span>
                   </div>
+                  <div className="pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      onClick={sendReport}
+                      disabled={reportState !== 'idle'}
+                      className="w-full px-3 py-2 rounded-[10px] bg-white/10 hover:bg-white/15 text-[#F4F5F7] font-medium flex items-center justify-center gap-2 disabled:hover:bg-white/10"
+                    >
+                      {reportState === 'sent' ? <Check className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+                      {reportState === 'sent'
+                        ? 'Report sent'
+                        : reportState === 'sending'
+                          ? 'Sending…'
+                          : 'Send a playback report'}
+                    </button>
+                    <div className="mt-1.5 text-[11px] text-[#9CA3B2]">
+                      Something look wrong? This sends what the player noted about this video to your own server.
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -833,6 +898,34 @@ export function PlayerScreen({
                             {r}x
                           </button>
                         ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {popover === 'quality' && (
+                    <div className="space-y-2">
+                      <div className="font-semibold text-[#F4F5F7]">Quality</div>
+                      <div className="space-y-1" role="menu" aria-label="Quality">
+                        {QUALITY_CHOICES.map((q) => {
+                          const selected = (player?.qualityMaxBitrate ?? null) === q.bitrate;
+                          return (
+                            <button
+                              key={q.label}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={selected}
+                              onClick={() => pickQuality(q.bitrate)}
+                              className={`w-full px-3 py-1.5 rounded-[9px] text-left flex items-center justify-between ${
+                                selected
+                                  ? 'bg-white/15 text-[#F4F5F7] font-semibold'
+                                  : 'text-[#9CA3B2] hover:bg-white/5'
+                              }`}
+                            >
+                              <span>{q.label}</span>
+                              {selected && <Check className="w-3.5 h-3.5" />}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -1465,6 +1558,19 @@ export function PlayerScreen({
                     aria-label="Playback Speed"
                   >
                     <Gauge className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPopover(popover === 'quality' ? null : 'quality')}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                      popover === 'quality' || player?.qualityMaxBitrate
+                        ? 'bg-white/20 text-[#F4F5F7]'
+                        : 'text-[#9CA3B2] hover:text-[#F4F5F7] hover:bg-white/10'
+                    }`}
+                    title="Quality"
+                    aria-label="Quality"
+                  >
+                    <MonitorCog className="w-4 h-4" />
                   </button>
                   <button
                     type="button"

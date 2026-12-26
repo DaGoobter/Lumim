@@ -88,6 +88,9 @@ pub struct PlayerSnapshot {
     pub quality_preset: String,
     #[serde(default)]
     pub deband: bool,
+    /// The Quality picked in the player, in bits per second; None = "Maximum (original file)".
+    #[serde(default)]
+    pub quality_max_bitrate: Option<i32>,
     pub error: Option<String>,
 }
 

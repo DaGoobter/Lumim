@@ -140,7 +140,31 @@ struct InnerVideoState {
     deband: bool,
     diary: Option<PlaybackDiary>,
     is_offline: bool,
+    /// Quality picked in the player (bits per second) for this time in the player: next episodes keep it,
+    /// closing the player forgets it. None = "Maximum (original file)", i.e. whatever Settings says.
+    quality_override: Option<i32>,
     error: Option<String>,
+}
+
+/// The player's Quality menu, the same on every Huefin app. None = "Maximum (original file)" (the Settings
+/// maximum, so the original file plays whenever it can).
+pub const QUALITY_CHOICES: [(&str, Option<i32>); 7] = [
+    ("Maximum (original file)", None),
+    ("40 Mbps", Some(40_000_000)),
+    ("20 Mbps", Some(20_000_000)),
+    ("10 Mbps", Some(10_000_000)),
+    ("8 Mbps", Some(8_000_000)),
+    ("4 Mbps", Some(4_000_000)),
+    ("2 Mbps", Some(2_000_000)),
+];
+
+/// With a Quality picked below the original file's own bitrate (or when that isn't known), play the
+/// server's converted stream instead of the original file.
+pub fn quality_needs_converted(quality: Option<i32>, source_bitrate: Option<i64>) -> bool {
+    match quality {
+        None => false,
+        Some(q) => source_bitrate.is_none_or(|sb| sb <= 0 || sb > q as i64),
+    }
 }
 
 pub struct VideoController {
@@ -389,6 +413,7 @@ impl VideoController {
             dropped_frames: st.dropped_frames,
             quality_preset: st.quality_preset.clone(),
             deband: st.deband,
+            quality_max_bitrate: st.quality_override,
             error: st.error.clone(),
         }
     }
@@ -406,6 +431,8 @@ impl VideoController {
             *self.client.write().await = Some(c.clone());
         }
         self.last_bitrate.store(max_bitrate, Ordering::Relaxed);
+        let quality = self.state.read().await.quality_override;
+        let max_bitrate = quality.unwrap_or(max_bitrate);
 
         let is_live = item.is_live_channel();
         let start_t = start_ticks.unwrap_or_else(|| if is_live { 0 } else { item.resume_ticks() });
@@ -435,10 +462,34 @@ impl VideoController {
                         true,
                     )
                     .await?;
-                let src = pb.media_sources.first().cloned().ok_or_else(|| {
+                let mut src = pb.media_sources.first().cloned().ok_or_else(|| {
                     HuefinError::Message("No playable media source returned.".into())
                 })?;
-                let psid = pb.play_session_id.clone();
+                let mut psid = pb.play_session_id.clone();
+                // A lower Quality picked in the player: the server's converted stream, not the original file.
+                let want_converted = !is_live && quality_needs_converted(quality, src.bitrate);
+                if want_converted
+                    && src.transcoding_url.is_none()
+                    && let Ok(pb2) = c
+                        .playback_info(
+                            &item.id,
+                            max_bitrate,
+                            start_t,
+                            None,
+                            None,
+                            media_source_id.as_deref(),
+                            false,
+                        )
+                        .await
+                    && let Some(s2) = pb2.media_sources.first().cloned()
+                    && s2.transcoding_url.is_some()
+                {
+                    if let Some(old) = psid.as_deref() {
+                        c.stop_encoding(old).await;
+                    }
+                    src = s2;
+                    psid = pb2.play_session_id.clone();
+                }
 
                 let mut ext_subs = Vec::new();
                 for st in src.subtitle_streams() {
@@ -482,6 +533,15 @@ impl VideoController {
                         psid,
                         false,
                         "Live HLS".to_string(),
+                        ext_subs,
+                    )
+                } else if want_converted && let Some(tu) = src.transcoding_url.as_deref() {
+                    (
+                        c.absolute_url(tu, false),
+                        Some(src.clone()),
+                        psid,
+                        false,
+                        "Transcode".to_string(),
                         ext_subs,
                     )
                 } else if src.supports_direct_play == Some(true) {
@@ -548,6 +608,12 @@ impl VideoController {
 
         let diary = PlaybackDiary::new("mpv-gpu-next", item.display_title());
         diary.note(&format!("Start playback: {method}"));
+        if let Some(q) = quality {
+            diary.note(&format!(
+                "quality picked in the player: {} Mbps",
+                q / 1_000_000
+            ));
+        }
 
         {
             let mut st = self.state.write().await;
@@ -1158,6 +1224,78 @@ impl VideoController {
         }
     }
 
+    /// The player's Quality menu: start this video again where it is, with that most bits per second
+    /// (None = "Maximum (original file)"). Kept for next episodes; Settings stay as they are.
+    pub async fn set_quality(
+        self: &Arc<Self>,
+        quality: Option<i32>,
+        settings_bitrate: i32,
+    ) -> HuefinResult<()> {
+        let quality = quality.map(|q| q.clamp(500_000, 200_000_000));
+        let (item, pos, is_live, media_source_id, psid, active, unchanged) = {
+            let mut st = self.state.write().await;
+            let unchanged = st.quality_override == quality;
+            st.quality_override = quality;
+            (
+                st.item.clone(),
+                st.position_secs,
+                st.is_live,
+                st.media_source_id.clone(),
+                st.play_session_id.clone(),
+                st.active,
+                unchanged,
+            )
+        };
+        let Some(item) = item.filter(|_| active && !unchanged) else {
+            self.emit_snapshot().await;
+            return Ok(());
+        };
+        let client = self.client.read().await.clone();
+        if let Some(c) = client.as_ref()
+            && let Some(sid) = psid.as_deref()
+        {
+            c.stop_encoding(sid).await;
+        }
+        let ticks = if is_live {
+            None
+        } else {
+            Some((pos.max(0.0) * 10_000_000.0) as i64)
+        };
+        let ms_id = if is_live { None } else { media_source_id };
+        self.play_item(client, item, ticks, settings_bitrate, ms_id)
+            .await
+    }
+
+    /// "Send a playback report" from the player: what's been noted about this playback, sent to the
+    /// person's own server now (playback carries on).
+    pub async fn send_playback_report(&self) -> HuefinResult<()> {
+        let client = self
+            .client
+            .read()
+            .await
+            .clone()
+            .ok_or(HuefinError::Unauthorized)?;
+        let text = {
+            let st = self.state.read().await;
+            let Some(d) = st.diary.as_ref() else {
+                return Err(HuefinError::Message("Nothing is playing.".into()));
+            };
+            let quality = st
+                .quality_override
+                .map(|q| format!("{} Mbps", q / 1_000_000))
+                .unwrap_or_else(|| "Maximum".into());
+            d.send_now_payload(&format!(
+                "report requested at {} s · {} · {}x{} · quality {quality} · dropped frames {}",
+                st.position_secs as i64,
+                st.playback_method,
+                st.video_width.unwrap_or(0),
+                st.video_height.unwrap_or(0),
+                st.dropped_frames.unwrap_or(0),
+            ))
+        };
+        crate::media::diary::upload_report(&client, text).await
+    }
+
     pub async fn play_next_episode(self: &Arc<Self>) -> HuefinResult<()> {
         let (next_ep, client) = {
             let st = self.state.read().await;
@@ -1255,6 +1393,7 @@ impl VideoController {
             st.previous_item = None;
             st.sleep_deadline = None;
             st.still_watching_since = None;
+            st.quality_override = None;
             captured
         };
 
@@ -1973,5 +2112,19 @@ mod tests {
         assert_eq!(aspect_mpv_props("fit"), (0.0, "-1"));
         assert_eq!(aspect_mpv_props("fill"), (1.0, "-1"));
         assert_eq!(aspect_mpv_props("2.39:1"), (0.0, "2.39:1"));
+    }
+
+    #[test]
+    fn quality_below_the_original_plays_the_converted_stream() {
+        // Maximum: the normal original-file choice.
+        assert!(!quality_needs_converted(None, Some(60_000_000)));
+        // Picked below the file's own bitrate: converted.
+        assert!(quality_needs_converted(Some(10_000_000), Some(60_000_000)));
+        // The file is already lighter than the pick: the original still plays.
+        assert!(!quality_needs_converted(Some(40_000_000), Some(8_000_000)));
+        // Bitrate unknown: converted, to be safe.
+        assert!(quality_needs_converted(Some(4_000_000), None));
+        assert_eq!(QUALITY_CHOICES[0], ("Maximum (original file)", None));
+        assert_eq!(QUALITY_CHOICES.len(), 7);
     }
 }

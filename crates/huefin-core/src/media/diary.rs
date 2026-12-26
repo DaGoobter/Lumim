@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use regex::Regex;
 
+use crate::error::{HuefinError, HuefinResult};
 use crate::jellyfin::client::{JellyfinClient, app_version};
 use crate::state::prefs::{PrefsStore, keys};
 
@@ -129,14 +130,31 @@ impl PlaybackDiary {
         if !enabled {
             return None;
         }
+        Some(self.report_text(&why))
+    }
+
+    fn report_text(&self, why: &str) -> String {
         let body = self.lines.lock().unwrap().join("\n");
         let os_label = if cfg!(windows) { "Windows" } else { "Linux" };
-        Some(format!(
+        format!(
             "Huefin problem report · {os_label} · {} · {}\nTitle: {}\nWhat went wrong: {why}\n\n{body}\n",
             app_version(),
             self.player,
             self.title,
-        ))
+        )
+    }
+
+    /// The person pressed "Send a playback report": everything noted so far, sent whatever the automatic
+    /// problem-report setting says (they asked for it). Playback carries on and the diary keeps going.
+    pub fn send_now_payload(&self, extra: &str) -> String {
+        if !extra.is_empty() {
+            self.note(extra);
+        }
+        self.report_text("sent by you from the player")
+    }
+
+    pub async fn send_now(&self, client: &JellyfinClient, extra: &str) -> HuefinResult<()> {
+        upload_report(client, self.send_now_payload(extra)).await
     }
 
     pub fn end(&self, client: Option<JellyfinClient>, enabled: bool, reason: &str) {
@@ -147,17 +165,26 @@ impl PlaybackDiary {
             return;
         };
         tokio::spawn(async move {
-            if let Ok(url) = c.url("ClientLog/Document", &[]) {
-                let _ = c
-                    .http
-                    .post(&url)
-                    .header("Authorization", c.auth_header())
-                    .header("Content-Type", "text/plain")
-                    .body(text)
-                    .send()
-                    .await;
-            }
+            let _ = upload_report(&c, text).await;
         });
+    }
+}
+
+/// Sends a report to the person's own server (Dashboard → Logs on the server).
+pub async fn upload_report(client: &JellyfinClient, text: String) -> HuefinResult<()> {
+    let url = client.url("ClientLog/Document", &[])?;
+    let resp = client
+        .http
+        .post(&url)
+        .header("Authorization", client.auth_header())
+        .header("Content-Type", "text/plain")
+        .body(text)
+        .send()
+        .await?;
+    if resp.status().is_success() {
+        Ok(())
+    } else {
+        Err(HuefinError::HttpStatus(resp.status().as_u16()))
     }
 }
 
@@ -171,5 +198,16 @@ mod tests {
         assert!(s.contains("ApiKey=…"));
         assert!(s.contains("x-emby-token=…"));
         assert!(!s.contains("abc123"));
+    }
+
+    #[test]
+    fn report_on_request_is_sent_even_without_a_problem() {
+        let d = PlaybackDiary::new("mpv-gpu-next", "Some Film");
+        let text = d.send_now_payload("report requested at 12 s · Transcode");
+        assert!(text.contains("What went wrong: sent by you from the player"));
+        assert!(text.contains("Title: Some Film"));
+        assert!(text.contains("report requested at 12 s"));
+        // The diary keeps going: closing normally afterwards still sends nothing.
+        assert!(d.finish_report_payload(true, "stopped").is_none());
     }
 }

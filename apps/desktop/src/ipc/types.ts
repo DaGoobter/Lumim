@@ -249,6 +249,8 @@ export interface PlayerSnapshot {
   droppedFrames?: number;
   qualityPreset?: 'high' | 'standard' | string;
   deband?: boolean;
+  /** Quality picked in the player (bits per second); null/undefined = "Maximum (original file)". */
+  qualityMaxBitrate?: number | null;
   error?: string;
 }
 

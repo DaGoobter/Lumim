@@ -251,6 +251,8 @@ pub fn run() {
             commands::player::player_seek,
             commands::player::player_skip_relative,
             commands::player::player_set_rate,
+            commands::player::player_set_quality,
+            commands::player::player_send_report,
             commands::player::player_set_volume,
             commands::player::player_toggle_mute,
             commands::player::player_set_audio_track,

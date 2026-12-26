@@ -199,6 +199,26 @@ pub async fn player_skip_segment(core: State<'_, Arc<HuefinCore>>) -> Result<(),
     Ok(())
 }
 
+/// The player's Quality menu: `bitrate` None = "Maximum (original file)". Restarts the video where it is;
+/// Settings stay as they are.
+#[tauri::command]
+pub async fn player_set_quality(
+    core: State<'_, Arc<HuefinCore>>,
+    bitrate: Option<i32>,
+) -> Result<(), String> {
+    let settings_bitrate = core.app_state.playback_bitrate().await;
+    core.video
+        .set_quality(bitrate, settings_bitrate)
+        .await
+        .map_err(err)
+}
+
+/// "Send a playback report": what's been noted about this playback, to the person's own server now.
+#[tauri::command]
+pub async fn player_send_report(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
+    core.video.send_playback_report().await.map_err(err)
+}
+
 #[tauri::command]
 pub async fn player_play_previous_episode(core: State<'_, Arc<HuefinCore>>) -> Result<(), String> {
     core.video.play_previous_episode().await.map_err(err)
