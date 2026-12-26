@@ -155,6 +155,10 @@ class Client {
     closeLiveStream(liveStreamId: string): Promise<any> {
         return this.send('LiveTv/LiveStreams/Close', undefined, 'POST', { liveStreamId }).catch(() => null);
     }
+    /** A text report into the server's log folder (Dashboard → Logs, "upload_Huefin_<version>_….log"), like the other Huefin apps. */
+    clientLog(text: string): Promise<any> {
+        return http('POST', this.url('ClientLog/Document'), { Authorization: this.auth(), 'Content-Type': 'text/plain' }, text);
+    }
     capabilities(): Promise<any> {
         return this.send('Sessions/Capabilities/Full', {
             PlayableMediaTypes: ['Video', 'Audio'], SupportsMediaControl: true, SupportsPersistentIdentifier: true,

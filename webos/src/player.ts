@@ -2,7 +2,7 @@
 // that's what gives true Dolby Vision, HDR10, HLG and Atmos, with the TV switching modes by itself. Anything else
 // the server converts (only what has to be), and the TV plays its HLS stream.
 //
-// Remote: any key shows the controls (they hide again after 5 s without one, paused too; paused, the show's story and cast then appear). OK pauses/plays, ◀ ▶ skip 10 s (hold to go faster), ▼ opens Audio / Subtitles / Previous & Next Episode / Episodes (the whole show: ◀ ▶ switch season) / Chapters / Info, Back closes.
+// Remote: any key shows the controls (they hide again after 5 s without one, paused too; paused, the show's story and cast then appear). OK pauses/plays, ◀ ▶ skip 10 s (hold to go faster), ▼ opens Audio / Subtitles / Quality / Speed / Previous & Next Episode / Episodes (the whole show: ◀ ▶ switch season) / Chapters / Info / Send a playback report, Back closes.
 // Chapters show as ticks on the time bar, with the chapter's name next to the time.
 
 interface Cue { start: number; end: number; text: string; }
@@ -60,7 +60,41 @@ const Sleep = {
     },
 };
 
-const SKIP_LABELS: { [type: string]: string } = { Intro: 'Skip Intro', Recap: 'Skip Recap', Preview: 'Skip Preview', Commercial: 'Skip Ad', Outro: 'Skip Credits' };
+/** The player's Quality menu: the same choices in every Huefin app. Maximum is the Settings maximum (the original file). */
+const PLAYER_QUALITIES = [
+    { label: 'Maximum (original file)', bps: QUALITIES[0].bps }, { label: '40 Mbps', bps: 40000000 }, { label: '20 Mbps', bps: 20000000 },
+    { label: '10 Mbps', bps: 10000000 }, { label: '8 Mbps', bps: 8000000 }, { label: '4 Mbps', bps: 4000000 }, { label: '2 Mbps', bps: 2000000 },
+];
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+function speedText(s: number): string { return s === 1 ? 'Normal' : s + '×'; }
+
+/** A short diary of one playback (what was asked for, what the server answered, what went wrong), sent to your own
+ *  server only when you choose "Send a playback report". Keys and tokens are taken out first. */
+function playbackDiary(title: string) {
+    const opened = Date.now();
+    const lines: string[] = [];
+    function clean(s: string): string {
+        return s.replace(/(api_key|apikey|x-emby-token|access_token|token)="[^"]*"/gi, '$1="…"')
+            .replace(/(api_key|apikey|x-emby-token|access_token|token|authorization)=[^&\s",)]+/gi, '$1=…');
+    }
+    function note(s: string): void {
+        if (lines.length >= 300) lines.splice(0, 1);
+        const t = (Date.now() - opened) / 1000;
+        lines.push(('       ' + t.toFixed(2)).slice(-7) + 's  ' + clean(s));
+    }
+    function send(extra: string): Promise<any> {
+        if (extra) note(extra);
+        const d = Device.get();
+        let text = 'Huefin problem report · LG webOS (' + Device.name() + (d.sdkText ? ', webOS ' + d.sdkText : '') + ') · build ' + VERSION + '\n'
+            + 'Title: ' + title + '\nWhat went wrong: sent by you from the player\n\n' + lines.join('\n') + '\n';
+        text = clean(text);
+        if (session && session.token) text = text.split(session.token).join('…');
+        return api.clientLog(text);
+    }
+    return { note, send };
+}
+
+const SKIP_LABELS:{ [type: string]: string } = { Intro: 'Skip Intro', Recap: 'Skip Recap', Preview: 'Skip Preview', Commercial: 'Skip Ad', Outro: 'Skip Credits' };
 
 /** A list to play through in order (a playlist, an album): ⏮ ⏭ and CH+ CH− move along it. */
 interface Queue { items: Item[]; index: number; name?: string; }
@@ -72,6 +106,8 @@ const Player = (() => {
     /** The last player's goodbye to the server (stop report, end of conversion, Live TV stream closed). */
     let lastClose: Promise<any> = Promise.resolve();
     let lastClosedAt = 0;
+    /** Quality picked in the player (0 = the Settings one). It carries over to the next episode, not into Settings. */
+    let sessionBitrate = 0;
 
     function open(item: Item, startTicks: number, mediaSourceId?: string, queue?: Queue): void {
         const prev = active;
@@ -130,6 +166,10 @@ const Player = (() => {
         let stillCancel: (() => void) | null = null;
         const isLive = item.Type === 'TvChannel';
         const isAudio = item.Type === 'Audio' || item.MediaType === 'Audio';
+        let speed = 1;
+        let reportSent = false, stalls = 0;
+        const diary = playbackDiary(itemTitle(item) + (episodeLabel(item) ? ' · ' + episodeLabel(item) : ''));
+        diary.note('opened ' + (item.Type || '?') + ' ' + item.Id + ' at ' + Math.round(startTicks / 1e7) + ' s');
 
         // ---- Music: a now-playing screen (artwork, song, artist, album, progress, ⏮ ▶ ⏭) and lyrics ----
         const npPos = h('i'), npT1 = h('span'), npT2 = h('span', { class: 'r' });
@@ -433,21 +473,40 @@ const Player = (() => {
 
         function streams(type: string): MediaStream[] { return ((src && src.MediaStreams) || []).filter(s => s.Type === type); }
 
+        /** The quality in effect: picked in the player, else Settings. */
+        function cap(): number { return sessionBitrate || Prefs.bitrate(); }
+        function qualityLabel(bps: number): string {
+            const k = PLAYER_QUALITIES.find(x => x.bps === bps) || QUALITIES.find(x => x.bps === bps);
+            return k ? k.label : Math.round(bps / 1e6) + ' Mbps';
+        }
+        /** The file's own bitrate (0 when not known yet). */
+        function fileBitrate(): number {
+            if (src && src.Bitrate) return src.Bitrate;
+            const ms = item.MediaSources || [];
+            const m = ms.find(x => x.Id === mediaSourceId) || ms[0];
+            return (m && m.Bitrate) || 0;
+        }
+        /** A quality below the file's own bitrate: the server has to convert it down (no Direct Play or Direct Stream). */
+        function mustShrink(): boolean { const f = fileBitrate(); return cap() < QUALITIES[0].bps && f > cap(); }
+
         /** Asks the server how to play this (with the TV's abilities), then starts the video. */
         function load(atSec: number, forceTranscode?: boolean): void {
             const run = ++loadRun;
             spinner.classList.remove('hidden');
             // Reloading (new sound or subtitles, or converting after all): the stream we had is done with.
             if (src && src.LiveStreamId) api.closeLiveStream(src.LiveStreamId);
+            const shrink = mustShrink();
             const body: any = {
-                UserId: session!.userId, DeviceProfile: Device.profile(Prefs.bitrate()), MaxStreamingBitrate: Prefs.bitrate(),
+                UserId: session!.userId, DeviceProfile: Device.profile(cap()), MaxStreamingBitrate: cap(),
                 // A Live TV source id belongs to the stream that was just closed, so a channel always asks afresh.
                 StartTimeTicks: Math.round(atSec * 10000000), MediaSourceId: mediaSourceId || (!isLive && src && src.Id) || undefined,
-                AutoOpenLiveStream: true, EnableDirectPlay: !forceTranscode, EnableDirectStream: true, EnableTranscoding: true,
-                AllowVideoStreamCopy: true, AllowAudioStreamCopy: true,
+                AutoOpenLiveStream: true, EnableDirectPlay: !forceTranscode && !shrink, EnableDirectStream: !shrink, EnableTranscoding: true,
+                AllowVideoStreamCopy: !shrink, AllowAudioStreamCopy: true,
             };
             if (audioIndex !== undefined) body.AudioStreamIndex = audioIndex;
             if (subIndex >= 0 || started) body.SubtitleStreamIndex = subIndex;
+            diary.note('asking the server at ' + Math.round(atSec) + ' s · quality ' + qualityLabel(cap()) + (shrink ? ' (converting down from ' + Math.round(fileBitrate() / 1e6) + ' Mbps)' : '')
+                + (forceTranscode ? ' · converting after the TV failed' : '') + ' · audio ' + (audioIndex === undefined ? 'default' : audioIndex) + ' · subtitles ' + subIndex);
             const ask = () => api.playbackInfo(item.Id, body);
             // The previous player's goodbye goes first (at most a second and a half's wait).
             const after = run === 1 ? Promise.race([lastClose.catch(() => null), delay(1500)]) : Promise.resolve(null);
@@ -463,9 +522,11 @@ const Player = (() => {
                 if (!src) throw new Error('nothing to play');
                 playSession = info.PlaySessionId;
                 if (src.RunTimeTicks) duration = src.RunTimeTicks / 10000000;
+                // The file turned out bigger than the chosen quality (its size wasn't known when asking): ask again, converting.
+                if (!shrink && !isLive && mustShrink()) { diary.note('file is ' + Math.round(fileBitrate() / 1e6) + ' Mbps, above the chosen quality: asking again'); load(atSec, forceTranscode); return; }
                 if (!tracksChosen) { tracksChosen = true; chooseTracks(); }
                 let url: string;
-                if (src.SupportsDirectPlay && !forceTranscode && !needsBurnIn()) {
+                if (src.SupportsDirectPlay && !forceTranscode && !shrink && !needsBurnIn()) {
                     method = 'DirectPlay';
                     url = api.url((isAudio ? 'Audio/' : 'Videos/') + item.Id + '/stream' + (src.Container ? '.' + src.Container.split(',')[0] : ''), {
                         static: true, mediaSourceId: src.Id, deviceId: deviceId(), api_key: session!.token, Tag: src.ETag,
@@ -476,11 +537,14 @@ const Player = (() => {
                     // The TV seeks in the server's stream itself, so the stream always starts at the beginning.
                     url = session!.server + src.TranscodingUrl.replace(/([?&])StartTimeTicks=\d+&?/i, '$1');
                 } else throw new Error("The server can't stream this file to the TV.");
+                diary.note('server answered: ' + method + ' · ' + (src.Container || '?') + (src.Bitrate ? ' · ' + Math.round(src.Bitrate / 1e6) + ' Mbps' : '')
+                    + (src.TranscodeReasons && src.TranscodeReasons.length ? ' · why: ' + src.TranscodeReasons.join(', ') : '') + (method !== 'DirectPlay' ? ' · ' + (src.TranscodingUrl || '').split('?')[0] : ''));
                 startVideo(url, atSec);
                 loadSubtitles();
                 updateInfo();
             }).catch(e => {
                 if (run !== loadRun || closed) return;
+                diary.note('problem: ' + ((e && e.message) || 'no answer'));
                 fail((e && e.message) || "Couldn't start this title.");
             });
         }
@@ -798,6 +862,8 @@ const Player = (() => {
             ];
             if (audios.length) items.push(button('Audio', pickAudio, { icon: '♪' }));
             items.push(button('Subtitles', pickSubs, { icon: '▤' }));
+            items.push(button(sessionBitrate ? 'Quality · ' + qualityLabel(sessionBitrate).replace(' (original file)', '') : 'Quality', pickQuality, { icon: '◧' }));
+            if (!isLive && !SyncPlay.inGroup()) items.push(button(speed === 1 ? 'Speed' : 'Speed · ' + speedText(speed), pickSpeed, { icon: '»' }));
             if (q) {
                 if (q.index > 0) items.push(button('Previous', () => playQueueAt(q.index - 1), { icon: '⏮' }));
                 if (q.index < q.items.length - 1) items.push(button('Next', () => playQueueAt(q.index + 1), { icon: '⏭' }));
@@ -810,6 +876,7 @@ const Player = (() => {
             if (!isLive && !isAudio) items.push(button(SyncPlay.inGroup() ? 'Together · On' : 'Watch Together', () => { closeControls(); SyncPlay.openMenu(sync, itemTitle(item)); }, { icon: '⇄' }));
             items.push(button(Sleep.label(), pickSleep, { icon: '☾' }));
             items.push(button('Info', toggleInfo, { icon: 'ⓘ' }));
+            items.push(button(reportSent ? 'Report sent' : 'Send a playback report', sendReport, { icon: reportSent ? '✓' : '✉' }));
             items.push(button('From Start', () => { seekTo(0); closeControls(); }, { icon: '↺' }));
             items.forEach(b => { (b as any).onfocused = () => keepButtonInView(b); controls.appendChild(b); });
             controlsX = 0;
@@ -817,7 +884,7 @@ const Player = (() => {
             showChrome();
             Nav.focus(items[0]);
         }
-        // There are more buttons than fit across the screen (an episode has eleven): the row slides to keep the focused one in view.
+        // There are more buttons than fit across the screen (an episode has fourteen): the row slides to keep the focused one in view.
         let controlsX = 0;
         function keepButtonInView(b: HTMLElement): void {
             const r = b.getBoundingClientRect(), pad = 60;
@@ -842,6 +909,44 @@ const Player = (() => {
             menu('Sleep timer' + (Sleep.at ? ' · ' + Sleep.label().replace('Sleep · ', '') + ' left' : ''), opts);
         }
 
+        // ---- Quality, speed and the playback report ----
+
+        function pickQuality(): void {
+            const cur = cap();
+            menu('Quality', PLAYER_QUALITIES.map(x => ({ label: x.label, on: x.bps === cur, action: () => setQuality(x.bps) })));
+        }
+        function setQuality(bps: number): void {
+            const was = cap();
+            sessionBitrate = bps;
+            if (bps === was) { openControls(); return; }
+            diary.note('quality picked: ' + qualityLabel(bps));
+            toast('Quality: ' + qualityLabel(bps));
+            restartAt(started ? now() : startSec);
+            openControls();
+        }
+
+        function applySpeed(): void {
+            try { video.defaultPlaybackRate = speed; video.playbackRate = speed; } catch (e) { /* */ }
+        }
+        function pickSpeed(): void {
+            menu('Playback speed', SPEEDS.map(s => ({ label: speedText(s), on: s === speed, action: () => setSpeed(s) })));
+        }
+        function setSpeed(s: number): void {
+            speed = s;
+            applySpeed();
+            diary.note('speed: ' + speedText(s));
+            openControls();
+        }
+
+        function sendReport(): void {
+            const a = streams('Audio').find(s => s.Index === audioIndex);
+            diary.send('report requested at ' + Math.round(now()) + ' s · ' + method + ' · quality ' + qualityLabel(cap()) + ' · speed ' + speedText(speed)
+                + ' · ' + (video.paused ? 'paused' : 'playing') + ' · ready ' + video.readyState + ' · ' + (video.videoWidth ? video.videoWidth + '×' + video.videoHeight : 'no picture yet')
+                + (a ? ' · sound ' + label(a) : '') + ' · subtitles ' + subIndex + ' · stalls ' + stalls)
+                .then(() => { reportSent = true; toast('Report sent'); if (controlsOpen) openControls(); })
+                .catch(() => toast('Couldn’t send the report. The server may have report uploads turned off.'));
+        }
+
         function label(s: MediaStream): string {
             return s.DisplayTitle || [s.Language, s.Codec && s.Codec.toUpperCase(), s.Channels ? s.Channels + 'ch' : null].filter(Boolean).join(' ');
         }
@@ -854,6 +959,7 @@ const Player = (() => {
         function setAudio(index: number): void {
             if (index === audioIndex) return;
             audioIndex = index;
+            diary.note('audio picked: ' + index);
             // Playing the original file: the TV can switch tracks by itself, instantly.
             const tracks: any = (video as any).audioTracks;
             const order = streams('Audio').findIndex(s => s.Index === index);
@@ -878,6 +984,7 @@ const Player = (() => {
         function setSubs(index: number): void {
             const wasBurn = needsBurnIn();
             subIndex = index;
+            diary.note('subtitles picked: ' + index);
             if (needsBurnIn() || wasBurn) { restartAt(now()); return; }
             loadSubtitles(); report('progress'); updateInfo();
         }
@@ -898,6 +1005,7 @@ const Player = (() => {
             const line = (k: string, t: string) => h('div', null, h('b', null, k + '  '), t);
             infoBox.appendChild(line('Playing', how));
             infoBox.appendChild(line('File', (src.Container || '').toUpperCase() + (src.Bitrate ? ' · ' + Math.round(src.Bitrate / 1e6) + ' Mbps' : '')));
+            infoBox.appendChild(line('Quality', qualityLabel(cap()) + (sessionBitrate ? ' (picked in the player)' : '')));
             if (v) infoBox.appendChild(line('Picture', [v.Width && v.Height ? v.Width + '×' + v.Height : null, (v.Codec || '').toUpperCase(), v.VideoRangeType || v.VideoRange, v.DvProfile ? 'Dolby Vision Profile ' + v.DvProfile : null].filter(Boolean).join(' · ')));
             if (a) infoBox.appendChild(line('Sound', label(a)));
             if (src.TranscodeReasons && src.TranscodeReasons.length && method !== 'DirectPlay') infoBox.appendChild(line('Why', src.TranscodeReasons.join(', ')));
@@ -922,18 +1030,21 @@ const Player = (() => {
             if (video.duration && isFinite(video.duration) && (!duration || method === 'DirectPlay')) duration = video.duration;
             if (pendingSeek !== null) { try { video.currentTime = pendingSeek; } catch (e) { /* */ } }
             pendingSeek = null;
+            applySpeed();
             renderSegments();
             renderChapters();
         });
         video.addEventListener('playing', () => {
             if (closed) return;
             spinner.classList.add('hidden');
+            applySpeed();
             if (!started) {
+                diary.note('playing (' + method + ')');
                 started = true; api.report('start', reportBody()); showChrome();
                 if (pictureSubsSkipped) { pictureSubsSkipped = false; toast('This title’s subtitles are picture-based. Turn them on in ▼ → Subtitles (the server then draws them into the video).', 7000); }
             }
         });
-        video.addEventListener('waiting', () => spinner.classList.remove('hidden'));
+        video.addEventListener('waiting', () => { spinner.classList.remove('hidden'); if (started) { stalls++; if (stalls <= 20) diary.note('stall #' + stalls + ' at ' + Math.round(now()) + ' s'); } });
         video.addEventListener('canplay', () => spinner.classList.add('hidden'));
         video.addEventListener('pause', () => { showChrome(); report('progress'); audioButtons(); });
         video.addEventListener('play', () => audioButtons());
@@ -956,6 +1067,7 @@ const Player = (() => {
         video.addEventListener('error', () => {
             if (closed) return;
             const code = video.error ? video.error.code : 0;
+            diary.note('video error ' + code + (video.error && (video.error as any).message ? ': ' + (video.error as any).message : '') + ' (' + method + ')');
             // The TV couldn't play the original file after all: ask the server to convert it instead.
             if (method === 'DirectPlay' && !retried) { retried = true; toast('The TV couldn’t play the original file; the server is converting it.'); load(now() || startSec, true); return; }
             fail('This title stopped playing (error ' + code + ').');
@@ -1026,7 +1138,8 @@ const Player = (() => {
             lastClose = Promise.all(bye);
             lastClosedAt = Date.now();
             if (active && active.screen === screen) active = null;
-            if (!active && !replacing) Sleep.clear();   // leaving the player (not moving on to the next episode) ends the timer
+            // Leaving the player (not moving on to the next episode) ends the timer and the player's Quality pick.
+            if (!active && !replacing) { Sleep.clear(); sessionBitrate = 0; }
             SyncPlay.playerClosed(sync);
             if (fromPlayer && Nav.top() === screen) Nav.pop();
         }
