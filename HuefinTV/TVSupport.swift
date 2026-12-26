@@ -93,6 +93,13 @@ struct PlaybackRequest: Identifiable {
     let startTicks: Int64
     var localDownload: DownloadRecord? = nil
     var mediaSourceId: String? = nil
+    /// Use Apple's player even for files the Huefin Engine would normally take.
+    var forceApple = false
+    /// Picked in the player's Quality menu (bits per second; nil = the limit from Settings). Lasts for this player.
+    var qualityPick: Int? = nil
+    /// The Huefin Engine handed over to Apple's player because a lower Quality was picked (the engine always plays
+    /// the original file); picking Maximum again goes back to the usual choice of player.
+    var qualityHandoff = false
 }
 
 /// Opens the player from anywhere (Watch Together, Continue Watching on the Top Shelf…).

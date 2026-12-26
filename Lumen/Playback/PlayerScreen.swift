@@ -11,8 +11,12 @@ struct PlayerScreen: View {
     let request: PlaybackRequest
     @Environment(AppState.self) private var app
     @State private var useEngine: Bool?
-    /// The engine handed the video to Apple's player (AirPlay), continuing from this request.
+    /// The engine handed the video to Apple's player (AirPlay, or a lower Quality picked), continuing from this request.
     @State private var handedOff: PlaybackRequest?
+    /// Maximum picked again after the engine handed over for a lower Quality: the usual choice of player is made
+    /// again for this request (where the video had got to).
+    @State private var rerouted: PlaybackRequest?
+    private var active: PlaybackRequest { rerouted ?? request }
 
     var body: some View {
         Group {
@@ -22,29 +26,31 @@ struct PlayerScreen: View {
             case .some(true):
                 #if canImport(Libmpv)
                 if let handedOff {
-                    AppleVideoPlayerScreen(request: handedOff)
+                    AppleVideoPlayerScreen(request: handedOff, backToUsualPlayer: { reroute($0) })
                 } else {
-                    EnginePlayerScreen(request: request, handToApple: { handedOff = $0 })
+                    EnginePlayerScreen(request: active, handToApple: { handedOff = $0 })
                 }
                 #else
-                AppleVideoPlayerScreen(request: request)
+                AppleVideoPlayerScreen(request: active)
                 #endif
             case .some(false):
-                AppleVideoPlayerScreen(request: request)
+                AppleVideoPlayerScreen(request: active)
             }
         }
         .environment(\.colorScheme, .dark)   // video always plays on black, whatever the app's look
         .overlay { PlayerOverlayNotices() }    // messages and Watch Together reactions, over the video
-        .task {
+        .task(id: active.id) {
             guard useEngine == nil else { return }
             // Starting something new closes any video floating in Picture in Picture.
-            await PiPSession.shared.endForNewVideo()
+            if rerouted == nil { await PiPSession.shared.endForNewVideo() }
+            let request = active
             // Watch Together needs Apple's player (it's the one wired to the group), and so does Picture in Picture.
             // EngineGuard.tripped: the engine crashed earlier on this build, so stay on Apple's player.
             if request.forceApple || EngineGuard.tripped || !EngineAvailability.available || SyncPlayManager.shared.groupId != nil {
                 useEngine = false
             } else {
-                let engine = await EngineDecider.useEngine(for: request, client: app.client, maxBitrate: app.playbackBitrate)
+                let engine = await EngineDecider.useEngine(for: request, client: app.client,
+                                                           maxBitrate: request.qualityPick ?? app.playbackBitrate)
                 // Mark the engine as starting; if the app dies in the next 20 seconds, the next launch switches it off.
                 if engine { EngineGuard.engineStarting() }
                 useEngine = engine
@@ -57,12 +63,23 @@ struct PlayerScreen: View {
         }
         .onDisappear { EngineGuard.engineSurvived() }
     }
+
+    /// Back from Apple's player to the usual choice (the engine, for a file it plays): the player goes away and
+    /// the choice is made again, from where the video had got to.
+    private func reroute(_ next: PlaybackRequest) {
+        handedOff = nil
+        useEngine = nil
+        rerouted = next
+    }
 }
 
 /// Lumen's own player: full-screen video with zoom (pinch, double-tap or the zoom menu), custom controls,
 /// AirPlay, Picture in Picture, audio/subtitle picker and Stream Info.
 struct AppleVideoPlayerScreen: View {
     let request: PlaybackRequest
+    /// Set when the Huefin Engine handed over because a lower Quality was picked: picking Maximum (or the Settings
+    /// limit) again goes back to the usual choice of player.
+    var backToUsualPlayer: ((PlaybackRequest) -> Void)? = nil
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var model: PlayerModel?
@@ -401,7 +418,8 @@ struct AppleVideoPlayerScreen: View {
                     PlayerMoreMenu(model: model, compact: !wide, timeString: timeString,
                                    currentChapter: model.chapters.count > 1 ? model.chapter(at: model.currentTime) : nil,
                                    onSyncPlay: { showSyncPlay = true }, onInfo: { showInfo = true },
-                                   onPick: { scheduleHide() })
+                                   onPick: { scheduleHide() },
+                                   onQuality: { pickQuality($0, model: model) })
                         .equatable()
                 }
                 .padding(.horizontal, 16)
@@ -534,6 +552,20 @@ struct AppleVideoPlayerScreen: View {
             await model?.stop()
             dismiss()
         }
+    }
+
+    /// Quality picked in the player's ••• menu: this video restarts at the same moment with that limit. If the
+    /// Huefin Engine handed over only for a lower quality, Maximum (or the Settings limit) goes back to it.
+    private func pickQuality(_ pick: Int?, model: PlayerModel) {
+        scheduleHide()
+        if let backToUsualPlayer, request.qualityHandoff, !model.isLive, pick.map({ $0 >= PlayerQuality.maximum }) ?? true {
+            var next = PlaybackRequest(item: model.item, startTicks: Int64(max(0, model.currentTime) * 10_000_000),
+                                       mediaSourceId: model.item.id == request.item.id ? request.mediaSourceId : nil)
+            next.qualityPick = pick
+            backToUsualPlayer(next)   // this screen goes away, which stops its video
+            return
+        }
+        Task { await model.setQuality(pick) }
     }
 
     /// Opened from the Huefin Engine's Picture in Picture button: float as soon as the picture is ready.
@@ -1145,6 +1177,8 @@ struct PlayerMoreMenu: View {
     let onSyncPlay: () -> Void
     let onInfo: () -> Void
     let onPick: () -> Void
+    /// Quality picked (bits per second; nil = the Settings limit).
+    var onQuality: (Int?) -> Void = { _ in }
 
     private let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
 
@@ -1158,6 +1192,18 @@ struct PlayerMoreMenu: View {
                         }
                     }
                 } label: { Label("Speed · \(label(model.speed))", systemImage: "gauge.with.dots.needle.50percent") }
+            }
+            if !model.isOffline {
+                Menu {
+                    ForEach(PlayerQuality.rows(pick: model.qualityPick, settings: model.settingsBitrate)) { row in
+                        Button { onQuality(row.bitrate); onPick() } label: {
+                            if row.on { Label(row.label, systemImage: "checkmark") } else { Text(row.label) }
+                        }
+                    }
+                } label: {
+                    Label("Quality · \(PlayerQuality.label(pick: model.qualityPick, settings: model.settingsBitrate))",
+                          systemImage: "slider.horizontal.3")
+                }
             }
             Menu {
                 Button { model.setSleepTimer(minutes: nil); onPick() } label: {

@@ -125,9 +125,49 @@ final class PlayerModel {
     var positionTicks: Int64 { Int64(max(0, currentTime) * 10_000_000) }
     var isLive: Bool { item.isLiveChannel }
 
+    // MARK: Quality (the player's Quality menu)
+    /// Picked in the player's Quality menu for this session (nil = Settings). Settings itself is left alone.
+    private(set) var qualityPick: Int?
+    /// The quality limit from Settings.
+    var settingsBitrate: Int { app.playbackBitrate }
+    /// The limit this player asks the server for.
+    private var bitrate: Int { qualityPick ?? settingsBitrate }
+    /// The Huefin Engine handed over because a lower Quality was picked: Maximum goes back to the usual player.
+    @ObservationIgnored private let qualityHandoff: Bool
+
+    /// Restart this video at the same moment with the new limit (a new PlaybackInfo: the server's lighter stream, or
+    /// the original again). Kept for the next episodes; Settings stay as they are.
+    func setQuality(_ pick: Int?) async {
+        guard !closed else { return }
+        let before = bitrate
+        qualityPick = pick
+        onActionsChanged?()
+        trace("quality picked in the player: \(PlayerQuality.label(pick: pick, settings: settingsBitrate))")
+        if qualityHandoff, !isLive, pick.map({ $0 >= PlayerQuality.maximum }) ?? true {
+            // Back to the usual choice of player (the engine, for a file it plays) from this moment.
+            var next = PlaybackRequest(item: item, startTicks: positionTicks,
+                                       mediaSourceId: preferredSource?.itemId == item.id ? preferredSource?.sourceId : nil)
+            next.qualityPick = pick
+            close()
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))   // let this player finish closing first
+                AppRouter.shared.playRequest = next
+            }
+            return
+        }
+        guard bitrate != before, let client else { return }
+        let now = player.currentTime().seconds
+        let spot = !isLoading && now.isFinite && now > 0 ? Int64(now * 10_000_000) : pendingSeek
+        if let ps = playSessionId { await client.stopEncoding(playSessionId: ps) }
+        if let live = liveStreamId { await client.closeLiveStream(live); liveStreamId = nil }
+        await load(item, startTicks: isLive ? 0 : spot)
+    }
+
     init(request: PlaybackRequest, app: AppState) {
         self.item = request.item
         self.app = app
+        self.qualityPick = request.qualityPick
+        self.qualityHandoff = request.qualityHandoff
         diary = PlaybackDiary(player: "Apple's player", title: request.item.name ?? "")
         pendingSeek = request.startTicks
         if let s = request.mediaSourceId { preferredSource = (request.item.id, s) }
@@ -215,7 +255,7 @@ final class PlayerModel {
             let version = preferredSource?.itemId == target.id ? preferredSource?.sourceId : nil
             // In a task of its own: closing the player cancels this one, and the answer (with the id needed to close
             // the channel again, below) would be lost while the server still opened the channel.
-            let bitrate = app.playbackBitrate
+            let bitrate = self.bitrate
             var info = try await Task {
                 try await client.playbackInfo(itemId: target.id, maxBitrate: bitrate, startTicks: startTicks, mediaSourceId: version)
             }.value
@@ -252,7 +292,7 @@ final class PlayerModel {
             // Copying the audio track as-is into Apple's stream format lets sound drift out of sync with the picture.
             let repackaged = !target.isLiveChannel && (custom || src.supportsDirectPlay != true)
             if repackaged {
-                info = try await client.playbackInfo(itemId: target.id, maxBitrate: app.playbackBitrate, startTicks: startTicks,
+                info = try await client.playbackInfo(itemId: target.id, maxBitrate: bitrate, startTicks: startTicks,
                                                      audioStreamIndex: audioIndex, subtitleStreamIndex: subtitleIndex,
                                                      mediaSourceId: src.id, allowAudioCopy: false)
                 src = info.mediaSources.first(where: { $0.id == src.id }) ?? info.mediaSources.first ?? src
@@ -267,7 +307,7 @@ final class PlayerModel {
                     url = JellyfinClient.tuningLiveURL(u)
                 } else {
                     url = client.liveHLSURL(channelId: target.id, mediaSourceId: src.id, liveStreamId: src.liveStreamId,
-                                            playSessionId: info.playSessionId, maxBitrate: app.playbackBitrate, audioIndex: audioIndex)
+                                            playSessionId: info.playSessionId, maxBitrate: bitrate, audioIndex: audioIndex)
                 }
                 method = "Transcode"
             } else if src.supportsDirectPlay == true && !custom {
@@ -845,7 +885,7 @@ struct TVPlayerView: UIViewControllerRepresentable {
         // Previous / Next episode come first so they're always in view; the rarely used extras share one "More" menu,
         // because tvOS hides buttons when the bar gets crowded.
         let more = UIMenu(title: "More", image: UIImage(systemName: "ellipsis.circle"),
-                          children: reactionMenu() + [sleepMenu(), report])
+                          children: reactionMenu() + [qualityMenu(), sleepMenu(), report])
         vc.transportBarCustomMenuItems = episodeMenus() + subtitleMenus() + [more]
     }
 
@@ -897,6 +937,18 @@ struct TVPlayerView: UIViewControllerRepresentable {
             out.append(UIMenu(title: "Episodes · \(name)", image: UIImage(systemName: "list.bullet"), children: actions(season)))
         }
         return out
+    }
+
+    /// Quality: restart the video at the same moment with a lower (or the full) streaming quality, for this session.
+    @MainActor private func qualityMenu() -> UIMenuElement {
+        let rows = PlayerQuality.rows(pick: model.qualityPick, settings: model.settingsBitrate)
+        let items: [UIMenuElement] = rows.map { row -> UIMenuElement in
+            UIAction(title: row.label, state: row.on ? .on : .off) { _ in
+                Task { await model.setQuality(row.bitrate) }
+            }
+        }
+        return UIMenu(title: "Quality · \(PlayerQuality.label(pick: model.qualityPick, settings: model.settingsBitrate))",
+                      image: UIImage(systemName: "slider.horizontal.3"), children: items)
     }
 
     /// Sleep timer: pause after 15–90 minutes, or stop at the end of this episode / video.

@@ -184,3 +184,49 @@ enum EngineDecider {
         #endif
     }
 }
+
+/// The Quality choice inside the player (iPhone, iPad, Apple TV; the other Huefin apps show the same list).
+/// A pick lasts for this player session (the episodes after it too) and never changes Settings.
+enum PlayerQuality {
+    /// "Maximum (original file)": no limit, the same as Maximum in Settings.
+    static let maximum = 200_000_000
+    static let choices: [(label: String, bitrate: Int)] = [
+        ("Maximum (original file)", maximum), ("40 Mbps", 40_000_000), ("20 Mbps", 20_000_000),
+        ("10 Mbps", 10_000_000), ("8 Mbps", 8_000_000), ("4 Mbps", 4_000_000), ("2 Mbps", 2_000_000),
+    ]
+
+    struct Row: Identifiable, Hashable {
+        let label: String
+        /// nil: the "Settings: N Mbps" row (go back to the limit from Settings).
+        let bitrate: Int?
+        let on: Bool
+        var id: String { label }
+    }
+
+    static func mbps(_ bitrate: Int) -> String {
+        let m = Double(bitrate) / 1_000_000
+        return m >= 10 ? "\(Int(m.rounded())) Mbps" : String(format: "%g Mbps", (m * 10).rounded() / 10)
+    }
+
+    /// The menu's rows, with a checkmark on the one in effect. Nothing picked yet: the Settings limit is marked; when
+    /// it isn't one of the choices (Automatic quality measured, say, 13 Mbps), it has its own "Settings: N Mbps" row.
+    static func rows(pick: Int?, settings: Int) -> [Row] {
+        let inEffect = pick ?? settings
+        let settingsListed = settings >= maximum || choices.contains { $0.bitrate == settings }
+        var rows = choices.map { c in
+            Row(label: c.label, bitrate: c.bitrate,
+                on: (pick != nil || settingsListed) && (c.bitrate == maximum ? inEffect >= maximum : c.bitrate == inEffect))
+        }
+        if !settingsListed {
+            rows.append(Row(label: "Settings: \(mbps(settings))", bitrate: nil, on: pick == nil))
+        }
+        return rows
+    }
+
+    /// Short name of the quality in effect, for the menu's title.
+    static func label(pick: Int?, settings: Int) -> String {
+        let b = pick ?? settings
+        if b >= maximum { return "Maximum" }
+        return mbps(b)
+    }
+}

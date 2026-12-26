@@ -26,17 +26,21 @@ enum EngineMenus {
     /// Videos with chapters get a Chapters button (pop-up 6): jump straight to one.
     static let chaptersID = 6
     static let chaptersButton = (title: "Chapters", symbol: "list.bullet.rectangle")
+    /// The Quality pop-up (7): a lower streaming quality hands over to the server's lighter stream.
+    static let qualityID = 7
+    static let qualityButton = (title: "Quality", symbol: "slider.horizontal.3")
     /// Button ids that do something straight away instead of opening a pop-up.
     static let previousID = 10, nextID = 11
     /// What each button in the row is, left to right: ⏮ Previous and ⏭ Next episode (when there is one), then the
     /// pop-up buttons (their id is the pop-up's number).
     @MainActor static func slots(_ m: EnginePlayerModel) -> [Int] {
         let chapters = m.extras.chapters.count > 1 ? [chaptersID] : []
-        guard m.item.type == "Episode" else { return Array(buttons.indices) + chapters }
+        let quality = m.isOffline ? [] : [qualityID]
+        guard m.item.type == "Episode" else { return Array(buttons.indices) + quality + chapters }
         var ids: [Int] = []
         if m.extras.previous != nil { ids.append(previousID) }
         if m.nextEpisode != nil { ids.append(nextID) }
-        return ids + Array(buttons.indices) + chapters + [5]
+        return ids + Array(buttons.indices) + quality + chapters + [5]
     }
     static func info(_ id: Int) -> (title: String, symbol: String) {
         switch id {
@@ -44,6 +48,7 @@ enum EngineMenus {
         case nextID: return ("Next episode", "forward.end.fill")
         case 5: return episodesButton
         case chaptersID: return chaptersButton
+        case qualityID: return qualityButton
         default: return buttons[id]
         }
     }
@@ -103,6 +108,7 @@ enum EngineMenus {
             let name = seasonName(m, season).map { "Episodes · \($0)" } ?? "Episodes"
             return m.extras.seasons.count > 1 ? name + "   ◀︎ ▶︎ other seasons" : name
         }
+        if menu == qualityID { return "Quality · \(PlayerQuality.label(pick: m.qualityPick, settings: m.settingsBitrate))" }
         return menu == chaptersID ? "Chapters"
             : menu == 4 ? m.sleepTimer.label(episode: m.item.type == "Episode")
             : menu == 3 ? "Subtitle timing · \(timingLabel(m.subtitleDelay))"
@@ -128,6 +134,7 @@ enum EngineMenus {
         case 4: return sleepOptions(m)
         case 5: return episodeRows(m, season).map { ($0.name, $0.on) }
         case chaptersID: return chapterRows(m)
+        case qualityID: return PlayerQuality.rows(pick: m.qualityPick, settings: m.settingsBitrate).map { (name: $0.label, on: $0.on) }
         default: return timingSteps.map { ($0 == 0 ? "Reset" : String(format: "%@%.1f s", $0 > 0 ? "+" : "−", abs($0)), false) }
         }
     }
@@ -147,6 +154,9 @@ enum EngineMenus {
             else if row == speeds.count && !m.reportSent { m.sendReport() }
         case chaptersID:
             if m.extras.chapters.indices.contains(row) { m.seek(to: m.extras.chapters[row].start) }
+        case qualityID:
+            let rows = PlayerQuality.rows(pick: m.qualityPick, settings: m.settingsBitrate)
+            if rows.indices.contains(row) { m.chooseQuality(rows[row].bitrate) }
         case 5:
             let rows = episodeRows(m, season)
             guard rows.indices.contains(row), !rows[row].on else { return }
@@ -179,12 +189,13 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
     private var closing = false
     private let client: JellyfinClient?
 
-    init(request: PlaybackRequest, client: JellyfinClient?) {
-        model = EnginePlayerModel(request: request, client: client)
+    init(request: PlaybackRequest, client: JellyfinClient?, settingsBitrate: Int = PlayerQuality.maximum) {
+        model = EnginePlayerModel(request: request, client: client, settingsBitrate: settingsBitrate)
         self.client = client
         super.init(nibName: nil, bundle: nil)
         EnginePlayerModel.active = model
         model.closeScreen = { [weak self] in self?.close() }
+        model.handToServer = { [weak self] pick in self?.handOverForQuality(pick) }
         modalPresentationStyle = .fullScreen
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -562,7 +573,20 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         }
     }
 
-    private func close() {
+    /// A Quality below the original file's was picked: the server's lighter stream plays in Apple's player from this
+    /// moment (like away from home), keeping the pick for this session; Maximum there comes back to the engine.
+    private func handOverForQuality(_ pick: Int?) {
+        guard !closing else { return }
+        let m = model
+        var req = PlaybackRequest(item: m.item, startTicks: Int64(max(0, m.currentTime) * 10_000_000))
+        req.mediaSourceId = m.playingSourceId
+        req.forceApple = true
+        req.qualityPick = pick
+        req.qualityHandoff = true
+        close { AppRouter.shared.playRequest = req }
+    }
+
+    private func close(then next: (() -> Void)? = nil) {
         guard !closing else { return }
         closing = true
         overlayWatch?.invalidate(); overlayWatch = nil
@@ -573,7 +597,7 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
         Task { await m.stop() }
         // Close from whatever presented the player, so anything still showing over it (a question, a menu) goes too
         // and the player really leaves; aimed at the player itself, tvOS would only close the box on top.
-        (presentingViewController ?? self).dismiss(animated: true) { AppRouter.shared.playerClosedAt = Date() }
+        (presentingViewController ?? self).dismiss(animated: true) { AppRouter.shared.playerClosedAt = Date(); next?() }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -589,12 +613,12 @@ final class TVEngineViewController: UIViewController, UIGestureRecognizerDelegat
     }
 
     /// Opens the engine over whatever is on screen.
-    @MainActor static func present(request: PlaybackRequest, client: JellyfinClient?) {
+    @MainActor static func present(request: PlaybackRequest, client: JellyfinClient?, settingsBitrate: Int = PlayerQuality.maximum) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
               var top = scene.windows.first(where: \.isKeyWindow)?.rootViewController ?? scene.windows.first?.rootViewController
         else { return }
         while let p = top.presentedViewController { top = p }
-        top.present(TVEngineViewController(request: request, client: client), animated: true)
+        top.present(TVEngineViewController(request: request, client: client, settingsBitrate: settingsBitrate), animated: true)
     }
 }
 

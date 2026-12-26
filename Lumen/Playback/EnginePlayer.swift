@@ -72,10 +72,41 @@ final class EnginePlayerModel {
     /// Closes the player screen (the remote's Stop).
     @ObservationIgnored var closeScreen: (() -> Void)?
 
-    init(request: PlaybackRequest, client: JellyfinClient?) {
+    // MARK: Quality (the player's Quality menu)
+    /// The quality limit from Settings when the player opened.
+    @ObservationIgnored let settingsBitrate: Int
+    /// Picked in the player's Quality menu for this session (nil = Settings). Settings itself is left alone.
+    private(set) var qualityPick: Int?
+    /// The playing file's own bitrate, when the server says.
+    @ObservationIgnored private(set) var sourceBitrate: Int?
+    /// The engine always plays the original file. A limit below the file's own bitrate needs the server's lighter
+    /// stream, which Apple's player plays (the same as away from home): the screen hands over with this pick.
+    @ObservationIgnored var handToServer: ((Int?) -> Void)?
+    var isOffline: Bool { request.localDownload != nil }
+    /// The version of the title being played (4K, 1080p, ...), if one was picked.
+    var playingSourceId: String? { request.mediaSourceId }
+
+    /// True when this limit is below the file's own bitrate (or the file's bitrate isn't known and a limit was set).
+    func needsServerStream(_ bitrate: Int) -> Bool {
+        guard !isOffline, bitrate < PlayerQuality.maximum else { return false }
+        guard let b = sourceBitrate, b > 0 else { return true }
+        return bitrate < b
+    }
+
+    /// A Quality picked in the player: the original file keeps playing when it fits; otherwise the server's lighter
+    /// stream takes over (in Apple's player), from this moment.
+    func chooseQuality(_ pick: Int?) {
+        qualityPick = pick
+        diary.note("quality picked in the player: \(PlayerQuality.label(pick: pick, settings: settingsBitrate))")
+        if !stopped, needsServerStream(pick ?? settingsBitrate) { handToServer?(pick) }
+    }
+
+    init(request: PlaybackRequest, client: JellyfinClient?, settingsBitrate: Int = PlayerQuality.maximum) {
         self.request = request
         self.item = request.item
         self.client = client
+        self.settingsBitrate = settingsBitrate
+        self.qualityPick = request.qualityPick
         self.diary = PlaybackDiary(player: "Huefin Engine", title: request.item.name ?? "")
         #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
         player = EnginePrefs.nativeEnabled && request.localDownload == nil ? NativeCore() : MPVCore()
@@ -225,12 +256,14 @@ final class EnginePlayerModel {
         let url: URL
         if let local = request.localDownload?.localURL {
             url = local
+            sourceBitrate = nil
         } else if let client {
             // The full item says what's inside the file, which decides the core.
             // Usually already known from the page you pressed Play on; only ask the server when it isn't.
             let full = item.mediaSources?.isEmpty == false ? item : ((try? await client.item(item.id)) ?? item)
             let src = full.mediaSources?.first(where: { $0.id == request.mediaSourceId }) ?? full.mediaSources?.first
             url = Self.sourceURL(for: full, mediaSourceId: request.mediaSourceId, client: client)
+            sourceBitrate = src?.bitrate
             #if canImport(Libavformat) && canImport(Libavcodec) && canImport(Libswresample)
             if usesNativeCore && !NativeCore.canPlay(src) { useMPVCore() }
             #endif
@@ -264,6 +297,8 @@ final class EnginePlayerModel {
                 await self.extras.load(self.item, client: client, withChapters: true)
             }
         }
+        // A Quality picked earlier in this session that this file (the next episode, say) is too big for.
+        if let pick = qualityPick, needsServerStream(pick) { handToServer?(pick) }
     }
 
     /// Subtitles stored as separate files on the server (.srt, .ass) next to the video.
@@ -820,6 +855,18 @@ struct EngineTrackMenu: View, Equatable {
                           systemImage: "timer")
                 }
             }
+            if !m.isOffline {
+                Section {
+                    Menu {
+                        ForEach(PlayerQuality.rows(pick: m.qualityPick, settings: m.settingsBitrate)) { row in
+                            Button { m.chooseQuality(row.bitrate) } label: { check(row.label, row.on) }
+                        }
+                    } label: {
+                        Label("Quality · \(PlayerQuality.label(pick: m.qualityPick, settings: m.settingsBitrate))",
+                              systemImage: "slider.horizontal.3")
+                    }
+                }
+            }
         } label: {
             Image(systemName: "captions.bubble").font(.system(size: 19, weight: .semibold)).playerCircle()
         }
@@ -974,10 +1021,11 @@ struct EnginePlayerScreen: View {
         }
         .task {
             guard model == nil else { return }
-            let m = EnginePlayerModel(request: request, client: app.client)
+            let m = EnginePlayerModel(request: request, client: app.client, settingsBitrate: app.playbackBitrate)
             model = m
             EnginePlayerModel.active = m
             m.closeScreen = { close() }
+            m.handToServer = { pick in handOverForQuality(m, pick: pick) }
             await m.start()
             setUpNativePiP(m)
             scheduleHide()
@@ -1185,6 +1233,21 @@ struct EnginePlayerScreen: View {
         }
     }
 
+    /// A Quality below the original file's was picked: the server's lighter stream plays in Apple's player from this
+    /// moment, keeping the pick for the rest of this session (Maximum there comes back to the engine).
+    private func handOverForQuality(_ m: EnginePlayerModel, pick: Int?) {
+        guard let handToApple, !poppingOut else { return }
+        var req = PlaybackRequest(item: m.item, startTicks: Int64(max(0, m.currentTime) * 10_000_000),
+                                  mediaSourceId: m.item.id == request.item.id ? request.mediaSourceId : nil, forceApple: true)
+        req.qualityPick = pick
+        req.qualityHandoff = true
+        if let sub = m.serverSubtitleIndex { req.subtitleIndex = sub }
+        Task {
+            await m.stop()
+            handToApple(req)
+        }
+    }
+
     /// The Huefin Engine can't float in a little window itself. So Apple's player (which can) quietly loads the same
     /// video behind it, muted. Once it's playing at the same moment, the sound switches over and the picture
     /// shrinks into the corner, with no black screen or reload in between.
@@ -1217,7 +1280,7 @@ struct EnginePlayerScreen: View {
         var req = PlaybackRequest(item: m.item, startTicks: Int64(max(0, m.currentTime) * 10_000_000),
                                   mediaSourceId: request.mediaSourceId, forceApple: true)
         if let sub { req.subtitleIndex = sub; req.subtitlesInStream = sub >= 0 }
-        let s = PlayerModel(request: req, client: app.client, maxBitrate: app.playbackBitrate, prefs: app.trackPrefs)
+        let s = PlayerModel(request: req, client: app.client, maxBitrate: m.qualityPick ?? app.playbackBitrate, prefs: app.trackPrefs)
         s.player.isMuted = true
         standby = s
         Task {

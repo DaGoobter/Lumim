@@ -45,9 +45,10 @@ struct TVRoot: View {
     private func route(_ req: PlaybackRequest) async {
         AudioPlayer.shared.pause()
         // Watch Together needs Apple's player.
-        if SyncPlayManager.shared.groupId == nil,
-           await EngineDecider.useEngine(for: req, client: app.client, maxBitrate: app.playbackBitrate) {
-            TVEngineViewController.present(request: req, client: app.client)
+        // forceApple: the engine handed over for a lower Quality picked in the player (the server's lighter stream).
+        if SyncPlayManager.shared.groupId == nil, !req.forceApple,
+           await EngineDecider.useEngine(for: req, client: app.client, maxBitrate: req.qualityPick ?? app.playbackBitrate) {
+            TVEngineViewController.present(request: req, client: app.client, settingsBitrate: app.playbackBitrate)
         } else {
             appleRequest = req
         }

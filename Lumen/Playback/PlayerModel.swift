@@ -21,6 +21,11 @@ struct PlaybackRequest: Identifiable {
     /// Carry subtitles inside the server's stream from the start (Picture in Picture shows only the video, not what
     /// Huefin draws on top of it).
     var subtitlesInStream = false
+    /// Picked in the player's Quality menu (bits per second; nil = the limit from Settings). Lasts for this player.
+    var qualityPick: Int? = nil
+    /// The Huefin Engine handed over to Apple's player because a lower Quality was picked (the engine always plays
+    /// the original file); picking Maximum again goes back to the usual choice of player.
+    var qualityHandoff = false
 }
 
 /// What is actually being played and why — shown in the player's info panel.
@@ -189,7 +194,11 @@ final class PlayerModel {
     @ObservationIgnored private var vodEndObserver: NSObjectProtocol?
     static let upNextSeconds = 10
     @ObservationIgnored private let client: JellyfinClient?
-    @ObservationIgnored private let maxBitrate: Int
+    /// The quality limit from Settings when the player opened.
+    @ObservationIgnored let settingsBitrate: Int
+    /// Picked in the player's Quality menu for this session (nil = Settings). Settings itself is left alone.
+    private(set) var qualityPick: Int?
+    private var maxBitrate: Int { qualityPick ?? settingsBitrate }
     @ObservationIgnored private let prefs: TrackPreferences
     @ObservationIgnored private var appliedPreferences = false
     @ObservationIgnored private var mediaSourceId: String?
@@ -278,7 +287,8 @@ final class PlayerModel {
         self.request = request
         self.item = request.item
         self.client = client
-        self.maxBitrate = maxBitrate
+        self.settingsBitrate = maxBitrate
+        self.qualityPick = request.qualityPick
         self.prefs = prefs
         self.diary = PlaybackDiary(player: "Apple's player", title: request.item.name ?? "")
         self.pipSubtitles = request.subtitlesInStream
@@ -786,6 +796,20 @@ final class PlayerModel {
             return
         }
         audioIndex = audio
+        let seconds = player.currentTime().seconds
+        let ticks = seconds.isFinite ? Int64(seconds * 10_000_000) : request.startTicks
+        if let old = playSessionId, let client { await client.stopEncoding(playSessionId: old) }
+        if let live = liveStreamId, let client { await client.closeLiveStream(live); liveStreamId = nil }
+        await load(startTicks: isLive ? 0 : ticks)
+    }
+
+    /// The player's Quality menu: restart this video at the same moment with the new limit (a new PlaybackInfo, so
+    /// the server sends a lighter stream, or the original again). Kept for the next episodes; Settings stay as they are.
+    func setQuality(_ pick: Int?) async {
+        let before = maxBitrate
+        qualityPick = pick
+        guard maxBitrate != before, !stopped, !isOffline, client != nil else { return }
+        diary.note("quality picked in the player: \(PlayerQuality.label(pick: pick, settings: settingsBitrate))")
         let seconds = player.currentTime().seconds
         let ticks = seconds.isFinite ? Int64(seconds * 10_000_000) : request.startTicks
         if let old = playSessionId, let client { await client.stopEncoding(playSessionId: old) }
