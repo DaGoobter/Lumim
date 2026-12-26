@@ -72,6 +72,8 @@ sub init()
     m.forceConvert = false
     m.audioIndex = invalid
     m.keepAudio = invalid
+    ' Options → Quality: the streaming quality picked in the player, for this whole player session (invalid = Settings).
+    m.sessionBitrate = invalid
     m.diary = []
     m.queue = invalid
     m.queueIndex = 0
@@ -619,6 +621,7 @@ end function
 
 function bitrate() as Integer
     b = regRead("bitrate", "120000000").ToInt()
+    if m.sessionBitrate <> invalid then b = m.sessionBitrate
     ' Roku sticks that can't show 4K also can't keep up with huge streams.
     if Instr(1, CreateObject("roDeviceInfo").GetVideoMode(), "2160") = 0 and b > 40000000 then b = 40000000
     return b
@@ -677,6 +680,15 @@ sub onInfo(e as Object)
         if pick >= 0 and pick <> currentServerAudio(src)
             note("asking the server for sound track " + pick.ToStr() + " instead of the file's default")
             m.audioIndex = pick
+            load()
+            return
+        end if
+    end if
+    ' Options → Quality below the file's own bitrate: the original file would look the same, so the server converts.
+    if m.sessionBitrate <> invalid and not m.isLive and not m.forceConvert and src.SupportsDirectPlay = true and src.Bitrate <> invalid
+        if src.Bitrate > requestBitrate()
+            note("quality " + requestBitrate().ToStr() + " is below the file's " + src.Bitrate.ToStr() + ": asking the server to convert")
+            m.forceConvert = true
             load()
             return
         end if
@@ -1251,6 +1263,10 @@ sub openOptions()
         labels.Push("Sound")
         acts.Push("audio")
     end if
+    if not m.isLive
+        labels.Push("Quality: " + qualityName(currentQuality()))
+        acts.Push("quality")
+    end if
     if not m.isLive and m.started
         labels.Push("Play from the beginning")
         acts.Push("begin")
@@ -1280,6 +1296,12 @@ sub openOptions()
         labels.Push("Episodes")
         acts.Push("eps")
     end if
+    if m.src <> invalid
+        labels.Push("Stream info")
+        acts.Push("info")
+    end if
+    labels.Push("Send a playback report")
+    acts.Push("sendReport")
     labels.Push("Close")
     acts.Push("close")
     showOptionList("Options", labels, acts)
@@ -1372,6 +1394,47 @@ sub onOption()
             k = k + 1
         end for
         showOptionList("Sound", labels, acts)
+    else if a = "quality"
+        labels = []
+        acts = []
+        cur = currentQuality()
+        at = 0
+        k = 0
+        for each q in qualityChoices()
+            nm = qualityName(q)
+            if q = cur
+                nm = "✓ " + nm
+                at = k
+            end if
+            labels.Push(nm)
+            acts.Push("q:" + q.ToStr())
+            k = k + 1
+        end for
+        showOptionList("Quality", labels, acts, at)
+    else if Left(a, 2) = "q:"
+        bps = Mid(a, 3).ToInt()
+        closeOptions()
+        if bps = currentQuality() then return
+        changeQuality(bps)
+    else if a = "info"
+        labels = streamInfo()
+        acts = []
+        for each l in labels
+            acts.Push("none")
+        end for
+        labels.Push("Close")
+        acts.Push("close")
+        showOptionList("Stream info", labels, acts)
+    else if a = "sendReport"
+        name = m.item.Name
+        if name = invalid then name = ""
+        lines = []
+        if m.src <> invalid then lines.Append(streamInfo())
+        lines.Push("")
+        lines.Append(m.diary)
+        sendReport(name, "Playback report (sent from Options)", lines)
+        closeOptions()
+        toast("Report sent")
     else if a = "sleep"
         labels = ["Off", "15 minutes", "30 minutes", "45 minutes", "60 minutes", "90 minutes"]
         acts = ["slp:0", "slp:15", "slp:30", "slp:45", "slp:60", "slp:90"]
@@ -1706,6 +1769,116 @@ sub changeServerAudio(idx as Integer)
     m.keepAudio = idx
     switchTo(m.item, ticks)
 end sub
+
+' ---- Options → Quality and Stream info ----
+
+' The same choices as the other Huefin apps (bits per second; the first is Settings' Maximum).
+function qualityChoices() as Object
+    return [120000000, 40000000, 20000000, 10000000, 8000000, 4000000, 2000000]
+end function
+
+function qualityName(bps as Integer) as String
+    if bps >= 120000000 then return "Maximum (original file)"
+    return mbps(bps)
+end function
+
+' The quality in effect: the one picked in the player, else the one in Settings.
+function currentQuality() as Integer
+    if m.sessionBitrate <> invalid then return m.sessionBitrate
+    return regRead("bitrate", "120000000").ToInt()
+end function
+
+' e.g. 20000000 -> "20 Mbps", 12345678 -> "12.3 Mbps".
+function mbps(bps as Dynamic) as String
+    t = Int(bps / 100000 + 0.5)
+    whole = Int(t / 10)
+    frac = t - whole * 10
+    out = whole.ToStr()
+    if frac > 0 then out = out + "." + frac.ToStr()
+    return out + " Mbps"
+end function
+
+' Restart this title where it is with another streaming quality; it stays for the rest of this player session.
+sub changeQuality(bps as Integer)
+    ticks = m.startTicks
+    if m.started and m.video.position > 1 then ticks = Int(m.video.position) * 10000000&
+    toast("Changing the quality…")
+    note("quality picked in Options: " + bps.ToStr())
+    m.sessionBitrate = bps
+    ' Keep the sound track the server is sending.
+    m.keepAudio = m.audioIndex
+    switchTo(m.item, ticks)
+end sub
+
+' A stream's codec in lower case, e.g. "hevc".
+function streamText(s as Object) as String
+    out = ""
+    if s.Codec <> invalid then out = LCase(s.Codec)
+    return out
+end function
+
+' How this title is playing, one short line each (Options → Stream info, and playback reports).
+function streamInfo() as Object
+    out = []
+    src = m.src
+    if src = invalid then return out
+    if m.method = "DirectPlay"
+        out.Push("Direct play (the original file)")
+    else
+        out.Push("Server converting")
+    end if
+    if src.Container <> invalid then out.Push("Container: " + LCase(src.Container))
+    vid = invalid
+    aud = invalid
+    want = currentServerAudio(src)
+    if src.MediaStreams <> invalid
+        for each s in src.MediaStreams
+            if s.Type = "Video" and vid = invalid then vid = s
+            if s.Type = "Audio" and s.Index = want then aud = s
+        end for
+    end if
+    if vid <> invalid
+        v = "Video: " + streamText(vid)
+        if vid.Width <> invalid and vid.Height <> invalid then v = v + " · " + vid.Width.ToStr() + "×" + vid.Height.ToStr()
+        hdr = vid.VideoRangeType
+        if hdr = invalid then hdr = vid.VideoRange
+        if hdr <> invalid and hdr <> "" then v = v + " · " + hdr
+        out.Push(v)
+    end if
+    if aud <> invalid
+        a = "Sound: " + streamText(aud)
+        if aud.Language <> invalid and aud.Language <> "" then a = a + " · " + aud.Language
+        if aud.ChannelLayout <> invalid and aud.ChannelLayout <> ""
+            a = a + " · " + aud.ChannelLayout
+        else if aud.Channels <> invalid
+            a = a + " · " + aud.Channels.ToStr() + " ch"
+        end if
+        out.Push(a)
+    end if
+    if m.method <> "DirectPlay" and src.TranscodingUrl <> invalid
+        u = src.TranscodingUrl
+        vc = CreateObject("roRegex", "[?&]VideoCodec=([^&]+)", "i").Match(u)
+        ac = CreateObject("roRegex", "[?&]AudioCodec=([^&]+)", "i").Match(u)
+        conv = ""
+        if vc.Count() > 1 then conv = "video " + vc[1]
+        if ac.Count() > 1
+            if conv <> "" then conv = conv + ", "
+            conv = conv + "sound " + ac[1]
+        end if
+        if conv <> "" then out.Push("Converting to: " + conv)
+    end if
+    if src.Bitrate <> invalid then out.Push("File bitrate: " + mbps(src.Bitrate))
+    out.Push("Quality limit: " + qualityName(requestBitrate()))
+    reasons = src.TranscodeReasons
+    if reasons <> invalid and GetInterface(reasons, "ifArray") <> invalid
+        for each r in reasons
+            out.Push("Why: " + r)
+        end for
+    else if reasons <> invalid and GetInterface(reasons, "ifString") <> invalid and reasons <> ""
+        out.Push("Why: " + reasons)
+    end if
+    return out
+end function
 
 ' The Roku's language (from its locale, e.g. en_US), in the same form as langKey.
 function deviceLang() as String
