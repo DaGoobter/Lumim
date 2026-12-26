@@ -59,6 +59,32 @@ object TrackPrefs {
     fun rememberSubtitle(seriesId: String?, label: String?) { if (seriesId != null) Prefs.set("show.sub.$seriesId", label ?: OFF) }
     private fun norm(s: String) = s.lowercase().replace("default", "").replace("external", "").trim(' ', '·', '-')
 
+    private fun langIs(raw: String?, code: String): Boolean {
+        val l = raw?.lowercase()?.substringBefore('-') ?: return false
+        return code.isNotEmpty() && (l == code || l in (aliases[code] ?: emptySet()) || codeFor(l) == code)
+    }
+
+    /** The phone's own language as one of our codes ("eng"), or "" if unknown. */
+    private fun deviceCode(): String {
+        val raw = runCatching { Locale.getDefault().isO3Language }.getOrNull()?.lowercase() ?: return ""
+        return if (languages.any { it.first == raw }) raw else codeFor(raw) ?: codeFor(Locale.getDefault().language) ?: ""
+    }
+
+    /**
+     * When the server converts, the stream carries only one sound track: the file's default unless we ask. Many files put
+     * a dubbed track first (e.g. Russian before English), so pick the track chosen before for this show, else the
+     * Settings language, else the phone's language. Null = keep the server's choice.
+     */
+    fun preferredServerAudio(streams: List<MediaStream>, seriesId: String?): Int? {
+        if (streams.size < 2) return null
+        if (seriesId != null) Prefs.string("show.audio.$seriesId")?.let { want ->
+            streams.firstOrNull { s -> listOfNotNull(s.displayTitle, s.title).any { norm(it) == norm(want) } }?.index?.let { return it }
+        }
+        val code = audioLanguage.ifEmpty { deviceCode() }
+        if (code.isEmpty()) return null
+        return (streams.firstOrNull { langIs(it.language, code) && it.isDefault == true } ?: streams.firstOrNull { langIs(it.language, code) })?.index
+    }
+
     fun choose(audio: List<Track>, subs: List<Track>, seriesId: String?): Pair<String?, String?> {
         var (a, s) = choose(audio, subs)
         if (seriesId == null) return a to s

@@ -119,14 +119,30 @@ class PlayerModel(var request: PlaybackRequest, val backend: Backend) {
         }
         val c = client ?: run { error = "Not connected to your server."; return }
         val max = AppState.playbackBitrate
-        val info = try {
+        val first = try {
             // The engine plays the original file, so the item page's answer is all it needs (Instant Play).
             (if (backend is MpvBackend) EngineDecider.recentInfo(item.id, request.mediaSourceId, max) else null)
                 ?: c.playbackInfo(item.id, max, EngineDecider.profile(max), startTicks, mediaSourceId = request.mediaSourceId,
                     enableDirectPlay = true, subtitleStreamIndex = if (backend is MpvBackend) null else -1)
         } catch (e: Exception) { error = e.message ?: "Couldn't start playback."; loading = false; return }
-        val src = info.mediaSources.firstOrNull { it.id == request.mediaSourceId } ?: info.mediaSources.firstOrNull()
+        val firstSrc = first.mediaSources.firstOrNull { it.id == request.mediaSourceId } ?: first.mediaSources.firstOrNull()
             ?: run { error = "Nothing playable in this item."; loading = false; return }
+        // A converted stream has only the one sound track the server picks (the file's default, often a dub), so ask
+        // for the viewer's language instead.
+        var retry: com.huefin.app.core.PlaybackInfoResponse? = null
+        if (!isLive && backend !is MpvBackend && firstSrc.supportsDirectPlay != true && firstSrc.transcodingUrl != null) {
+            val pick = com.huefin.app.core.TrackPrefs.preferredServerAudio(firstSrc.audioStreams, item.seriesId ?: item.id)
+            if (pick != null && pick != firstSrc.defaultAudioStreamIndex) {
+                diary.note("asking the server for sound track $pick instead of ${firstSrc.defaultAudioStreamIndex}")
+                retry = try {
+                    c.playbackInfo(item.id, max, EngineDecider.profile(max), startTicks, audioStreamIndex = pick,
+                        mediaSourceId = firstSrc.id, enableDirectPlay = true, subtitleStreamIndex = -1)
+                } catch (e: Exception) { null }
+            }
+        }
+        val retrySrc = retry?.mediaSources?.firstOrNull { it.id == firstSrc.id && it.transcodingUrl != null }
+        val info = if (retrySrc != null) retry!! else first
+        val src = retrySrc ?: firstSrc
         // Closed while the server was answering: don't leave the live stream it just opened running.
         if (stopped) { src.liveStreamId?.let { c.closeLiveStream(it) }; return }
         mediaSourceId = src.id; playSessionId = info.playSessionId; liveStreamId = src.liveStreamId
