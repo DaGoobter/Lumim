@@ -19,3 +19,7 @@ server-plugin/*.zip
 server-plugin/manifest.json
 server-plugin/**/bin/
 server-plugin/**/obj/
+
+# Signing keys never go in the repository.
+*.jks
+*.keystore

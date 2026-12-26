@@ -90,7 +90,23 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
+      - name: Signing key (from the repository's secrets)
+        env:
+          KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::Add the secrets ANDROID_SIGNING_KEY and ANDROID_SIGNING_PASSWORD (Settings, Secrets and variables, Actions). Without them phones and TVs would refuse the update."; exit 1
+          fi
+          printf '%s' "$KEY" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/huefin.jks"
+          # Must be the key every published Huefin was signed with, or updates won't install.
+          got=$(STOREPASS="$PASSWORD" keytool -list -v -keystore "$RUNNER_TEMP/huefin.jks" -storepass:env STOREPASS -alias huefin | sed -n 's/.*SHA256: //p' | head -1)
+          [ "$got" = "12:09:42:1E:47:3F:6B:D6:5E:9F:20:07:4A:C0:72:23:41:27:FC:98:E8:F3:B9:A9:B3:03:8A:0C:C2:00:75:CA" ] || { echo "::error::That isn't Huefin's signing key, or the password is wrong."; exit 1; }
+          echo "HUEFIN_SIGNING_KEY_FILE=$RUNNER_TEMP/huefin.jks" >> "$GITHUB_ENV"
+
       - name: Build APK
+        env:
+          HUEFIN_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
         run: gradle :app:assembleRelease --stacktrace --console=plain
 
       - name: Every device type is in the APK (64-bit, 32-bit TVs, PC)

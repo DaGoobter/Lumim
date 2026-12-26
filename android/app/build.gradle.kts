@@ -18,23 +18,26 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }   // phones and 64-bit TV boxes, 32-bit TVs (many Hisense, Chromecast...), Android on a PC
     }
 
+    // Sideload key: lets each new build install over the last one. It isn't in the repository: the Android workflow
+    // gets it from GitHub's secrets (ANDROID_SIGNING_KEY, ANDROID_SIGNING_PASSWORD). Without it, builds are signed with
+    // this computer's own debug key, which is fine for trying things out but won't install over a published Huefin.
+    val signingKey = System.getenv("HUEFIN_SIGNING_KEY_FILE")?.let(::file)?.takeIf { it.exists() }
     signingConfigs {
-        // Sideload key: lets each new build install over the last one. A Play Store release would use its own upload key.
-        create("sideload") {
-            storeFile = file("../signing/huefin-sideload.jks")
-            storePassword = "yct-FRH5Uakq84irYElYqO3f"
+        if (signingKey != null) create("sideload") {
+            storeFile = signingKey
+            storePassword = System.getenv("HUEFIN_SIGNING_PASSWORD")
             keyAlias = "huefin"
-            keyPassword = "yct-FRH5Uakq84irYElYqO3f"
+            keyPassword = System.getenv("HUEFIN_SIGNING_PASSWORD")
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("sideload")
+            signingConfig = signingConfigs.getByName(if (signingKey != null) "sideload" else "debug")
         }
         debug {
-            signingConfig = signingConfigs.getByName("sideload")
+            signingConfig = signingConfigs.getByName(if (signingKey != null) "sideload" else "debug")
         }
     }
     compileOptions {
