@@ -179,9 +179,9 @@ private fun MainScaffold(key: String) {
         containerColor = if (tv) Color.Transparent else Hue.night,
     ) {
         SectionHue(tab.hue) {
-            Column(Modifier.fillMaxSize()) {
-                val nav = navs.getValue(tab)
-                Box(Modifier.weight(1f).then(if (tv) Modifier.remoteFollows(nav, tab) else Modifier)) {
+            val nav = navs.getValue(tab)
+            Column(Modifier.fillMaxSize().then(if (tv) Modifier.remoteFollows(nav, tab) else Modifier)) {
+                Box(Modifier.weight(1f)) {
                     key(tab) { NavHost(nav, startDestination = "root") {
                         composable("root") {
                             when (tab) {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -49,6 +51,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -73,6 +76,7 @@ fun Modifier.pageColor(color: Color, long: Boolean = false): Modifier = composed
  * When a page opens or closes, the thing the remote was on is gone and the highlight used to fall back to the side menu.
  * This puts it on the new page instead. Switching [tab] from the menu leaves it on the menu, where you were.
  */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun Modifier.remoteFollows(nav: NavHostController, tab: Any): Modifier = composed {
     val page = remember { FocusRequester() }
     var here by remember { mutableStateOf(false) }
@@ -88,8 +92,21 @@ fun Modifier.remoteFollows(nav: NavHostController, tab: Any): Modifier = compose
             delay(250)
         }
     }
-    onFocusChanged { here = it.hasFocus }.focusRequester(page).focusGroup()
+    onFocusChanged { here = it.hasFocus }.focusRequester(page)
+        // Only Left goes back to the side menu.
+        .focusProperties { exit = { way -> if (way == FocusDirection.Up || way == FocusDirection.Down || way == FocusDirection.Right) FocusRequester.Cancel else FocusRequester.Default } }
+        .focusGroup()
 }
+
+/**
+ * Lists slide under the page's title bar on phones. On a TV they start below it: the remote's Down only finds things that
+ * begin lower than where it is, so from the title bar it used to skip the whole list and land on the side menu.
+ */
+fun Modifier.belowBar(bar: PaddingValues): Modifier = composed { if (isTv()) padding(top = bar.calculateTopPadding()) else this }
+
+/** The matching space at the top inside the list. */
+@Composable
+fun PaddingValues.underBar(): Dp = if (isTv()) 0.dp else calculateTopPadding()
 
 /** From across the room a faint tint isn't enough to see what the remote is on: on a TV every row, button and icon it
  *  lands on lights up clearly. Phones keep the normal look. */

@@ -215,8 +215,8 @@ fun StudioBrandScreen(id: String, nav: NavHostController) {
     }) { pad ->
         LazyVerticalGrid(gridColumns(108), Modifier.fillMaxSize()
             .background(Brush.radialGradient(listOf(spectrum[a].copy(alpha = 0.5f), Color.Transparent), center = Offset(150f, 0f), radius = 900f))
-            .background(Brush.radialGradient(listOf(spectrum[b].copy(alpha = 0.35f), Color.Transparent), center = Offset(1100f, 200f), radius = 800f)),
-            state = grid, contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 24.dp),
+            .background(Brush.radialGradient(listOf(spectrum[b].copy(alpha = 0.35f), Color.Transparent), center = Offset(1100f, 200f), radius = 800f)).belowBar(pad),
+            state = grid, contentPadding = PaddingValues(16.dp, pad.underBar(), 16.dp, 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

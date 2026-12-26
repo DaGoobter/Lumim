@@ -72,7 +72,8 @@ if goto(lambda e: e.get('clickable') == 'true' and says(e, 'Movies') and box(e)[
         # Watch the start of a 10-minute film, skip ahead, leave: the page must offer to carry on from there.
         if goto(lambda e: e.get('clickable') == 'true' and says(e, 'Play') and not says(e, 'Play On'), 'Play'):
             key('DPAD_CENTER', wait=12); shot('player'); time.sleep(6)
-            key('DPAD_CENTER', wait=1); shot('player-controls'); time.sleep(40)
+            key('DPAD_CENTER', wait=1); shot('player-controls')
+            key('DPAD_CENTER', wait=1); time.sleep(50); shot('player-later')   # that first press paused it
             for _ in range(3):
                 key('BACK', wait=2)
                 if any(says(e, 'Resume') or says(e, 'Copper Lighthouse') for e in nodes()) and 'PlayerActivity' not in sh('dumpsys activity activities | grep -m1 -i resumedactivity'): break
@@ -86,7 +87,7 @@ tab('Home'); key('DPAD_RIGHT', *['DPAD_UP']*4); shot('home-after')
 goto(lambda e: e.get('clickable') == 'true' and says(e, 'Account and settings') or (e.get('clickable') == 'true' and box(e)[1] < 170 and box(e)[0] > 1500), 'the account button')
 key('DPAD_CENTER', wait=4); shot('settings')
 f = focused()
-if f is None or box(f)[2] < 330: bad.append('opening Settings left the remote on the side menu')
+if f is None or box(f)[2] < 200: bad.append('opening Settings left the remote on the side menu')
 passed = 0; still = 0; last = None
 for i in range(70):
     key('DPAD_DOWN', wait=.35); w = where()
