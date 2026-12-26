@@ -19,7 +19,7 @@ android {
     }
 
     // Sideload key: lets each new build install over the last one. It isn't in the repository: the Android workflow
-    // gets it from GitHub's secrets (ANDROID_SIGNING_KEY, ANDROID_SIGNING_PASSWORD). Without it, builds are signed with
+    // gets it from GitHub's secret ANDROID_SIGNING. Without it, builds are signed with
     // this computer's own debug key, which is fine for trying things out but won't install over a published Huefin.
     val signingKey = System.getenv("HUEFIN_SIGNING_KEY_FILE")?.let(::file)?.takeIf { it.exists() }
     signingConfigs {
