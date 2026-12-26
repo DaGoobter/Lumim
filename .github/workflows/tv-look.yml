@@ -7,6 +7,9 @@ on:
     branches: ['tv-look/**']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   look:
     runs-on: ubuntu-latest
@@ -55,3 +58,10 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: tv-look, path: shots/ }
+      - name: Also keep the pictures on the tv-look-shots branch (replaced each time)
+        if: always()
+        run: |
+          mkdir -p shots && cd shots && for f in *.png; do [ -s "$f" ] && convert "$f" -resize 1280x -quality 82 "${f%.png}.jpg"; rm -f "$f"; done
+          git init -q -b tv-look-shots && git add -A
+          git -c user.name=tv-look -c user.email=tv-look@users.noreply.github.com commit -qm "TV look pictures" --allow-empty
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" tv-look-shots
