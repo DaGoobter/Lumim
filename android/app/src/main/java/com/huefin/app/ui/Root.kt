@@ -180,8 +180,8 @@ private fun MainScaffold(key: String) {
     ) {
         SectionHue(tab.hue) {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
-                    val nav = navs.getValue(tab)
+                val nav = navs.getValue(tab)
+                Box(Modifier.weight(1f).then(if (tv) Modifier.remoteFollows(nav, tab) else Modifier)) {
                     key(tab) { NavHost(nav, startDestination = "root") {
                         composable("root") {
                             when (tab) {

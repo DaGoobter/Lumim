@@ -27,7 +27,8 @@ except Exception: pass
 call('/Startup/User',{"Name":"tv","Password":"tv-pass-1"}); call('/Startup/Complete',{})
 a=call('/Users/AuthenticateByName',{"Username":"tv","Pw":"tv-pass-1"}); T=f', Token="{a["AccessToken"]}"'
 call('/Library/VirtualFolders?'+urllib.parse.urlencode({'name':'Movies','collectionType':'movies','paths':'/movies','refreshLibrary':'true'}),{"LibraryOptions":{"EnableInternetProviders":False}})
-for _ in range(60):
+for i in range(100):
+    if i%15==14: call('/Library/Refresh',{})   # now and then the first scan starts before the folder is known
     n=call('/Items?recursive=true&includeItemTypes=Movie')['TotalRecordCount']
     if n>=12: break
     time.sleep(3)

@@ -122,7 +122,7 @@ fun HomeScreen(nav: NavHostController) {
             item {
                 Box {
                     if (featured.isNotEmpty()) FeaturedPager(featured, onPlay = { play(it) }, onInfo = { nav.openItem(it) })
-                    else Box(Modifier.fillMaxWidth().height(160.dp).background(Brush.verticalGradient(listOf(LocalHue.current.copy(alpha = 0.3f), Hue.night))))
+                    else Box(Modifier.fillMaxWidth().height(160.dp).pageColor(LocalHue.current.copy(alpha = 0.3f), long = true))
                     Row(Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically) {
                         Wordmark(24.sp)

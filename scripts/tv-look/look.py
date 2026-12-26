@@ -85,6 +85,8 @@ tab('Search'); shot('search')
 tab('Home'); key('DPAD_RIGHT', *['DPAD_UP']*4); shot('home-after')
 goto(lambda e: e.get('clickable') == 'true' and says(e, 'Account and settings') or (e.get('clickable') == 'true' and box(e)[1] < 170 and box(e)[0] > 1500), 'the account button')
 key('DPAD_CENTER', wait=4); shot('settings')
+f = focused()
+if f is None or box(f)[2] < 330: bad.append('opening Settings left the remote on the side menu')
 passed = 0; still = 0; last = None
 for i in range(70):
     key('DPAD_DOWN', wait=.35); w = where()

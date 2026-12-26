@@ -3,6 +3,7 @@ package com.huefin.app.ui
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -27,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -47,6 +50,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -62,6 +67,28 @@ fun Modifier.tvSafeArea(): Modifier = composed {
 fun Modifier.pageColor(color: Color, long: Boolean = false): Modifier = composed {
     if (isTv()) this
     else background(Brush.verticalGradient(if (long) listOf(color, Hue.night) else listOf(color, Hue.night, Hue.night)))
+}
+
+/**
+ * When a page opens or closes, the thing the remote was on is gone and the highlight used to fall back to the side menu.
+ * This puts it on the new page instead. Switching [tab] from the menu leaves it on the menu, where you were.
+ */
+fun Modifier.remoteFollows(nav: NavHostController, tab: Any): Modifier = composed {
+    val page = remember { FocusRequester() }
+    var here by remember { mutableStateOf(false) }
+    val entry by nav.currentBackStackEntryAsState()
+    var seenTab by remember { mutableStateOf<Any?>(null) }
+    LaunchedEffect(entry?.id, tab) {
+        entry ?: return@LaunchedEffect
+        if (seenTab != tab) { seenTab = tab; return@LaunchedEffect }
+        delay(450)   // the old page has slid away by now
+        for (i in 0 until 12) {   // a page that's still loading has nothing to land on yet
+            if (here) break
+            runCatching { page.requestFocus() }
+            delay(250)
+        }
+    }
+    onFocusChanged { here = it.hasFocus }.focusRequester(page).focusGroup()
 }
 
 /** From across the room a faint tint isn't enough to see what the remote is on: on a TV every row, button and icon it
