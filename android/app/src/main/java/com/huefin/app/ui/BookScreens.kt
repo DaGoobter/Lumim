@@ -85,7 +85,7 @@ fun BooksLibraryScreen(library: BaseItem, nav: NavHostController) {
     }
     LaunchedEffect(library.id) { loadMore() }
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar(library.name ?: "Books", nav) }) { pad ->
-        LazyVerticalGrid(gridColumns(110), Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hue.amber.copy(alpha = 0.18f), Hue.night, Hue.night))),
+        LazyVerticalGrid(gridColumns(110), Modifier.fillMaxSize().pageColor(Hue.amber.copy(alpha = 0.18f)),
             contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             error?.let { item(span = { GridItemSpan(maxLineSpan) }) { ErrorBanner(it) } }
@@ -116,7 +116,7 @@ fun BookScreen(id: String, nav: NavHostController) {
     LaunchedEffect(id) { runCatching { AppState.client?.item(id) }.getOrNull()?.let { book = it } }
     val b = book ?: return Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar("", nav) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hue.amber.copy(alpha = 0.22f), Hue.night))),
+        LazyColumn(Modifier.fillMaxSize().pageColor(Hue.amber.copy(alpha = 0.22f), long = true),
             contentPadding = PaddingValues(20.dp, pad.calculateTopPadding(), 20.dp, 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             item {
                 Column(Modifier.widthIn(max = 700.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {

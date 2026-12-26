@@ -58,7 +58,7 @@ fun RequestsScreen(nav: NavHostController) {
                 }
             }
         }) { pad ->
-            Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hue.violet.copy(alpha = 0.2f), Hue.night, Hue.night))).padding(top = pad.calculateTopPadding())) {
+            Column(Modifier.fillMaxSize().pageColor(Hue.violet.copy(alpha = 0.2f)).padding(top = pad.calculateTopPadding())) {
                 if (!Seerr.isConfigured) { SeerrSetup(); return@Column }
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     listOf("Discover", if (Seerr.canManage) "All requests" else "My requests").forEachIndexed { i, l ->
@@ -67,7 +67,7 @@ fun RequestsScreen(nav: NavHostController) {
                     }
                 }
                 if (tab == 0) {
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(16.dp), placeholder = { Text("Find a movie or show") },
+                    HueTextField(query, { query = it }, Modifier.fillMaxWidth().padding(16.dp), placeholder = { Text("Find a movie or show") },
                         leadingIcon = { Icon(Icons.Filled.Search, null) }, singleLine = true, shape = RoundedCornerShape(14.dp))
                     LazyVerticalGrid(gridColumns(110), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -109,9 +109,9 @@ private fun SeerrSetup() {
     Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Connect requests", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text("Requests use Seerr (Jellyseerr). Sign in once with your Jellyfin password; Huefin doesn't keep it.", color = Hue.secondaryText)
-        OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Seerr address") }, placeholder = { Text("https://requests.example.com") }, singleLine = true)
-        OutlinedTextField(AppState.session?.userName ?: "", {}, Modifier.fillMaxWidth(), label = { Text("Username") }, readOnly = true, singleLine = true)
-        OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Your Jellyfin password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+        HueTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Seerr address") }, placeholder = { Text("https://requests.example.com") }, singleLine = true)
+        HueTextField(AppState.session?.userName ?: "", {}, Modifier.fillMaxWidth(), label = { Text("Username") }, readOnly = true, singleLine = true)
+        HueTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Your Jellyfin password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
         HueButton({
             busy = true; error = null
             scope.launch {

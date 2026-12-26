@@ -29,7 +29,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,7 +91,7 @@ fun SearchScreen(nav: NavHostController) {
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
             Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
+                HueTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
                     placeholder = { Text("Movies, shows, music…") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear") } },
                     shape = RoundedCornerShape(16.dp),
@@ -155,7 +154,7 @@ fun SeerrInlineConnect() {
         Text("Enter your Huefin password once to turn on requests for movies and shows that aren't on the server yet.",
             style = MaterialTheme.typography.bodySmall, color = Hue.secondaryText)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(password, { password = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Password") },
+            HueTextField(password, { password = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Password") },
                 visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(12.dp))
             HueButton(enabled = !busy && password.isNotEmpty(), onClick = {
                 val base = Seerr.baseURL ?: return@HueButton

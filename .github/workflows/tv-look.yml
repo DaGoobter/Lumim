@@ -1,0 +1,57 @@
+name: Android TV look
+
+# Runs the Android app as if on a TV (1080p, remote buttons only) against a real Jellyfin with made-up movies, and
+# saves a picture of each screen. By hand from the Actions tab, or by pushing a "tv-look/..." branch.
+on:
+  push:
+    branches: ['tv-look/**']
+  workflow_dispatch:
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: android/engine/libmpv-lgpl.aar
+          key: libmpv-lgpl-${{ hashFiles('android/engine/build-libmpv-lgpl.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: android/ffmpeg-decoder/src/main/jni/ffmpeg
+          key: ffmpeg-decoder-${{ hashFiles('android/ffmpeg-decoder/prepare.sh') }}
+      - run: ffmpeg-decoder/prepare.sh
+        working-directory: android
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: Build the app, told it's on a TV
+        working-directory: android
+        run: |
+          python3 - <<'PY'
+          import re
+          p='app/src/main/java/com/huefin/app/ui/Components.kt'; s=open(p).read()
+          s,n=re.subn(r'fun isTvDevice\(ctx: android\.content\.Context\): Boolean =\n(.+\n){1,5}?\n', 'fun isTvDevice(ctx: android.content.Context): Boolean = true\n\n', s); assert n==1
+          open(p,'w').write(s)
+          PY
+          gradle :app:assembleRelease --console=plain -q
+          cp app/build/outputs/apk/release/*.apk ../tv.apk
+      - name: Test server with sample movies
+        run: bash scripts/tv-look/server.sh
+      - name: Let the emulator use the machine's speed-up
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 scripts/tv-look/look.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: tv-look, path: shots/ }

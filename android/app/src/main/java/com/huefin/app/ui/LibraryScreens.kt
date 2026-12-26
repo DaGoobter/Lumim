@@ -83,7 +83,7 @@ fun LibrariesScreen(nav: NavHostController) {
     }
     var mode by rememberSaveable { mutableStateOf(com.huefin.app.core.Prefs.libraryMode) }
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar("Library", null) { AccountButton(nav) } }) { pad ->
-      Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(LocalHue.current.copy(alpha = 0.22f), Hue.night, Hue.night)))
+      Column(Modifier.fillMaxSize().pageColor(LocalHue.current.copy(alpha = 0.22f))
           .padding(top = pad.calculateTopPadding())) {
         BrowseModeRow(mode) { mode = it; com.huefin.app.core.Prefs.libraryMode = it }
         if (mode == "studios" || mode == "networks") {
@@ -96,7 +96,7 @@ fun LibrariesScreen(nav: NavHostController) {
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             error?.let { item(span = { GridItemSpan(maxLineSpan) }) { ErrorBanner(it) } }
             items(views, key = { it.id }) { lib ->
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(20.dp))
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).tvFocusRing(RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
                     .border(1.dp, Hue.hairline, RoundedCornerShape(20.dp)).clickable { nav.openItem(lib) }) {
                     LibraryArt(lib, 700, Modifier.fillMaxSize())
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))

@@ -366,7 +366,7 @@ fun QuickConnectApproveScreen(nav: NavHostController) {
                     Icon(Icons.Filled.QrCode2, null, Modifier.size(64.dp), tint = Hue.mint)
                     Text("Approve a sign-in", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text("On the TV or other device, choose Quick Connect. Type the code it shows here to sign it in as you.", color = Hue.secondaryText, textAlign = TextAlign.Center)
-                    OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, Modifier.width(220.dp), singleLine = true,
+                    HueTextField(code, { code = it.filter(Char::isDigit).take(6) }, Modifier.width(220.dp), singleLine = true,
                         textStyle = MaterialTheme.typography.headlineMedium.copy(textAlign = TextAlign.Center, letterSpacing = 6.sp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), placeholder = { Text("000000") })
                     HueButton({
@@ -465,7 +465,7 @@ fun FamilyScreen(nav: NavHostController) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     presets.forEach { p -> Text(p, Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { send(p) }.padding(10.dp)) }
-                    OutlinedTextField(custom, { custom = it }, Modifier.fillMaxWidth(), placeholder = { Text("Type a message") })
+                    HueTextField(custom, { custom = it }, Modifier.fillMaxWidth(), placeholder = { Text("Type a message") })
                 }
             })
     }

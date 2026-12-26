@@ -23,6 +23,21 @@ class MainActivity : ComponentActivity() {
         setContent { HuefinTheme { HuefinRoot(); com.huefin.app.core.CrashReportDialog() } }
     }
 
+    /** TVs report themselves as a small tablet, which made everything huge: fit a quarter more in each direction. */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        if (!com.huefin.app.ui.isTvDevice(base)) return
+        val now = base.resources.configuration
+        applyOverrideConfiguration(android.content.res.Configuration().apply {
+            densityDpi = (now.densityDpi * TV_SCALE).toInt()
+            screenWidthDp = (now.screenWidthDp / TV_SCALE).toInt()
+            screenHeightDp = (now.screenHeightDp / TV_SCALE).toInt()
+            smallestScreenWidthDp = (now.smallestScreenWidthDp / TV_SCALE).toInt()
+        })
+    }
+
+    private companion object { const val TV_SCALE = 0.8f }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)

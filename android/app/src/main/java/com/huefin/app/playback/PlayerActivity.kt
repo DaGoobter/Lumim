@@ -96,6 +96,7 @@ import com.huefin.app.ui.WatchTogetherDialog
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.SideEffect
 import com.huefin.app.ui.tvFocusRing
+import com.huefin.app.ui.tvSafeArea
 import kotlinx.coroutines.launch
 
 class PlayerActivity : ComponentActivity() {
@@ -367,7 +368,7 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, la
         AnimatedVisibility(visible || busy, enter = fadeIn(), exit = fadeOut()) {
             Box(controlsArea.then(if (hingeDp == null) Modifier.background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.6f),
                 0.25f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))) else Modifier)
-                .safeDrawingPadding()) {
+                .safeDrawingPadding().tvSafeArea()) {
                 TopBar(m, onClose, onPip, onSync = { showSync = true; touch() }, onTouch = touch, onMenu = { menuOpen = it }, modifier = Modifier.align(Alignment.TopCenter))
                 Transport(m, touch, Modifier.align(Alignment.Center), playFocus)
                 Scrubber(m, scrubbing, { scrubbing = it; touch() }, Modifier.align(Alignment.BottomCenter))
@@ -381,7 +382,7 @@ private fun PlayerScreen(m: PlayerModel, inPip: Boolean, tabletopHinge: Int?, la
                 com.huefin.app.ui.SoftButton({ Cast.stop(c) }) { Text("Stop casting") }
             }
         }
-        SkipAndUpNext(m, visible || busy, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 20.dp, bottom = if (visible || busy) 110.dp else 40.dp))
+        SkipAndUpNext(m, visible || busy, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().tvSafeArea().padding(end = 20.dp, bottom = if (visible || busy) 110.dp else 40.dp))
     }
     if (showSync) WatchTogetherDialog(m) { showSync = false }
     if (!inPip) m.stillWatchingIn?.let { left -> StillWatchingDialog(m, left) }

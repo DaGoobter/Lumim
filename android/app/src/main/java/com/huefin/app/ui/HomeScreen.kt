@@ -168,8 +168,9 @@ private fun FeaturedPager(items: List<BaseItem>, onPlay: (BaseItem) -> Unit, onI
         val c = AppState.client
         // Huefin look: the picture is a sticker card; Night: it melts into the page.
         val card = Hue.light
+        val tv = isTv()   // the picture stops short of the screen's edge there, so it's a card with round corners
         val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-        Box(Modifier.fillMaxSize().then(if (card) Modifier.padding(16.dp).outlined(24.dp, 1.75.dp) else Modifier)) {
+        Box(Modifier.fillMaxSize().then(if (card) Modifier.padding(16.dp).outlined(24.dp, 1.75.dp) else if (tv) Modifier.clip(shape) else Modifier)) {
           androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
             AsyncImage(c?.backdropURL(item, 1600), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.35f to Color.Transparent,

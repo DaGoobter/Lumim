@@ -144,7 +144,8 @@ fun DetailScreen(initial: BaseItem, nav: NavHostController) {
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Box(Modifier.fillMaxWidth().height(if (wide) 420.dp else 340.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (wide) 420.dp else 340.dp)
+                .then(if (isTv()) Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)) else Modifier)) {
                 AsyncImage(c?.backdropURL(item, 1600), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.4f), 0.3f to Color.Transparent, 1f to Hue.night)))
                 IconButton({ nav.popBackStack() }, Modifier.statusBarsPadding().padding(8.dp).background(Color.Black.copy(alpha = 0.35f), CircleShape)) {

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,7 +43,7 @@ fun FeedbackDialog(onDismiss: () -> Unit) {
         title = { Text("Send feedback") },
         text = {
             Column {
-                OutlinedTextField(text, { text = it; result = null }, Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                HueTextField(text, { text = it; result = null }, Modifier.fillMaxWidth().heightIn(min = 140.dp),
                     placeholder = { Text("Found a bug? Have an idea? Anything goes.") })
                 Text(result ?: "This goes to whoever runs this Jellyfin server. Huefin adds the app version and device, so a problem is easier to track down.",
                     Modifier.padding(top = 10.dp), color = Hue.secondaryText)

@@ -251,7 +251,7 @@ private fun EditorList(content: androidx.compose.foundation.lazy.LazyListScope.(
 private fun EditField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "", lines: Int = 1) {
     Column(modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = Hue.secondaryText)
-        OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), placeholder = { if (placeholder.isNotEmpty()) Text(placeholder) },
+        HueTextField(value, onChange, Modifier.fillMaxWidth(), placeholder = { if (placeholder.isNotEmpty()) Text(placeholder) },
             singleLine = lines == 1, minLines = lines, shape = RoundedCornerShape(12.dp))
     }
 }
@@ -350,7 +350,7 @@ private fun ChipEditor(values: List<String>, placeholder: String, onChange: (Lis
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(entry, { entry = it }, Modifier.weight(1f), placeholder = { Text(placeholder) }, singleLine = true, shape = RoundedCornerShape(12.dp),
+            HueTextField(entry, { entry = it }, Modifier.weight(1f), placeholder = { Text(placeholder) }, singleLine = true, shape = RoundedCornerShape(12.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }))
             IconButton({ add() }, enabled = entry.isNotBlank()) { Icon(Icons.Filled.Add, "Add") }
         }

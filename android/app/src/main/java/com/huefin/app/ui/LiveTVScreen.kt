@@ -78,7 +78,7 @@ fun LiveTVScreen(nav: NavHostController) {
             AccountButton(nav)
         }
     }) { pad ->
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hue.amber.copy(alpha = 0.2f), Hue.night, Hue.night))).padding(top = pad.calculateTopPadding())) {
+        Column(Modifier.fillMaxSize().pageColor(Hue.amber.copy(alpha = 0.2f)).padding(top = pad.calculateTopPadding())) {
             when {
                 loading && channels.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                 channels.isEmpty() -> Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -89,7 +89,7 @@ fun LiveTVScreen(nav: NavHostController) {
                     SoftButton({ scope.launch { load() } }) { Text("Reload") }
                 }
                 else -> {
-                    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    HueTextField(search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         placeholder = { Text("Channels or shows") }, leadingIcon = { Icon(Icons.Filled.Search, null) }, singleLine = true, shape = RoundedCornerShape(14.dp))
                     PullToRefreshBox(loading, { scope.launch { load() } }, Modifier.fillMaxSize()) {
                         if (layout == "guide") GuideGrid(filtered, guide, now, play)

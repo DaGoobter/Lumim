@@ -120,7 +120,7 @@ fun HuefinRoot() {
         Box(Modifier.fillMaxSize()) {
             val client = AppState.client
             if (client == null) LoginScreen(adding = false, onDone = {}) else MainScaffold(key = AppState.session?.key ?: "")
-            NoticeOverlay()
+            Box(Modifier.tvSafeArea()) { NoticeOverlay() }
         }
     }
     LaunchedEffect(AppState.client) {
@@ -161,6 +161,12 @@ private fun MainScaffold(key: String) {
         navigationDrawerItemColors = NavigationDrawerItemDefaults.colors(selectedIconColor = Hue.ink, selectedTextColor = Hue.ink,
             selectedContainerColor = tab.hue),
     )
+    // TV: the page colour goes edge to edge, and everything on top keeps clear of the sides the TV may cut off.
+    val tv = isTv()
+    val tint = if (com.huefin.app.core.Accent.sectionColors) tab.hue else com.huefin.app.core.Accent.color
+    Box(if (tv) Modifier.fillMaxSize().background(Hue.night)
+        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint.copy(alpha = 0.2f), Color.Transparent, Color.Transparent)))
+        .tvSafeArea() else Modifier.fillMaxSize()) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
             Tab.entries.forEach { t ->
@@ -169,8 +175,8 @@ private fun MainScaffold(key: String) {
                     icon = { Icon(t.icon, t.label) }, label = { TabLabel(t.label) }, colors = colors)
             }
         },
-        navigationSuiteColors = NavigationSuiteDefaults.colors(navigationBarContainerColor = Hue.card, navigationRailContainerColor = Hue.night),
-        containerColor = Hue.night,
+        navigationSuiteColors = NavigationSuiteDefaults.colors(navigationBarContainerColor = Hue.card, navigationRailContainerColor = if (tv) Color.Transparent else Hue.night),
+        containerColor = if (tv) Color.Transparent else Hue.night,
     ) {
         SectionHue(tab.hue) {
             Column(Modifier.fillMaxSize()) {
@@ -192,6 +198,7 @@ private fun MainScaffold(key: String) {
                 MiniPlayer()
             }
         }
+    }
     }
     if (showProfiles) ProfilePickerDialog(atLaunch = launchLocked) { showProfiles = false; launchLocked = false }
     PinGate(inPicker = false)
@@ -233,7 +240,7 @@ fun AccountButton(nav: NavHostController) {
     var menu by remember { mutableStateOf(false) }
     val name = AppState.session?.userName ?: "?"
     Box {
-        Box(Modifier.size(44.dp).combinedClickable(onClick = { nav.navigate("settings") }, onLongClick = { menu = true },
+        Box(Modifier.size(44.dp).tvFocusRing(androidx.compose.foundation.shape.CircleShape).combinedClickable(onClick = { nav.navigate("settings") }, onLongClick = { menu = true },
             onClickLabel = "Account and settings"), contentAlignment = Alignment.Center) {
             Avatar(name, 34.dp)
         }

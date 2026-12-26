@@ -34,7 +34,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -76,7 +75,7 @@ fun BrowseModeRow(mode: String, onMode: (String) -> Unit) {
         .background(Hue.wash).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf("libraries" to "Libraries", "studios" to "Studios", "networks" to "Networks").forEach { (tag, label) ->
             val on = mode == tag
-            Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(18.dp))
+            Box(Modifier.weight(1f).heightIn(min = 40.dp).tvFocusRing(RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))
                 .background(if (on) Hue.library else Color.Transparent).clickable { onMode(tag) }, Alignment.Center) {
                 Text(label, color = if (on) Hue.ink else Hue.secondaryText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
             }
@@ -96,7 +95,7 @@ fun StudioGrid(kind: StudioBrand.Kind, onOpen: (StudioBrand) -> Unit) {
     LazyVerticalGrid(gridColumns(150), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true,
+            HueTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text(if (kind == StudioBrand.Kind.Studio) "Find a studio" else "Find a network") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Hue.card, focusedContainerColor = Hue.card,
@@ -204,7 +203,7 @@ fun StudioBrandScreen(id: String, nav: NavHostController) {
     LaunchedEffect(nearEnd, items.size) { if (nearEnd) more(gen) }
 
     val (a, b) = brand.hues
-    Scaffold(containerColor = Hue.night, topBar = {
+    Scaffold(containerColor = Color.Transparent, topBar = {
         HuefinTopBar("", nav) {
             Box {
                 IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Sort") }

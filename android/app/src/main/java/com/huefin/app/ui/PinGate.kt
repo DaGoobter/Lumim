@@ -2,7 +2,6 @@ package com.huefin.app.ui
 
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,7 +44,7 @@ private fun PinField(title: String, key: String, onCancel: () -> Unit, submit: (
         onDismissRequest = onCancel,
         title = { Text(title) },
         text = {
-            OutlinedTextField(pin, { v ->
+            HueTextField(pin, { v ->
                 pin = v.filter(Char::isDigit).take(4); wrong = false
                 if (pin.length == 4) { val ok = submit(pin); pin = ""; wrong = !ok }
             }, singleLine = true, isError = wrong,

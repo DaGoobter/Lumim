@@ -28,7 +28,7 @@ fun FormScreen(title: String, nav: NavHostController?, actions: @Composable RowS
                state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
                content: LazyListScope.() -> Unit) {
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar(title, nav, actions) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(LocalHue.current.copy(alpha = 0.16f), Hue.night, Hue.night))), state = state,
+        LazyColumn(Modifier.fillMaxSize().pageColor(LocalHue.current.copy(alpha = 0.16f)), state = state,
             contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
@@ -87,7 +87,7 @@ fun FormDivider() = HorizontalDivider(Modifier.padding(start = 16.dp), color = H
 fun FormField(label: String, value: String, onChange: (String) -> Unit, placeholder: String = "", password: Boolean = false) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = Hue.secondaryText)
-        OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), placeholder = { Text(placeholder) }, singleLine = true, shape = RoundedCornerShape(12.dp),
+        HueTextField(value, onChange, Modifier.fillMaxWidth(), placeholder = { Text(placeholder) }, singleLine = true, shape = RoundedCornerShape(12.dp),
             visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
     }
 }
