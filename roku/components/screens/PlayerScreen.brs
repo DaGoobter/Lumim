@@ -70,6 +70,8 @@ sub init()
     m.started = false
     m.closing = false
     m.forceConvert = false
+    m.audioIndex = invalid
+    m.keepAudio = invalid
     m.diary = []
     m.queue = invalid
     m.queueIndex = 0
@@ -138,6 +140,7 @@ sub onParams()
     p = m.top.params
     m.startTicks = p.startTicks
     if m.startTicks = invalid then m.startTicks = 0
+    m.audioIndex = invalid
     ' The version picked on the title's page, for that title only (not the episodes after it).
     m.versionFor = invalid
     if p.mediaSourceId <> invalid and p.item <> invalid then m.versionFor = { itemId: p.item.Id, sourceId: p.mediaSourceId }
@@ -645,6 +648,8 @@ sub load()
         AllowVideoStreamCopy: true, AllowAudioStreamCopy: true
     }
     if m.versionFor <> invalid and m.versionFor.itemId = m.item.Id then body.MediaSourceId = m.versionFor.sourceId
+    ' The sound track to send when the server converts (a converted stream carries only that one track).
+    if m.audioIndex <> invalid then body.AudioStreamIndex = m.audioIndex
     jfPost("Items/" + m.item.Id + "/PlaybackInfo", { userId: m.global.userId }, body, "info:" + m.item.Id, "onInfo")
 end sub
 
@@ -664,6 +669,18 @@ sub onInfo(e as Object)
     m.src = src
     m.playSessionId = r.json.PlaySessionId
     m.liveStreamId = src.LiveStreamId
+    ' When the server converts, it sends one sound track: the file's default unless we ask. Many files put a dubbed
+    ' track first (e.g. Russian before English), so ask for the remembered track or the Roku's own language instead.
+    willConvert = not (src.SupportsDirectPlay = true and not m.isLive and not m.forceConvert) and src.TranscodingUrl <> invalid
+    if willConvert and not m.isLive and m.audioIndex = invalid
+        pick = preferredServerAudio(src)
+        if pick >= 0 and pick <> currentServerAudio(src)
+            note("asking the server for sound track " + pick.ToStr() + " instead of the file's default")
+            m.audioIndex = pick
+            load()
+            return
+        end if
+    end if
     server = m.global.server
     c = CreateObject("roSGNode", "ContentNode")
     name = m.item.Name
@@ -822,6 +839,9 @@ sub switchTo(it as Object, ticks as Dynamic)
     m.playSessionId = invalid
     m.liveStreamId = invalid
     m.forceConvert = false
+    ' A new title starts with its own sound choice; switching the sound of this one keeps the track just picked.
+    m.audioIndex = m.keepAudio
+    m.keepAudio = invalid
     m.diary = []
     startItem()
 end sub
@@ -1227,7 +1247,7 @@ sub openOptions()
         acts.Push("subs")
     end if
     auds = m.video.availableAudioTracks
-    if auds <> invalid and auds.Count() > 1
+    if (auds <> invalid and auds.Count() > 1) or serverAudios(m.src).Count() > 1
         labels.Push("Sound")
         acts.Push("audio")
     end if
@@ -1317,6 +1337,28 @@ sub onOption()
             k = k + 1
         end for
         showOptionList("Subtitles", labels, acts)
+    else if a = "audio" and m.method = "Transcode" and serverAudios(m.src).Count() > 1
+        ' A converted stream has only one track, so list the file's tracks; picking one restarts the stream with it.
+        labels = []
+        acts = []
+        cur = currentServerAudio(m.src)
+        for each s in serverAudios(m.src)
+            nm = s.DisplayTitle
+            if nm = invalid or nm = "" then nm = s.Language
+            if nm = invalid or nm = "" then nm = "Track " + s.Index.ToStr()
+            if s.Index = cur then nm = "✓ " + nm
+            labels.Push(nm)
+            acts.Push("saud:" + s.Index.ToStr())
+        end for
+        showOptionList("Sound", labels, acts)
+    else if Left(a, 5) = "saud:"
+        idx = Mid(a, 6).ToInt()
+        closeOptions()
+        if idx = currentServerAudio(m.src) then return
+        for each s in serverAudios(m.src)
+            if s.Index = idx then rememberTrack("aud", { lang: s.Language, name: s.DisplayTitle })
+        end for
+        changeServerAudio(idx)
     else if a = "audio"
         labels = []
         acts = []
@@ -1570,11 +1612,27 @@ end function
 sub applyRememberedTracks()
     if m.item = invalid or m.isLive then return
     saved = ParseJson(regRead(trackMemoryKey(), ""))
-    if saved = invalid then return
+    if saved = invalid then saved = {}
     a = saved.aud
+    tracks = m.video.availableAudioTracks
     if a <> invalid
-        k = matchTrack(m.video.availableAudioTracks, a, "Name")
-        if k >= 0 then m.video.audioTrack = m.video.availableAudioTracks[k].Track
+        k = matchTrack(tracks, a, "Name")
+        if k >= 0 then m.video.audioTrack = tracks[k].Track
+    else if tracks <> invalid and tracks.Count() > 1
+        ' Nothing picked for this show yet: if the file starts on a track in another language, use the Roku's language.
+        dev = deviceLang()
+        curLang = ""
+        for each t in tracks
+            if t.Track = m.video.audioTrack then curLang = langKey(t.Language)
+        end for
+        if dev <> "" and curLang <> dev
+            for each t in tracks
+                if langKey(t.Language) = dev
+                    m.video.audioTrack = t.Track
+                    exit for
+                end if
+            end for
+        end if
     end if
     s = saved.sub
     if s <> invalid
@@ -1589,6 +1647,84 @@ sub applyRememberedTracks()
         end if
     end if
 end sub
+
+' ---- Sound tracks the server knows about (used when it converts, since the stream then has just one) ----
+
+function serverAudios(src as Dynamic) as Object
+    out = []
+    if src = invalid or src.MediaStreams = invalid then return out
+    for each s in src.MediaStreams
+        if s.Type = "Audio" and s.Index <> invalid then out.Push(s)
+    end for
+    return out
+end function
+
+' The file track the server is sending (or would send).
+function currentServerAudio(src as Dynamic) as Integer
+    if m.audioIndex <> invalid then return m.audioIndex
+    if src <> invalid and src.DefaultAudioStreamIndex <> invalid then return src.DefaultAudioStreamIndex
+    auds = serverAudios(src)
+    for each s in auds
+        if s.IsDefault = true then return s.Index
+    end for
+    if auds.Count() > 0 then return auds[0].Index
+    return -1
+end function
+
+' The track to ask for: the one picked before for this show or movie, else one in the Roku's language when the
+' file's default is in another language. -1 means keep the server's choice.
+function preferredServerAudio(src as Object) as Integer
+    auds = serverAudios(src)
+    if auds.Count() < 2 then return -1
+    saved = ParseJson(regRead(trackMemoryKey(), ""))
+    if saved <> invalid and saved.aud <> invalid and saved.aud.off <> true
+        want = saved.aud
+        for each s in auds
+            if want.name <> invalid and want.name <> "" and s.DisplayTitle = want.name then return s.Index
+        end for
+        for each s in auds
+            if want.lang <> invalid and want.lang <> "" and langKey(s.Language) = langKey(want.lang) then return s.Index
+        end for
+    end if
+    dev = deviceLang()
+    if dev = "" then return -1
+    cur = currentServerAudio(src)
+    for each s in auds
+        if s.Index = cur and langKey(s.Language) = dev then return -1
+    end for
+    for each s in auds
+        if langKey(s.Language) = dev then return s.Index
+    end for
+    return -1
+end function
+
+' Restart this title where it is, with another sound track from the server.
+sub changeServerAudio(idx as Integer)
+    ticks = m.startTicks
+    if m.started and m.video.position > 1 then ticks = Int(m.video.position) * 10000000&
+    toast("Switching the sound…")
+    m.keepAudio = idx
+    switchTo(m.item, ticks)
+end sub
+
+' The Roku's language (from its locale, e.g. en_US), in the same form as langKey.
+function deviceLang() as String
+    return langKey(CreateObject("roDeviceInfo").GetCurrentLocale())
+end function
+
+' Language codes compared in one form: "en", "eng", "en-US" and "en_US" all give "eng".
+function langKey(code as Dynamic) as String
+    if code = invalid then return ""
+    c = LCase(code)
+    if c = "" or c = "und" then return ""
+    c = c.Split("_")[0]
+    c = c.Split("-")[0]
+    two = { en: "eng", es: "spa", fr: "fre", de: "ger", it: "ita", pt: "por", ru: "rus", uk: "ukr", ja: "jpn", zh: "chi", ko: "kor", nl: "dut", pl: "pol", sv: "swe", ar: "ara", hi: "hin", he: "heb", tr: "tur" }
+    alt = { fra: "fre", deu: "ger", zho: "chi", nld: "dut" }
+    if two.DoesExist(c) then return two[c]
+    if alt.DoesExist(c) then return alt[c]
+    return c
+end function
 
 ' Same name first, then the same language.
 function matchTrack(tracks as Dynamic, want as Object, nameField as String) as Integer
