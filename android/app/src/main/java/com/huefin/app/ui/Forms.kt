@@ -28,8 +28,8 @@ fun FormScreen(title: String, nav: NavHostController?, actions: @Composable RowS
                state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
                content: LazyListScope.() -> Unit) {
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar(title, nav, actions) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().pageColor(LocalHue.current.copy(alpha = 0.16f)), state = state,
-            contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        LazyColumn(Modifier.fillMaxSize().belowBar(pad).pageColor(LocalHue.current.copy(alpha = 0.16f)), state = state,
+            contentPadding = PaddingValues(16.dp, pad.underBar(), 16.dp, 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
 }

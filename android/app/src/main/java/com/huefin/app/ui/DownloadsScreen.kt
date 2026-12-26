@@ -53,8 +53,8 @@ fun DownloadsScreen(nav: NavHostController) {
         }
     }
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar("Downloads", nav) { AccountButton(nav) } }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().pageColor(Hue.mint.copy(alpha = 0.18f)),
-            contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.fillMaxSize().belowBar(pad).pageColor(Hue.mint.copy(alpha = 0.18f)),
+            contentPadding = PaddingValues(16.dp, pad.underBar(), 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Hue.card).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Storage, null, tint = Hue.mint)

@@ -353,8 +353,8 @@ fun MusicLibraryScreen(library: BaseItem, nav: NavHostController) {
     LaunchedEffect(section) { loadMore() }
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar(library.name ?: "Music", nav) }) { pad ->
         LazyVerticalGrid(gridColumns(if (searching) 130 else if (section == MusicSection.Songs) 1000 else if (section == MusicSection.Artists) 110 else 150),
-            Modifier.fillMaxSize().pageColor(Hue.violet.copy(alpha = 0.2f)),
-            contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 24.dp),
+            Modifier.fillMaxSize().belowBar(pad).pageColor(Hue.violet.copy(alpha = 0.2f)),
+            contentPadding = PaddingValues(16.dp, pad.underBar(), 16.dp, 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 HueTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
@@ -556,8 +556,8 @@ fun AlbumScreen(album: BaseItem, nav: NavHostController) {
     }
     val total = tracks.sumOf { it.runTimeTicks ?: 0 }
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar("", nav) }) { pad ->
-        LazyColumn(Modifier.fillMaxSize().pageColor(Hue.violet.copy(alpha = 0.25f), long = true),
-            contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().belowBar(pad).pageColor(Hue.violet.copy(alpha = 0.25f), long = true),
+            contentPadding = PaddingValues(16.dp, pad.underBar(), 16.dp, 24.dp)) {
             item {
                 CollectionHeader(AppState.client?.albumArtURL(album, 700), album.name ?: "", album.artistLine,
                     listOfNotNull(album.productionYear?.toString(), "${tracks.size} songs", if (total > 0) formatTicks(total) else null).joinToString(" · "),
@@ -588,8 +588,8 @@ fun ArtistScreen(artist: BaseItem, nav: NavHostController) {
         top = runCatching { c.browse(mapOf("artistIds" to artist.id, "includeItemTypes" to "Audio", "recursive" to "true", "sortBy" to "PlayCount,SortName", "sortOrder" to "Descending", "limit" to "10")).items }.getOrDefault(emptyList())
     }
     Scaffold(containerColor = Color.Transparent, topBar = { HuefinTopBar("", nav) }) { pad ->
-        LazyVerticalGrid(gridColumns(150), Modifier.fillMaxSize().pageColor(Hue.violet.copy(alpha = 0.25f), long = true),
-            contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 24.dp),
+        LazyVerticalGrid(gridColumns(150), Modifier.fillMaxSize().belowBar(pad).pageColor(Hue.violet.copy(alpha = 0.25f), long = true),
+            contentPadding = PaddingValues(16.dp, pad.underBar(), 16.dp, 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
