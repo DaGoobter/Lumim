@@ -28,7 +28,7 @@ def onto(test, way='DPAD_DOWN', most=25):
     return False
 def says(e, t): return any(t.lower() in ((c.get('text') or '') + (c.get('content-desc') or '')).lower() for c in e.iter('node'))
 bad = []
-sh('wm size 1920x1080; wm density 320; settings put system accelerometer_rotation 0; settings put system user_rotation 0; settings put global window_animation_scale 0; settings put global policy_control immersive.full=*; settings put secure show_ime_with_hard_keyboard 1')
+print(sh('wm size; wm density')); sh('settings put system accelerometer_rotation 0; settings put system user_rotation 0; settings put global window_animation_scale 0; settings put global policy_control immersive.full=*; settings put secure show_ime_with_hard_keyboard 1')
 adb('install', '-r', 'tv.apk'); sh('am start -n com.huefin.app/.MainActivity'); time.sleep(12); shot('sign-in')
 def fill(i, text):
     y = box(boxes()[i])

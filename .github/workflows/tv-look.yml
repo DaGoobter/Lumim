@@ -52,6 +52,7 @@ jobs:
         with:
           api-level: 30
           arch: x86_64
+          profile: tv_1080p
           target: google_apis
           disable-animations: true
           script: python3 scripts/tv-look/look.py
