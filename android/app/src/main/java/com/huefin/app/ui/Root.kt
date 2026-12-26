@@ -163,7 +163,7 @@ private fun MainScaffold(key: String) {
     )
     // TV: the page colour goes edge to edge, and everything on top keeps clear of the sides the TV may cut off.
     val tv = isTv()
-    val tint = if (com.huefin.app.core.Accent.sectionColors) tab.hue else com.huefin.app.core.Accent.color
+    val tint = if (Accent.sectionColors) tab.hue else Accent.color
     Box(if (tv) Modifier.fillMaxSize().background(Hue.night)
         .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint.copy(alpha = 0.2f), Color.Transparent, Color.Transparent)))
         .tvSafeArea() else Modifier.fillMaxSize()) {
