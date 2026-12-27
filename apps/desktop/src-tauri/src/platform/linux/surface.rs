@@ -66,6 +66,13 @@ fn try_install(window: &WebviewWindow) -> HuefinResult<()> {
     area.connect_unrealize(|_| detach());
 
     let overlay = gtk::Overlay::new();
+    // Solid black at the very back. The page turns see-through as soon as the player opens, and without this the
+    // desktop shows through until the first frame is drawn.
+    overlay.connect_draw(|_, cr| {
+        cr.set_source_rgb(0.0, 0.0, 0.0);
+        let _ = cr.paint();
+        glib::Propagation::Proceed
+    });
     vbox.remove(&web_view);
     overlay.add(&area);
     overlay.add_overlay(&web_view);
