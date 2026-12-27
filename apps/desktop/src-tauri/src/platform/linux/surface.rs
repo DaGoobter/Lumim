@@ -212,7 +212,71 @@ fn gl_function(name: &CStr) -> *mut c_void {
 }
 
 unsafe extern "C" fn gl_proc_address(_: *mut c_void, name: *const c_char) -> *mut c_void {
-    gl_function(unsafe { CStr::from_ptr(name) })
+    let name = unsafe { CStr::from_ptr(name) };
+    if name == c"glTexImage2D" && !gl_function(name).is_null() {
+        return tex_image_2d as TexImage2D as *mut c_void;
+    }
+    gl_function(name)
+}
+
+type TexImage2D = unsafe extern "C" fn(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void);
+
+const GL_FLOAT: u32 = 0x1406;
+const GL_RGBA: u32 = 0x1908;
+
+/// Stands in for glTexImage2D to work around an mpv bug that randomly turned the whole picture black.
+///
+/// mpv uploads its scaling weights as a table and doesn't clear the unused slots, so they hold whatever was in
+/// memory. The graphics card blends neighbouring slots (with a weight of 0 for the unused ones), and 0 times
+/// "not a number" or infinity is still "not a number", which then spreads to every pixel.
+unsafe extern "C" fn tex_image_2d(
+    target: u32,
+    level: i32,
+    internal_format: i32,
+    width: i32,
+    height: i32,
+    border: i32,
+    format: u32,
+    kind: u32,
+    pixels: *const c_void,
+) {
+    let real = gl_function(c"glTexImage2D");
+    if real.is_null() {
+        return;
+    }
+    let real = unsafe { std::mem::transmute::<*mut c_void, TexImage2D>(real) };
+    let mut cleaned = Vec::new();
+    let mut data = pixels;
+    // Only mpv's small float tables come through here with data; video frames use other formats and calls.
+    if !pixels.is_null() && kind == GL_FLOAT && format == GL_RGBA && width > 0 && height > 0 {
+        let len = width as usize * height as usize * 4;
+        cleaned.extend_from_slice(unsafe { std::slice::from_raw_parts(pixels.cast::<f32>(), len) });
+        clear_junk(&mut cleaned);
+        data = cleaned.as_ptr().cast();
+    }
+    unsafe {
+        real(
+            target,
+            level,
+            internal_format,
+            width,
+            height,
+            border,
+            format,
+            kind,
+            data,
+        )
+    }
+}
+
+/// Zeroes values that aren't numbers or don't fit the table's 16-bit floats (those would become infinity).
+fn clear_junk(values: &mut [f32]) {
+    const LARGEST_HALF_FLOAT: f32 = 65504.0;
+    for v in values {
+        if !v.is_finite() || v.abs() > LARGEST_HALF_FLOAT {
+            *v = 0.0;
+        }
+    }
 }
 
 /// Runs `job` on the main thread and waits for its answer. If the main thread doesn't get to it in time the job is
@@ -277,3 +341,23 @@ pub fn configure_surface(
 pub fn resize_surface(_window: &WebviewWindow, _width: u32, _height: u32) {}
 
 pub fn hide_surface(_window: &WebviewWindow) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn junk_in_scaling_tables_is_cleared_and_real_weights_are_kept() {
+        let mut v = [
+            1.0,
+            -0.125,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            1e30,
+            0.0,
+        ];
+        clear_junk(&mut v);
+        assert_eq!(v, [1.0, -0.125, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    }
+}
