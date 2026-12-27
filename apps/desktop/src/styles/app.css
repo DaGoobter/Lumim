@@ -231,6 +231,26 @@ dialog::backdrop {
   animation: hf-eclipse-fade-in 260ms ease-out, hf-eclipse-orbit 7.5s linear infinite;
 }
 
+/* Linux (WebKitGTK): the rainbow sweeps round once when you pick something, then rests. Left running it kept
+   the processor busy the whole time the app was open. Glass becomes solid, since blur is redone on every
+   frame of a scroll. */
+.hf-linux .huefin-shell .hf-nav-eclipse::before,
+.hf-linux .huefin-shell .hf-nav-eclipse::after {
+  animation: hf-eclipse-fade-in 260ms ease-out, hf-eclipse-orbit 900ms ease-out 1;
+}
+.hf-linux .huefin-shell .liquid-glass,
+.hf-linux .huefin-shell .liquid-glass-strong,
+.hf-linux .huefin-shell .glass-control,
+.hf-linux .huefin-shell .hf-sidebar-attached,
+.hf-linux dialog::backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.hf-linux .huefin-shell .liquid-glass { background: rgba(18, 20, 27, 0.94); }
+.hf-linux .huefin-shell .liquid-glass-strong { background: rgba(16, 18, 25, 0.97); }
+.hf-linux .huefin-shell .glass-control { background: rgba(38, 41, 51, 0.82); }
+.hf-linux .huefin-shell .glass-control:hover { background: rgba(56, 60, 72, 0.88); }
+
 .hf-page-pad {
   padding-left: 36px;
   padding-right: 36px;
