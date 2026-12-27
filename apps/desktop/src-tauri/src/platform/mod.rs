@@ -105,7 +105,7 @@ pub fn ensure_video_backdrop(window: &WebviewWindow) {
     }
     #[cfg(not(windows))]
     {
-        let _ = window;
+        linux::surface::install(window);
     }
 }
 

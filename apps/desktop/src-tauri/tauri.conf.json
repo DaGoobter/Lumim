@@ -42,6 +42,11 @@
     ],
     "resources": [
       "resources/licenses/*"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "depends": ["libmpv2 | libmpv1"]
+      }
+    }
   }
 }

@@ -18,7 +18,7 @@ use crate::media::subtitle_style::SubtitleStyleSettings;
 use crate::media::track_prefs::{self, TrackInfo};
 use crate::player::mpv_ffi::{
     MPV_END_FILE_REASON_EOF, MPV_EVENT_END_FILE, MPV_EVENT_FILE_LOADED, MPV_EVENT_NONE,
-    MPV_EVENT_PLAYBACK_RESTART, MPV_EVENT_VIDEO_RECONFIG, MpvInstance, MpvLibrary,
+    MPV_EVENT_PLAYBACK_RESTART, MPV_EVENT_VIDEO_RECONFIG, MpvInstance, MpvLibrary, MpvRenderTarget,
 };
 use crate::state::prefs::{PrefsStore, keys};
 
@@ -44,6 +44,13 @@ impl AwakeGuard for NoopAwakeGuard {
 pub trait VideoSurfaceHost: Send + Sync {
     fn attach_swapchain(&self, swapchain_ptr: usize);
     fn detach_swapchain(&self);
+    /// Linux: draw this mpv instance's video inside the app's window, underneath the app's own controls.
+    /// Returns what to run before the instance is destroyed. Called after mpv starts and before a file loads.
+    fn attach_render(&self, _target: MpvRenderTarget) -> HuefinResult<Box<dyn FnOnce() + Send>> {
+        Err(HuefinError::Engine(
+            "drawing video in the app's window isn't available here".into(),
+        ))
+    }
 }
 
 pub struct NoopVideoSurfaceHost;
@@ -66,6 +73,9 @@ pub struct VideoSurfaceConfig {
     /// Play in mpv's own window: set for every video when the app itself runs natively on Wayland, and
     /// worked out per video from `hdr_own_window` otherwise.
     pub own_window: bool,
+    /// Linux: the app draws the video itself (`VideoSurfaceHost::attach_render`), so the app's controls sit on
+    /// top of it. An mpv window embedded with `wid` always covers them.
+    pub app_draws_video: bool,
 }
 
 /// True for HDR10, HDR10+, HLG and Dolby Vision (Jellyfin's VideoRange / VideoRangeType values).
@@ -219,6 +229,7 @@ impl VideoController {
                 height: 0,
                 hdr_own_window: false,
                 own_window: false,
+                app_draws_video: false,
             }),
             surface_host: std::sync::RwLock::new(Arc::new(NoopVideoSurfaceHost)),
             attached_swapchain: AtomicUsize::new(0),
@@ -264,7 +275,13 @@ impl VideoController {
     }
 
     pub fn resize_surface_sync(&self, width: u32, height: u32) {
-        if width == 0 || height == 0 || self.active_fallback_mode.load(Ordering::Relaxed) {
+        // Only the Windows player needs telling. (On Linux this runs on the thread that draws the video, which must
+        // never wait for the player's lock.)
+        if !cfg!(windows)
+            || width == 0
+            || height == 0
+            || self.active_fallback_mode.load(Ordering::Relaxed)
+        {
             return;
         }
         if let Ok(guard) = self.mpv.lock()
@@ -788,18 +805,21 @@ impl VideoController {
         surface.own_window = surface.own_window || (surface.hdr_own_window && hdr);
         if surface.own_window {
             surface.wid = None;
+            surface.app_draws_video = false;
         }
         let sub_style = SubtitleStyleSettings::load(&self.prefs);
         let shader_dir = self.shader_cache_dir.lock().ok().and_then(|g| g.clone());
-        let opts = build_video_mpv_options(
-            &surface,
-            night,
-            pass,
-            &sub_style,
-            &quality_preset,
-            deband,
-            shader_dir.as_deref(),
-        );
+        let build_opts = |surface: &VideoSurfaceConfig| {
+            build_video_mpv_options(
+                surface,
+                night,
+                pass,
+                &sub_style,
+                &quality_preset,
+                deband,
+                shader_dir.as_deref(),
+            )
+        };
         let log_path = self.mpv_log_path.lock().ok().and_then(|g| g.clone());
 
         let prev_fallback = self.active_fallback_mode.load(Ordering::Relaxed);
@@ -817,19 +837,40 @@ impl VideoController {
                 *guard = None;
             }
             if guard.is_none() {
-                let lib = MpvLibrary::try_load()?;
-                let inst = MpvInstance::create(lib)?;
-                if let Some(lp) = log_path.as_ref() {
-                    let _ = inst.set_option_string("log-file", &lp.to_string_lossy());
-                    let _ = inst.set_option_string("msg-level", "all=warn,vo=v");
+                let start = |surface: &VideoSurfaceConfig| -> HuefinResult<MpvInstance> {
+                    let inst = MpvInstance::create(MpvLibrary::try_load()?)?;
+                    if let Some(lp) = log_path.as_ref() {
+                        let _ = inst.set_option_string("log-file", &lp.to_string_lossy());
+                        let _ = inst.set_option_string("msg-level", "all=warn,vo=v");
+                    }
+                    for (k, v) in &build_opts(surface) {
+                        let _ = inst.set_option_string(k, v);
+                    }
+                    if start_secs > 0.5 {
+                        let _ = inst.set_option_string("start", &format!("{start_secs:.3}"));
+                    }
+                    inst.initialize()?;
+                    Ok(inst)
+                };
+                let mut inst = start(&surface)?;
+                if surface.app_draws_video {
+                    let attached = self
+                        .surface_host
+                        .read()
+                        .map_err(|_| HuefinError::Engine("video surface unavailable".into()))
+                        .and_then(|host| host.attach_render(inst.render_target()));
+                    match attached {
+                        Ok(teardown) => inst.set_render_teardown(teardown),
+                        Err(e) => {
+                            // Without OpenGL the video plays in mpv's own window, which has its own controls.
+                            tracing::warn!("Playing in a separate window: {e}");
+                            drop(inst);
+                            surface.app_draws_video = false;
+                            surface.own_window = true;
+                            inst = start(&surface)?;
+                        }
+                    }
                 }
-                for (k, v) in &opts {
-                    let _ = inst.set_option_string(k, v);
-                }
-                if start_secs > 0.5 {
-                    let _ = inst.set_option_string("start", &format!("{start_secs:.3}"));
-                }
-                inst.initialize()?;
                 self.active_fallback_mode
                     .store(surface.use_child_hwnd_fallback, Ordering::Relaxed);
                 self.active_own_window
@@ -1880,8 +1921,10 @@ pub fn build_video_mpv_options(
         // Wayland, telling the compositor the video is HDR (target-colorspace-hint) so the screen switches mode.
         // The app's controls can't sit on top of another window, so mpv's own on-screen controls are used.
         opts.push(("hwdec".into(), "auto-safe".into()));
-        opts.push(("gpu-api".into(), "vulkan".into()));
-        opts.push(("gpu-context".into(), "waylandvk".into()));
+        if surface.hdr_own_window {
+            opts.push(("gpu-api".into(), "vulkan".into()));
+            opts.push(("gpu-context".into(), "waylandvk".into()));
+        }
         opts.push(("force-window".into(), "no".into()));
         opts.push(("fullscreen".into(), "yes".into()));
         opts.push(("title".into(), "Huefin".into()));
@@ -1892,6 +1935,10 @@ pub fn build_video_mpv_options(
         opts.push(("input-cursor".into(), "yes".into()));
         opts.push(("input-cursor-passthrough".into(), "no".into()));
         opts.push(("cursor-autohide".into(), "1000".into()));
+    } else if surface.app_draws_video {
+        opts.push(("vo".into(), "libmpv".into()));
+        opts.push(("hwdec".into(), "auto-safe".into()));
+        opts.push(("force-window".into(), "no".into()));
     } else {
         opts.push(("hwdec".into(), "auto-safe".into()));
         if let Some(wid) = surface.wid {
@@ -2072,6 +2119,30 @@ mod tests {
         }
         for r in [None, Some(""), Some("SDR"), Some("sdr"), Some("Unknown")] {
             assert!(!is_hdr_range(r), "{r:?}");
+        }
+    }
+
+    #[test]
+    fn app_draws_video_under_its_controls_on_linux() {
+        let surf = VideoSurfaceConfig {
+            width: 1920,
+            height: 1080,
+            app_draws_video: true,
+            ..Default::default()
+        };
+        let style = SubtitleStyleSettings::default();
+        let opts = build_video_mpv_options(&surf, false, false, &style, "high", false, None);
+        let last = |k: &str| {
+            opts.iter()
+                .rev()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
+        if !cfg!(windows) {
+            assert_eq!(last("vo"), Some("libmpv"));
+            assert_eq!(last("force-window"), Some("no"));
+            assert_eq!(last("wid"), None);
+            assert_eq!(last("osc"), Some("no"));
         }
     }
 

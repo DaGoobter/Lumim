@@ -1654,7 +1654,9 @@ name = "huefin-desktop"
 version = "0.4.9"
 dependencies = [
  "base64 0.23.1",
+ "gtk",
  "huefin-core",
+ "libloading",
  "raw-window-handle",
  "reqwest",
  "serde",

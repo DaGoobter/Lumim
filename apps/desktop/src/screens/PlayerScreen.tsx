@@ -327,7 +327,8 @@ export function PlayerScreen({
         const nextMuted = !player?.muted;
         ipc.playerToggleMute();
         showVolumeHud(nextMuted ? 'Muted' : `Volume ${player?.volume ?? 100}%`);
-      } else if (e.key === 'Escape') {
+      } else if (e.key === 'Escape' || e.key === 'Backspace') {
+        // Backspace too: some laptops (Touch Bar MacBooks on Linux) have no working Esc key.
         e.preventDefault();
         if (popover) {
           setPopover(null);
