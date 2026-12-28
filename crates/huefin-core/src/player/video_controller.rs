@@ -810,7 +810,7 @@ impl VideoController {
         let sub_style = SubtitleStyleSettings::load(&self.prefs);
         let shader_dir = self.shader_cache_dir.lock().ok().and_then(|g| g.clone());
         let build_opts = |surface: &VideoSurfaceConfig| {
-            build_video_mpv_options(
+            let mut opts = build_video_mpv_options(
                 surface,
                 night,
                 pass,
@@ -818,7 +818,11 @@ impl VideoController {
                 &quality_preset,
                 deband,
                 shader_dir.as_deref(),
-            )
+            );
+            if quality_preset != "standard" && running_on_battery() {
+                use_battery_scaling(&mut opts);
+            }
+            opts
         };
         let log_path = self.mpv_log_path.lock().ok().and_then(|g| g.clone());
 
@@ -1185,6 +1189,11 @@ impl VideoController {
                 mpv.set_property_string("correct-downscaling", "no");
                 mpv.set_property_string("linear-downscaling", "no");
                 mpv.set_property_string("sigmoid-upscaling", "no");
+            }
+            if preset != "standard" && running_on_battery() {
+                for (k, v) in BATTERY_SCALING {
+                    mpv.set_property_string(k, v);
+                }
             }
             if deband {
                 mpv.set_property_string("deband", "yes");
@@ -1820,6 +1829,43 @@ fn read_mpv_telemetry(mpv: &MpvInstance) -> MpvTelemetry {
     }
 }
 
+/// Scaling used instead of the "high" preset while a Linux laptop runs on its battery. `ewa_lanczossharp` keeps
+/// a built-in graphics chip busy the whole film; spline36 stays sharp for a fraction of the work.
+const BATTERY_SCALING: [(&str, &str); 5] = [
+    ("scale", "spline36"),
+    ("cscale", "bilinear"),
+    ("dscale", "mitchell"),
+    ("linear-downscaling", "no"),
+    ("sigmoid-upscaling", "no"),
+];
+
+/// True when this is a Linux laptop that isn't plugged in.
+fn running_on_battery() -> bool {
+    cfg!(target_os = "linux") && battery_in_use(std::path::Path::new("/sys/class/power_supply"))
+}
+
+fn battery_in_use(supplies: &std::path::Path) -> bool {
+    let read = |dir: &std::path::Path, name: &str| {
+        std::fs::read_to_string(dir.join(name)).unwrap_or_default()
+    };
+    std::fs::read_dir(supplies).is_ok_and(|dirs| {
+        dirs.flatten().map(|d| d.path()).any(|d| {
+            // "Device" batteries belong to mice and headphones, not the laptop.
+            read(&d, "type").trim() == "Battery"
+                && read(&d, "scope").trim() != "Device"
+                && read(&d, "status").trim() == "Discharging"
+        })
+    })
+}
+
+fn use_battery_scaling(opts: &mut [(String, String)]) {
+    for (k, v) in opts.iter_mut() {
+        if let Some((_, light)) = BATTERY_SCALING.iter().find(|(name, _)| name == k) {
+            *v = (*light).to_string();
+        }
+    }
+}
+
 pub fn build_video_mpv_options(
     surface: &VideoSurfaceConfig,
     night_mode: bool,
@@ -2054,6 +2100,50 @@ fn pick_initial_tracks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn battery_scaling_replaces_the_heavy_filters_only() {
+        let surf = VideoSurfaceConfig::default();
+        let style = SubtitleStyleSettings::default();
+        let before = build_video_mpv_options(&surf, false, false, &style, "high", false, None);
+        let mut after = before.clone();
+        use_battery_scaling(&mut after);
+        assert_eq!(before.len(), after.len());
+        for ((k, old), (_, new)) in before.iter().zip(&after) {
+            match BATTERY_SCALING.iter().find(|(name, _)| name == k) {
+                Some((_, light)) => assert_eq!(new, light),
+                None => assert_eq!(old, new),
+            }
+        }
+        assert!(after.contains(&("scale".into(), "spline36".into())));
+    }
+
+    #[test]
+    fn only_a_discharging_laptop_battery_counts() {
+        let root = std::env::temp_dir().join(format!("huefin-power-{}", std::process::id()));
+        let add = |name: &str, files: &[(&str, &str)]| {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            for (file, text) in files {
+                std::fs::write(dir.join(file), text).unwrap();
+            }
+        };
+        assert!(!battery_in_use(&root));
+        add("AC0", &[("type", "Mains\n")]);
+        add(
+            "mouse",
+            &[
+                ("type", "Battery\n"),
+                ("scope", "Device\n"),
+                ("status", "Discharging\n"),
+            ],
+        );
+        add("BAT0", &[("type", "Battery\n"), ("status", "Charging\n")]);
+        assert!(!battery_in_use(&root));
+        add("BAT0", &[("status", "Discharging\n")]);
+        assert!(battery_in_use(&root));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn configures_hdr_and_night_mode_and_passthrough_options() {
