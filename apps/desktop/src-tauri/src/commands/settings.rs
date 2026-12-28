@@ -56,10 +56,7 @@ pub async fn get_all_settings(
         night_mode: core.prefs.bool(keys::NIGHT_MODE, false),
         passthrough: core.prefs.bool(keys::PASSTHROUGH, false),
         problem_reports: core.prefs.string(keys::PROBLEM_REPORTS).as_deref() != Some("off"),
-        track_audio_lang: core
-            .prefs
-            .string(keys::TRACK_AUDIO_LANG)
-            .unwrap_or_default(),
+        track_audio_lang: huefin_core::media::track_prefs::audio_language(&core.prefs),
         track_sub_lang: core
             .prefs
             .string(keys::TRACK_SUB_LANG)

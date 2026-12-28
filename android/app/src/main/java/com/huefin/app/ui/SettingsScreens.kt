@@ -169,7 +169,7 @@ fun SettingsScreen(nav: NavHostController) {
         }
         item {
             FormSection("Audio & Subtitles", "Your defaults for everything you watch. Change them for one show in the player and Huefin remembers it.") {
-                FormPicker("Audio language", TrackPrefs.audioLanguage, listOf("" to "File default") + TrackPrefs.languages) { TrackPrefs.audioLanguage = it; tick++; com.huefin.app.core.TrackPrefsSync.push() }
+                FormPicker("Audio language", TrackPrefs.audioLanguage, TrackPrefs.languages) { TrackPrefs.audioLanguage = it; tick++; com.huefin.app.core.TrackPrefsSync.push() }
                 FormDivider()
                 FormPicker("Subtitles", TrackPrefs.subtitleMode, SubtitleMode.entries.map { it to it.label }) { TrackPrefs.subtitleMode = it; tick++; com.huefin.app.core.TrackPrefsSync.push() }
                 FormDivider()

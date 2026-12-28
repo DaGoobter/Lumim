@@ -62,14 +62,16 @@ enum Languages {
 
 /// The user's default track choices, applied automatically when playback starts.
 struct TrackPreferences: Codable, Equatable {
-    /// "" = keep the file's default audio track.
-    var audioLanguage: String = ""
+    /// The audio language to start with. English unless another one is chosen: many files put a dub first
+    /// (Polish, Russian…), and an account with no language saved used to start on it.
+    var audioLanguage: String = "eng"
     var subtitleLanguage: String = "eng"
     var subtitleMode: SubtitleMode = .forced
 
     static func load() -> TrackPreferences {
         guard let data = UserDefaults.standard.data(forKey: "lumen.trackPrefs"),
-              let prefs = try? JSONDecoder().decode(TrackPreferences.self, from: data) else { return TrackPreferences() }
+              var prefs = try? JSONDecoder().decode(TrackPreferences.self, from: data) else { return TrackPreferences() }
+        if prefs.audioLanguage.isEmpty { prefs.audioLanguage = "eng" }   // saved by older builds as "file default"
         return prefs
     }
 
@@ -203,7 +205,7 @@ enum TrackPrefsSync {
         let mode = toServer.first { $0.value == (cfg["SubtitleMode"] as? String) }?.key
         guard audio != nil || sub != nil || mode != nil else { return nil }
         var p = TrackPreferences.load()
-        p.audioLanguage = audio ?? ""
+        p.audioLanguage = audio ?? "eng"
         if let sub { p.subtitleLanguage = sub }
         if let mode { p.subtitleMode = mode }
         return p

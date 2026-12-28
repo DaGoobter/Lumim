@@ -170,13 +170,22 @@ fn norm_label(s: &str) -> String {
         .to_string()
 }
 
+/// The audio language to start with. Nothing chosen (or the account has none) means English, so a file
+/// whose first sound track is a dub (Polish, Russian…) still starts in English.
+pub fn audio_language(prefs: &PrefsStore) -> String {
+    prefs
+        .string(keys::TRACK_AUDIO_LANG)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "eng".into())
+}
+
 pub fn choose_tracks(
     prefs: &PrefsStore,
     audio: &[TrackInfo],
     subs: &[TrackInfo],
     series_id: Option<&str>,
 ) -> (Option<String>, Option<String>) {
-    let audio_lang = prefs.string(keys::TRACK_AUDIO_LANG).unwrap_or_default();
+    let audio_lang = audio_language(prefs);
     let sub_lang = prefs
         .string(keys::TRACK_SUB_LANG)
         .unwrap_or_else(|| "eng".into());
@@ -300,5 +309,31 @@ mod tests {
         remember_subtitle(&prefs, Some("show1"), None);
         let (_a2, s2) = choose_tracks(&prefs, &audio, &subs, Some("show1"));
         assert_eq!(s2, None);
+    }
+
+    #[test]
+    fn english_by_default_when_first_track_is_a_dub() {
+        let db = Arc::new(SqliteStore::open_in_memory().unwrap());
+        let prefs = PrefsStore::new(db);
+        let audio = vec![
+            TrackInfo {
+                id: "1".into(),
+                label: "Polish · AC3".into(),
+                selected: true,
+                language: Some("pol".into()),
+            },
+            TrackInfo {
+                id: "2".into(),
+                label: "English · AAC".into(),
+                selected: false,
+                language: Some("eng".into()),
+            },
+        ];
+        let (a, _s) = choose_tracks(&prefs, &audio, &[], None);
+        assert_eq!(a.as_deref(), Some("2"));
+        // An account with no language saved still means English.
+        prefs.set_string(keys::TRACK_AUDIO_LANG, Some("")).unwrap();
+        let (a2, _s2) = choose_tracks(&prefs, &audio, &[], None);
+        assert_eq!(a2.as_deref(), Some("2"));
     }
 }

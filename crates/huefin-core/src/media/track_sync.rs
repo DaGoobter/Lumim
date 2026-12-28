@@ -75,7 +75,7 @@ pub async fn push(client: &JellyfinClient, prefs: &PrefsStore) {
         return;
     };
 
-    let audio_lang = prefs.string(keys::TRACK_AUDIO_LANG).unwrap_or_default();
+    let audio_lang = track_prefs::audio_language(prefs);
     let sub_lang = prefs
         .string(keys::TRACK_SUB_LANG)
         .unwrap_or_else(|| "eng".into());

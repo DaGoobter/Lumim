@@ -19,7 +19,8 @@ object TrackPrefs {
         "fin" to setOf("fi"), "pol" to setOf("pl"), "tur" to setOf("tr"), "gre" to setOf("ell", "el"), "heb" to setOf("he", "iw"), "tha" to setOf("th"),
         "vie" to setOf("vi"), "ind" to setOf("id", "in"), "tgl" to setOf("fil", "tl"))
 
-    var audioLanguage: String get() = Prefs.string("track.audioLanguage") ?: ""; set(v) = Prefs.set("track.audioLanguage", v)
+    /** English unless another language is chosen: many files put a dub first (Polish, Russian…). */
+    var audioLanguage: String get() = Prefs.string("track.audioLanguage")?.ifBlank { null } ?: "eng"; set(v) = Prefs.set("track.audioLanguage", v)
     var subtitleLanguage: String get() = Prefs.string("track.subtitleLanguage") ?: "eng"; set(v) = Prefs.set("track.subtitleLanguage", v)
     var subtitleMode: SubtitleMode get() = SubtitleMode.entries.firstOrNull { it.key == Prefs.string("track.subtitleMode") } ?: SubtitleMode.Forced
         set(v) = Prefs.set("track.subtitleMode", v.key)

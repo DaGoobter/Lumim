@@ -277,7 +277,6 @@ struct SettingsView: View {
 
             Section {
                 Picker("Audio language", selection: $app.trackPrefs.audioLanguage) {
-                    Text("File default").tag("")
                     ForEach(Languages.all, id: \.code) { Text($0.name).tag($0.code) }
                 }
                 Picker("Subtitles", selection: $app.trackPrefs.subtitleMode) {

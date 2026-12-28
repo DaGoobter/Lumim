@@ -757,7 +757,6 @@ struct TVSettingsView: View {
             }
             Section {
                 Picker("Audio language", selection: Binding(get: { app.trackPrefs.audioLanguage }, set: { app.trackPrefs.audioLanguage = $0 })) {
-                    Text("File default").tag("")
                     ForEach(Languages.all, id: \.code) { Text($0.name).tag($0.code) }
                 }
                 .pickerStyle(.menu)
