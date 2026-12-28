@@ -557,6 +557,10 @@ struct ItemRouter: View {
             ArtistView(artist: item)
         case "CollectionFolder", "Folder", "BoxSet", "UserView", "Playlist":
             LibraryGridView(parent: item)
+        case "Season" where item.seriesId != nil:
+            // A season (e.g. "Season 1" on Home's Latest row) opens its show's page on that season, not a page
+            // whose Play button would ask the server to play the season itself.
+            ItemDetailView(itemId: item.seriesId ?? item.id, preview: nil, startSeason: item.id)
         default:
             ItemDetailView(itemId: item.id, preview: item)
         }

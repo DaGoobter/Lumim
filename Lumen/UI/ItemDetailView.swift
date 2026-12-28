@@ -11,6 +11,8 @@ struct ItemDetailView: View {
 
     let itemId: String
     let preview: BaseItem?
+    /// Open a show's page on this season (a Season tapped on Home or in Search opens its show here).
+    var startSeason: String? = nil
 
     @State private var item: BaseItem?
     @State private var seasons: [BaseItem] = []
@@ -377,6 +379,14 @@ struct ItemDetailView: View {
     }
 
     private func play(_ it: BaseItem) async {
+        // A season is not a video: the server answers 500 if asked to play one. Start its next unwatched episode.
+        if it.type == "Season" {
+            guard let client = app.client, let seriesId = it.seriesId else { return }
+            let eps = (try? await client.episodes(seriesId: seriesId, seasonId: it.id)) ?? []
+            let next = eps.first { $0.progress != nil } ?? eps.first { $0.userData?.played != true } ?? eps.first
+            if let next { playRequest = PlaybackRequest(item: next, startTicks: next.resumeTicks) }
+            return
+        }
         if it.isSeries {
             guard let client = app.client else { return }
             let next = await client.firstEpisode(seriesId: it.id) ?? episodes.first
@@ -429,6 +439,9 @@ struct ItemDetailView: View {
             }
             if full.isSeries {
                 seasons = (try? await client.seasons(seriesId: full.id)) ?? []
+                if selectedSeason == nil, let startSeason, seasons.contains(where: { $0.id == startSeason }) {
+                    selectedSeason = startSeason
+                }
                 if selectedSeason == nil {
                     let next = try? await client.nextUp(seriesId: full.id).first
                     selectedSeason = next?.seasonId ?? seasons.first?.id
