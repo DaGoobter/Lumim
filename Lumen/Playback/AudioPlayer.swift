@@ -59,7 +59,25 @@ final class AudioPlayer {
     var isAudiobook: Bool { current?.isAudiobook == true }
     var hasNext: Bool { index + 1 < queue.count || station != nil || (repeatMode == .all && !queue.isEmpty) }
 
-    @ObservationIgnored private let player = AVPlayer()
+    /// A queue player, so the next song can be loaded before this one ends and follow it without a pause.
+    @ObservationIgnored private let player = AVQueuePlayer()
+    /// The player item of the song in `current` (the queue player moves on to the next one by itself).
+    @ObservationIgnored private var activeItem: AVPlayerItem?
+    /// The next song, already loaded behind the current one.
+    @ObservationIgnored private var preloaded: Preloaded?
+
+    private struct Built {
+        let playerItem: AVPlayerItem
+        let streaming: Bool
+        let saved: Bool
+        let quality: MusicQuality?
+        let file: URL?
+    }
+
+    private struct Preloaded {
+        let built: Built
+        let entryId: UUID
+    }
     @ObservationIgnored private var client: JellyfinClient?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
@@ -84,6 +102,9 @@ final class AudioPlayer {
 
     private init() {
         player.automaticallyWaitsToMinimizeStalling = true
+        // Stop at the end of a song, like a plain player, unless the next one is loaded behind it (then it moves on
+        // by itself, with no pause in between).
+        player.actionAtItemEnd = .pause
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
                                                       queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
@@ -92,16 +113,15 @@ final class AudioPlayer {
                                                              object: nil, queue: .main) { [weak self] note in
             let item = note.object as? AVPlayerItem
             Task { @MainActor [weak self] in
-                guard let self, item === self.player.currentItem else { return }
-                await self.report(stopped: true)
-                await self.advance()
+                guard let self, let item, item === self.activeItem else { return }
+                await self.songEnded(item)
             }
         }
         NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification,
                                                object: nil, queue: .main) { [weak self] note in
             let item = note.object as? AVPlayerItem
             Task { @MainActor [weak self] in
-                guard let self, item === self.player.currentItem else { return }
+                guard let self, let item, item === self.activeItem else { return }
                 self.recover()
             }
         }
@@ -118,6 +138,7 @@ final class AudioPlayer {
 
     func setDJVoice(_ on: Bool) {
         djVoiceEnabled = on
+        dropPreloaded()
         UserDefaults.standard.set(on, forKey: "lumen.djVoice")
     }
 
@@ -232,6 +253,7 @@ final class AudioPlayer {
         case .all: repeatMode = .one
         case .one: repeatMode = .off
         }
+        dropPreloaded()
     }
 
     func isFavorite(_ item: BaseItem) -> Bool { favoriteOverrides[item.id] ?? item.userData?.isFavorite ?? false }
@@ -305,7 +327,9 @@ final class AudioPlayer {
         retryTask = nil
         connectionNote = nil
         player.pause()
-        player.replaceCurrentItem(with: nil)
+        preloaded = nil
+        activeItem = nil
+        player.removeAllItems()
         queue = []
         index = 0
         station = nil
@@ -357,48 +381,66 @@ final class AudioPlayer {
         queue.append(contentsOf: more)
     }
 
-    /// Starts the current queue entry. `resume` picks the song back up after a connection problem (same spot,
-    /// no DJ, no new "started playing" report).
-    private func loadCurrent(startAt seconds: Double, allowIntro: Bool = true, resume: Bool = false) {
-        guard queue.indices.contains(index) else { return }
-        let entry = queue[index]
-        let item = entry.item
-        playedIds.insert(item.id)
-        retryTask?.cancel()
-        retryTask = nil
-        stallStart = nil
+    /// The player item for a song: a downloaded file, a copy saved ahead, or a stream at the quality for right now.
+    private func makeItem(for item: BaseItem) -> Built? {
         let net = MusicStreaming.shared
         let asset: AVURLAsset
-        currentFile = nil
+        let built: (streaming: Bool, saved: Bool, quality: MusicQuality?, file: URL?)
         if let local = DownloadManager.shared.localFile(for: item.id) {
             asset = AVURLAsset(url: local)                       // downloaded: plays offline
-            streaming = false
-            playingSaved = true
-            playingQuality = nil
+            built = (false, true, nil, nil)
         } else if !item.isAudiobook, let saved = MusicCache.shared.playable(item.id) {
             asset = AVURLAsset(url: saved.url)                   // saved ahead of time: no signal needed
-            currentFile = saved.url
-            streaming = false
-            playingSaved = true
-            playingQuality = saved.quality == .lossless ? nil : saved.quality
+            built = (false, true, saved.quality == .lossless ? nil : saved.quality, saved.url)
         } else if let client {
             // Audiobooks stay untouched (long files, exact resume points); music follows the quality settings.
             let quality: MusicQuality = item.isAudiobook ? .lossless : net.quality
             asset = AVURLAsset(url: net.streamURL(client: client, itemId: item.id, quality: quality), options: [
                 "AVURLAssetHTTPHeaderFieldsKey": ["Authorization": client.authorizationHeader],
             ])
-            streaming = true
-            playingSaved = false
-            playingQuality = quality == .lossless ? nil : quality
+            built = (true, false, quality == .lossless ? nil : quality, nil)
         } else {
-            return
+            return nil
         }
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.audioTimePitchAlgorithm = .timeDomain   // natural voice at 1.5×/2×
         // Hold more music in memory on the go, so short dead zones pass unnoticed.
         playerItem.preferredForwardBufferDuration = (net.onCellular || net.awayFromHome) ? 60 : 0
-        player.replaceCurrentItem(with: playerItem)
+        return Built(playerItem: playerItem, streaming: built.streaming, saved: built.saved,
+                     quality: built.quality, file: built.file)
+    }
+
+    private func use(_ built: Built) {
+        activeItem = built.playerItem
+        streaming = built.streaming
+        playingSaved = built.saved
+        playingQuality = built.quality
+        currentFile = built.file
+    }
+
+    /// Starts the current queue entry. `resume` picks the song back up after a connection problem (same spot,
+    /// no DJ, no new "started playing" report).
+    private func loadCurrent(startAt seconds: Double, allowIntro: Bool = true, resume: Bool = false) {
+        guard queue.indices.contains(index) else { return }
+        let entry = queue[index]
+        playedIds.insert(entry.item.id)
+        retryTask?.cancel()
+        retryTask = nil
+        stallStart = nil
+        guard let built = makeItem(for: entry.item) else { return }
+        preloaded = nil
+        player.actionAtItemEnd = .pause
+        player.removeAllItems()
+        player.insert(built.playerItem, after: nil)
+        use(built)
         if seconds > 1 { player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
+        started(entry, at: seconds, allowIntro: allowIntro, resume: resume)
+    }
+
+    /// The song in `queue[index]` is now in the player: show it, report it, save ahead, DJ intro.
+    private func started(_ entry: QueueEntry, at seconds: Double, allowIntro: Bool, resume: Bool) {
+        let item = entry.item
+        let net = MusicStreaming.shared
         currentTime = seconds
         prepareAhead()
         if resume {
@@ -441,6 +483,57 @@ final class AudioPlayer {
         }
         tick()
         Task { await refillIfNeeded() }
+    }
+
+    // MARK: One song into the next
+
+    /// A song played to its end. If the next one was already loaded behind it, it's playing now: just catch up.
+    private func songEnded(_ ended: AVPlayerItem) async {
+        player.actionAtItemEnd = .pause
+        let endedItem = current
+        let endedAt = endedItem?.runTimeTicks.map { Double($0) / 10_000_000 } ?? duration
+        if let p = preloaded, queue.indices.contains(index + 1), queue[index + 1].id == p.entryId,
+           player.currentItem === p.built.playerItem, repeatMode != .one {
+            preloaded = nil
+            index += 1
+            let entry = queue[index]
+            playedIds.insert(entry.item.id)
+            retryTask?.cancel()
+            retryTask = nil
+            stallStart = nil
+            use(p.built)
+            if let endedItem { Task { await report(stopped: true, item: endedItem, position: endedAt) } }
+            started(entry, at: 0, allowIntro: false, resume: false)
+            return
+        }
+        dropPreloaded()
+        await report(stopped: true)
+        await advance()
+    }
+
+    /// Near the end of a song, load the next one behind it so it follows without a pause. (Not earlier: on a slow
+    /// connection that would take bandwidth from the song playing now.) Songs with a DJ intro start the usual way.
+    private func preloadNextIfNeeded() {
+        if let p = preloaded, !(queue.indices.contains(index + 1) && queue[index + 1].id == p.entryId) {
+            dropPreloaded()   // the queue changed: what's loaded isn't next anymore
+        }
+        guard preloaded == nil, let active = activeItem, player.currentItem === active, retryTask == nil,
+              repeatMode != .one, !isAudiobook, player.timeControlStatus == .playing,
+              duration > 0, duration - currentTime <= 20,
+              queue.indices.contains(index + 1) else { return }
+        let entry = queue[index + 1]
+        guard !entry.item.isAudiobook, !(djVoiceEnabled && entry.intro != nil),
+              let built = makeItem(for: entry.item) else { return }
+        player.insert(built.playerItem, after: active)
+        preloaded = Preloaded(built: built, entryId: entry.id)
+        player.actionAtItemEnd = .advance
+    }
+
+    private func dropPreloaded() {
+        guard let p = preloaded else { return }
+        preloaded = nil
+        player.actionAtItemEnd = .pause
+        player.remove(p.built.playerItem)
     }
 
     // MARK: Bad signal
@@ -486,13 +579,13 @@ final class AudioPlayer {
         let net = MusicStreaming.shared
         let spot = currentTime
         // A saved copy that won't play (a format this device can't handle): drop it and stream instead.
-        if let file = currentFile, player.currentItem?.status == .failed {
+        if let file = currentFile, activeItem?.status == .failed {
             MusicCache.shared.discard(file)
             loadCurrent(startAt: spot, allowIntro: false, resume: true)
             return
         }
         // A converted stream the server couldn't send as HLS: use a plain stream from now on.
-        if streaming, playingQuality != nil, player.currentItem?.status == .failed, net.isOnline, net.hlsWorks {
+        if streaming, playingQuality != nil, activeItem?.status == .failed, net.isOnline, net.hlsWorks {
             net.hlsWorks = false
             loadCurrent(startAt: spot, allowIntro: false, resume: true)
             return
@@ -552,7 +645,7 @@ final class AudioPlayer {
     /// Called twice a second: notices a song that failed or has been stuck buffering.
     private func watchConnection() {
         guard current != nil else { return }
-        if player.currentItem?.status == .failed { recover(); return }
+        if activeItem?.status == .failed { recover(); return }
         switch player.timeControlStatus {
         case .waitingToPlayAtSpecifiedRate where streaming:
             if let since = stallStart {
@@ -602,16 +695,18 @@ final class AudioPlayer {
         if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { duration = d }
         isPlaying = player.timeControlStatus != .paused
         watchConnection()
+        preloadNextIfNeeded()
         updateNowPlaying()
         if Date().timeIntervalSince(lastReport) > 10, isPlaying { Task { await report() } }
     }
 
-    private func report(started: Bool = false, stopped: Bool = false) async {
-        guard let client, let item = current else { return }
+    private func report(started: Bool = false, stopped: Bool = false, item someItem: BaseItem? = nil,
+                        position: Double? = nil) async {
+        guard let client, let item = someItem ?? current else { return }
         lastReport = Date()
         let body: [String: Any] = [
             "ItemId": item.id,
-            "PositionTicks": Int64(max(0, currentTime) * 10_000_000),
+            "PositionTicks": Int64(max(0, position ?? currentTime) * 10_000_000),
             "IsPaused": !isPlaying,
             "PlayMethod": "DirectStream",
             "CanSeek": true,
