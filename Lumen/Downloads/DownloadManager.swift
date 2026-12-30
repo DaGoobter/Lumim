@@ -550,6 +550,7 @@ final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, AVAssetDownl
         switch (downloadTask.response?.mimeType ?? "").lowercased() {
         case "audio/aac", "audio/x-aac", "audio/aacp": ext = "aac"
         case "audio/mpeg", "audio/mp3": ext = "mp3"
+        case "audio/mp4", "audio/x-m4a", "audio/m4a": if ext.isEmpty || ext == "mp4" { ext = "m4a" }
         default: break
         }
         if ext.isEmpty { ext = "mp4" }

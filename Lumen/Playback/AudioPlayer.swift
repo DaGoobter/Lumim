@@ -65,6 +65,10 @@ final class AudioPlayer {
     @ObservationIgnored private var activeItem: AVPlayerItem?
     /// The next song, already loaded behind the current one.
     @ObservationIgnored private var preloaded: Preloaded?
+    /// Watches the queue player move on to the preloaded song.
+    @ObservationIgnored private var currentItemWatch: NSKeyValueObservation?
+    /// Where the song was when Next was pressed, for the "stopped" report of a song left early.
+    @ObservationIgnored private var skippedAt: Double?
 
     private struct Built {
         let playerItem: AVPlayerItem
@@ -105,6 +109,13 @@ final class AudioPlayer {
         // Stop at the end of a song, like a plain player, unless the next one is loaded behind it (then it moves on
         // by itself, with no pause in between).
         player.actionAtItemEnd = .pause
+        currentItemWatch = player.observe(\.currentItem, options: [.new]) { [weak self] player, _ in
+            let now = player.currentItem
+            Task { @MainActor [weak self] in
+                guard let self, let now, let p = self.preloaded, now === p.built.playerItem else { return }
+                self.handOver(to: p)
+            }
+        }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
                                                       queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
@@ -196,6 +207,7 @@ final class AudioPlayer {
         guard !entries.isEmpty else { return }
         if current == nil { play(entries: entries, startAt: 0, shuffle: false, station: nil, client: client); return }
         queue.insert(contentsOf: entries, at: min(index + 1, queue.count))
+        syncPreloaded()
     }
 
     /// Add to your queue: after the current song and anything you added before it, but before the rest of the
@@ -205,11 +217,13 @@ final class AudioPlayer {
         guard !entries.isEmpty else { return }
         if current == nil { play(entries: entries, startAt: 0, shuffle: false, station: nil, client: client); return }
         queue.insert(contentsOf: entries, at: min(endOfAdded, queue.count))
+        syncPreloaded()
     }
 
     /// Remove upcoming entries (offsets are within `upcoming`).
     func removeUpcoming(at offsets: IndexSet) {
         queue.remove(atOffsets: IndexSet(offsets.map { $0 + index + 1 }))
+        syncPreloaded()
     }
 
     /// Reorder upcoming entries (offsets are within `upcoming`).
@@ -217,12 +231,14 @@ final class AudioPlayer {
         var up = upcoming
         up.move(fromOffsets: source, toOffset: destination)
         queue = Array(queue[...index]) + up
+        syncPreloaded()
     }
 
     func clearUpcoming() {
         guard queue.indices.contains(index) else { return }
         queue = Array(queue[...index])
         station = nil
+        syncPreloaded()
     }
 
     func endStation() { station = nil }
@@ -245,6 +261,7 @@ final class AudioPlayer {
             queue = head + up.filter(\.added) + up.filter { !$0.added }.shuffled()
             isShuffled = true
         }
+        syncPreloaded()
     }
 
     func cycleRepeat() {
@@ -282,11 +299,13 @@ final class AudioPlayer {
     }
 
     func next() {
-        Task {
-            await report(stopped: true)
-            stopSpeech()
-            await advance(userSkipped: true)
+        // Tell the server in the background: waiting for it made skipping slow away from home.
+        if let item = current {
+            let spot = currentTime
+            Task { await report(stopped: true, item: item, position: spot) }
         }
+        stopSpeech()
+        Task { await advance(userSkipped: true) }
     }
 
     func previous() {
@@ -353,6 +372,13 @@ final class AudioPlayer {
         if index + 1 >= queue.count, repeatMode == .all, station == nil, !queue.isEmpty {
             index = 0
             loadCurrent(startAt: 0, allowIntro: false)
+            return
+        }
+        if index + 1 < queue.count, let p = preloaded, queue[index + 1].id == p.entryId,
+           player.items().contains(where: { $0 === p.built.playerItem }), player.currentItem === activeItem {
+            // The next song is already loaded behind this one: move on to it (the watcher catches up).
+            skippedAt = currentTime
+            player.advanceToNextItem()
             return
         }
         if index + 1 < queue.count {
@@ -429,6 +455,7 @@ final class AudioPlayer {
         stallStart = nil
         guard let built = makeItem(for: entry.item) else { return }
         preloaded = nil
+        skippedAt = nil
         player.actionAtItemEnd = .pause
         player.removeAllItems()
         player.insert(built.playerItem, after: nil)
@@ -487,36 +514,70 @@ final class AudioPlayer {
 
     // MARK: One song into the next
 
-    /// A song played to its end. If the next one was already loaded behind it, it's playing now: just catch up.
+    /// A song played to its end. If the next one is loaded behind it, the queue player moves on by itself and the
+    /// watcher on `currentItem` catches up (handOver); this only steps in when it didn't.
     private func songEnded(_ ended: AVPlayerItem) async {
-        player.actionAtItemEnd = .pause
-        let endedItem = current
-        let endedAt = endedItem?.runTimeTicks.map { Double($0) / 10_000_000 } ?? duration
-        if let p = preloaded, queue.indices.contains(index + 1), queue[index + 1].id == p.entryId,
-           player.currentItem === p.built.playerItem, repeatMode != .one {
-            preloaded = nil
-            index += 1
-            let entry = queue[index]
-            playedIds.insert(entry.item.id)
-            retryTask?.cancel()
-            retryTask = nil
-            stallStart = nil
-            use(p.built)
-            if let endedItem { Task { await report(stopped: true, item: endedItem, position: endedAt) } }
-            started(entry, at: 0, allowIntro: false, resume: false)
-            return
+        if let p = preloaded, queue.indices.contains(index + 1), queue[index + 1].id == p.entryId, repeatMode != .one {
+            if player.currentItem === p.built.playerItem { handOver(to: p); return }
+            if player.items().contains(where: { $0 === p.built.playerItem }) {
+                // Give the queue player a moment to move on by itself; nudge it if it hasn't.
+                try? await Task.sleep(for: .milliseconds(300))
+                guard activeItem === ended else { return }          // handed over meanwhile
+                if player.currentItem === ended { player.advanceToNextItem() }
+                if player.currentItem === p.built.playerItem, preloaded != nil { handOver(to: p) }
+                if activeItem !== ended { return }
+            }
         }
         dropPreloaded()
-        await report(stopped: true)
+        let endedItem = current
+        let endedAt = Self.length(of: ended) ?? endedItem?.runTimeTicks.map { Double($0) / 10_000_000 } ?? duration
+        if let endedItem { Task { await report(stopped: true, item: endedItem, position: endedAt) } }
         await advance()
+    }
+
+    /// The queue player is now playing the preloaded song: make it the current one.
+    private func handOver(to p: Preloaded) {
+        guard preloaded != nil else { return }
+        let ended = activeItem
+        let endedItem = current
+        preloaded = nil
+        player.actionAtItemEnd = .pause
+        guard queue.indices.contains(index + 1), queue[index + 1].id == p.entryId else {
+            // The queue changed at the last moment: play what's really next.
+            Task { await advance() }
+            return
+        }
+        let spot = skippedAt ?? ended.flatMap(Self.length(of:))
+            ?? endedItem?.runTimeTicks.map { Double($0) / 10_000_000 } ?? duration
+        skippedAt = nil
+        if let endedItem { Task { await report(stopped: true, item: endedItem, position: spot) } }
+        index += 1
+        let entry = queue[index]
+        playedIds.insert(entry.item.id)
+        retryTask?.cancel()
+        retryTask = nil
+        stallStart = nil
+        use(p.built)
+        stopSpeech()
+        started(entry, at: 0, allowIntro: false, resume: false)
+    }
+
+    private static func length(of item: AVPlayerItem) -> Double? {
+        let d = item.duration.seconds
+        return d.isFinite && d > 0 ? d : nil
+    }
+
+    /// The queue changed: if what's loaded behind this song isn't next anymore, take it out.
+    private func syncPreloaded() {
+        if let p = preloaded, !(queue.indices.contains(index + 1) && queue[index + 1].id == p.entryId) {
+            dropPreloaded()
+        }
     }
 
     /// Near the end of a song, load the next one behind it so it follows without a pause. (Not earlier: on a slow
     /// connection that would take bandwidth from the song playing now.) Songs with a DJ intro start the usual way.
     private func preloadNextIfNeeded() {
-        if let p = preloaded, !(queue.indices.contains(index + 1) && queue[index + 1].id == p.entryId) {
-            dropPreloaded()   // the queue changed: what's loaded isn't next anymore
-        }
+        syncPreloaded()
         guard preloaded == nil, let active = activeItem, player.currentItem === active, retryTask == nil,
               repeatMode != .one, !isAudiobook, player.timeControlStatus == .playing,
               duration > 0, duration - currentTime <= 20,
@@ -575,6 +636,8 @@ final class AudioPlayer {
     /// The song stopped or stalled because of the connection: switch to a saved copy, a lighter stream, a working
     /// address or the next saved song, and pick up from the same spot.
     private func recover() {
+        // Trouble with this song: don't let the queue player run on into the next one, or share the connection.
+        dropPreloaded()
         guard let item = current, retryTask == nil else { return }
         let net = MusicStreaming.shared
         let spot = currentTime
@@ -652,6 +715,7 @@ final class AudioPlayer {
                 if Date().timeIntervalSince(since) > 8 { stallStart = nil; recover() }
             } else {
                 stallStart = Date()
+                dropPreloaded()   // stalling: give this song the whole connection
             }
         case .playing:
             stallStart = nil
