@@ -7,6 +7,7 @@ This file updates itself after every change is pushed to main (see scripts/chang
 
 ## December 30, 2026
 
+- **0.4.272** iPhone, iPad, Apple TV: Next and the end of a song move on straight away
 - **0.4.271** iPhone, iPad: a downloaded album opens and plays with no connection
 - **0.4.270** iPhone, iPad: choose the quality music downloads at (Settings → Music → Download music as)
 - **0.4.269** iPhone, iPad, Apple TV: songs flow into the next one without a pause
