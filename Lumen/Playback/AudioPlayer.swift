@@ -374,6 +374,11 @@ final class AudioPlayer {
             loadCurrent(startAt: 0, allowIntro: false)
             return
         }
+        // The queue player already moved on to the preloaded song (a hand-over still on its way): catch up first,
+        // so a quick second Next skips from the right song.
+        if let p = preloaded, player.currentItem === p.built.playerItem, player.currentItem !== activeItem {
+            handOver(to: p)
+        }
         if index + 1 < queue.count, let p = preloaded, queue[index + 1].id == p.entryId,
            player.items().contains(where: { $0 === p.built.playerItem }), player.currentItem === activeItem {
             // The next song is already loaded behind this one: move on to it (the watcher catches up).
@@ -539,6 +544,12 @@ final class AudioPlayer {
     private func handOver(to p: Preloaded) {
         guard preloaded != nil else { return }
         let ended = activeItem
+        // The song before it failed or stopped short (not a skip): that's a connection problem, not the end.
+        if skippedAt == nil, let e = ended, Self.endedEarly(e) {
+            dropPreloaded(handOverIfPlaying: false)
+            recover()
+            return
+        }
         let endedItem = current
         preloaded = nil
         player.actionAtItemEnd = .pause
@@ -547,10 +558,10 @@ final class AudioPlayer {
             Task { await advance() }
             return
         }
-        let spot = skippedAt ?? ended.flatMap(Self.length(of:))
-            ?? endedItem?.runTimeTicks.map { Double($0) / 10_000_000 } ?? duration
+        let spot = ended.flatMap(Self.length(of:)) ?? endedItem?.runTimeTicks.map { Double($0) / 10_000_000 } ?? duration
+        // A skip was already reported by Next.
+        if skippedAt == nil, let endedItem { Task { await report(stopped: true, item: endedItem, position: spot) } }
         skippedAt = nil
-        if let endedItem { Task { await report(stopped: true, item: endedItem, position: spot) } }
         index += 1
         let entry = queue[index]
         playedIds.insert(entry.item.id)
@@ -560,6 +571,13 @@ final class AudioPlayer {
         use(p.built)
         stopSpeech()
         started(entry, at: 0, allowIntro: false, resume: false)
+    }
+
+    private static func endedEarly(_ item: AVPlayerItem) -> Bool {
+        if item.status == .failed { return true }
+        guard let length = length(of: item) else { return false }
+        let t = item.currentTime().seconds
+        return t.isFinite && t < length - 2
     }
 
     private static func length(of item: AVPlayerItem) -> Double? {
@@ -590,8 +608,14 @@ final class AudioPlayer {
         player.actionAtItemEnd = .advance
     }
 
-    private func dropPreloaded() {
+    /// Take the preloaded song out. If the queue player has already moved on to it, it's the current song now:
+    /// catch up instead (unless something went wrong with the song before it).
+    private func dropPreloaded(handOverIfPlaying: Bool = true) {
         guard let p = preloaded else { return }
+        if handOverIfPlaying, player.currentItem === p.built.playerItem, player.currentItem !== activeItem {
+            handOver(to: p)
+            return
+        }
         preloaded = nil
         player.actionAtItemEnd = .pause
         player.remove(p.built.playerItem)
@@ -637,7 +661,7 @@ final class AudioPlayer {
     /// address or the next saved song, and pick up from the same spot.
     private func recover() {
         // Trouble with this song: don't let the queue player run on into the next one, or share the connection.
-        dropPreloaded()
+        dropPreloaded(handOverIfPlaying: false)
         guard let item = current, retryTask == nil else { return }
         let net = MusicStreaming.shared
         let spot = currentTime
