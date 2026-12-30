@@ -269,7 +269,10 @@ final class MusicCache {
         guard let s = saved(itemId) else { return nil }
         let net = MusicStreaming.shared
         let wanted = net.quality
-        guard s.quality.rank >= wanted.rank || !net.isOnline || net.onCellular || net.stepDown > 0 else { return nil }
+        // A song saved ahead for this queue always plays: that's what it was saved for. Turning it down because the
+        // quality you'd want right now is higher meant streaming it from scratch, a long pause between songs.
+        guard keep.contains(itemId) || s.quality.rank >= wanted.rank || !net.isOnline || net.onCellular || net.stepDown > 0
+        else { return nil }
         touch(s.url)
         return s
     }

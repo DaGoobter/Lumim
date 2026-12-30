@@ -323,7 +323,9 @@ final class AudioPlayer {
             loadCurrent(startAt: 0, allowIntro: false)
             return
         }
-        await refillIfNeeded()
+        // Only wait for a station to top up when there's nothing left to play; otherwise start the next song now
+        // (loadCurrent tops the station up in the background).
+        if index + 1 >= queue.count { await refillIfNeeded() }
         if index + 1 >= queue.count, repeatMode == .all, station == nil, !queue.isEmpty {
             index = 0
             loadCurrent(startAt: 0, allowIntro: false)
