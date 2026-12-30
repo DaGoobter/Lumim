@@ -341,6 +341,13 @@ final class MusicCache {
     /// Load ahead: save these songs one after another (replaces any earlier load-ahead that hasn't finished).
     func loadAhead(_ items: [BaseItem], client: JellyfinClient) {
         queueTask?.cancel()
+        // Skipping songs used to leave every earlier download running, all at once on the same connection.
+        let wanted = Set(items.map(\.id))
+        for (id, task) in inFlight where !wanted.contains(id) {
+            task.cancel()
+            inFlight[id] = nil
+        }
+        guard !items.isEmpty else { return }
         let quality = MusicStreaming.shared.quality
         queueTask = Task {
             for item in items where !item.isAudiobook {

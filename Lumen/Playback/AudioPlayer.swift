@@ -77,6 +77,7 @@ final class AudioPlayer {
     @ObservationIgnored private var retryDelay: Double = 2
     @ObservationIgnored private var steadySince = Date()
     @ObservationIgnored private var currentFile: URL?
+    @ObservationIgnored private var aheadTask: Task<Void, Never>?
     @ObservationIgnored private var lastRouteCheck = Date.distantPast
     /// Asks the app to re-check which server address works (home or away).
     @ObservationIgnored var onNeedRoute: (() -> Void)?
@@ -443,12 +444,28 @@ final class AudioPlayer {
     // MARK: Bad signal
 
     /// Save the next few songs (and this one, if it's streaming) so they play even without signal.
+    /// A streaming song gets the connection to itself until it's playing (or for 8 seconds): on a slow connection,
+    /// saving other songs at the same moment made the song you picked take 10–15 seconds to start.
     private func prepareAhead() {
         guard let client, !isAudiobook else { return }
         let ahead = upcoming.prefix(3).map(\.item)
         MusicCache.shared.keep = Set(([current].compactMap { $0 } + ahead).map(\.id))
-        let list = (streaming ? [current].compactMap { $0 } : []) + ahead
-        if !list.isEmpty { MusicCache.shared.loadAhead(list, client: client) }
+        // Coming-up songs first: they matter most when you skip. This one (already streaming) last.
+        let list = ahead + (streaming ? [current].compactMap { $0 } : [])
+        aheadTask?.cancel()
+        MusicCache.shared.loadAhead([], client: client)   // stop saving songs that are no longer coming up
+        guard !list.isEmpty else { return }
+        guard streaming else { MusicCache.shared.loadAhead(list, client: client); return }
+        let songId = current?.id
+        aheadTask = Task { [weak self] in
+            for _ in 0..<16 {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, !Task.isCancelled, self.current?.id == songId else { return }
+                if self.player.timeControlStatus == .playing, self.player.currentTime().seconds > 0.3 { break }
+            }
+            guard let self, !Task.isCancelled, self.current?.id == songId else { return }
+            MusicCache.shared.loadAhead(list, client: client)
+        }
     }
 
     /// The next queue entry after `i` that's saved on this device, if any.
