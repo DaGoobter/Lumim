@@ -7,6 +7,8 @@ This file updates itself after every change is pushed to main (see scripts/chang
 
 ## December 30, 2026
 
+- **0.4.264** Server: Live TV channels 24/7 Movies, Movierama, Back-to-Back, Throwback Theater and Late Night Laughs play again instead of a black screen
+- **0.4.263** TestFlight: What to Test lists the newest changes; download pages include server changes
 - **0.4.262** All apps: a changelog on GitHub that keeps itself up to date
 - **0.4.261** iPhone/iPad: play files whose subtitles share a name when sending to AirPlay
 
