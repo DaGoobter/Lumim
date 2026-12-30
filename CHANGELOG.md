@@ -7,6 +7,7 @@ This file updates itself after every change is pushed to main (see scripts/chang
 
 ## December 30, 2026
 
+- **0.4.266** iPhone/iPad/Apple TV: music starts faster away from home
 - **0.4.265** Server: Live TV channels skip a missing movie instead of going black, and are cleaned up nightly after the movie tidy-up
 - **0.4.264** Server: Live TV channels 24/7 Movies, Movierama, Back-to-Back, Throwback Theater and Late Night Laughs play again instead of a black screen
 - **0.4.263** TestFlight: What to Test lists the newest changes; download pages include server changes
