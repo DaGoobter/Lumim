@@ -355,8 +355,17 @@ struct AlbumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .artColor(from: app.client?.albumArtURL(for: album, width: 300), into: $color)
         .task {
-            guard let client = app.client, tracks.isEmpty else { return }
-            tracks = (try? await (isPlaylist ? client.playlistItems(album.id) : client.albumTracks(album.id))) ?? []
+            guard tracks.isEmpty else { return }
+            if let client = app.client {
+                tracks = (try? await (isPlaylist ? client.playlistItems(album.id) : client.albumTracks(album.id))) ?? []
+            }
+            // No connection: show the album's downloaded songs, so a saved album still plays offline.
+            if tracks.isEmpty, !isPlaylist {
+                tracks = DownloadManager.shared.records.values
+                    .filter { $0.item.albumId == album.id && $0.state == .completed }
+                    .map(\.item)
+                    .sorted { ($0.parentIndexNumber ?? 1, $0.trackNumber ?? 0) < ($1.parentIndexNumber ?? 1, $1.trackNumber ?? 0) }
+            }
         }
     }
 
