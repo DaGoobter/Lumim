@@ -7,4 +7,6 @@ cd "$(git rev-parse --show-toplevel)"
 base=$(tr -d ' \r\n' < VERSION)
 last=$(git log -1 --format=%H -- VERSION 2>/dev/null || true)
 n=0; [ -n "$last" ] && n=$(git rev-list --count "$last"..HEAD)
+# The changelog's own automatic commits ("Changelog: update ...") change no app, so they don't count.
+[ -n "$last" ] && n=$(( n - $(git rev-list --count --grep='^Changelog: update' "$last"..HEAD) ))
 echo "${base%.*}.$(( ${base##*.} + n ))"

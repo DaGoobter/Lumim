@@ -50,3 +50,5 @@ jobs:
         run: |
           gh release view roku-latest >/dev/null 2>&1 || gh release create roku-latest --title "Huefin for Roku (latest beta)" --notes "Newest Roku build. Upload Huefin-roku.zip to your Roku beta app in the Roku Developer Dashboard (see roku/README.md)." --prerelease
           gh release upload roku-latest build/Huefin-roku.zip --clobber
+          { echo "Newest Roku build. Upload Huefin-roku.zip to your Roku beta app in the Roku Developer Dashboard (see roku/README.md)."; echo; echo "Version $(${GITHUB_WORKSPACE}/scripts/version.sh). Newest changes:"; echo; python3 "${GITHUB_WORKSPACE}/scripts/changelog.py" --notes Roku 15; echo; echo "Full list: CHANGELOG.md"; } > "$RUNNER_TEMP/notes.md"
+          gh release edit roku-latest --notes-file "$RUNNER_TEMP/notes.md"

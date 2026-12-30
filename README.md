@@ -5,6 +5,8 @@
 Huefin is a Jellyfin client built around playing everything at its best quality: Direct Play, Dolby Vision, HDR10
 and lossless audio, with as little converting on the server as possible.
 
+What changed, and in which version: see [CHANGELOG.md](CHANGELOG.md). It updates itself after every push to main.
+
 ## Apps
 
 | App | Folder | How it's built |

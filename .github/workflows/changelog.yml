@@ -1,0 +1,44 @@
+name: Changelog
+
+# After every push to main, rewrites CHANGELOG.md from the commit messages (scripts/changelog.py) and saves it.
+# Its commits start with "Changelog: update", which scripts/version.sh doesn't count, so app versions don't jump.
+# A push made with the workflow's own token starts no other workflows, so this never triggers app builds.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['CHANGELOG.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: changelog
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0   # the whole history: every change and its version
+
+      - name: Write CHANGELOG.md and save it if it changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase --quiet origin main
+            python3 scripts/changelog.py
+            git add CHANGELOG.md
+            if git diff --cached --quiet; then echo "Changelog already up to date"; exit 0; fi
+            git commit --quiet -m "Changelog: update for $(scripts/version.sh) [skip ci]"
+            if git push --quiet origin HEAD:main; then exit 0; fi
+            echo "Someone pushed at the same moment; trying again"
+            git reset --quiet --hard origin/main
+            sleep $((attempt * 5))
+          done
+          exit 1
