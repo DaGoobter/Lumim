@@ -7,6 +7,8 @@ This file updates itself after every change is pushed to main (see scripts/chang
 
 ## December 30, 2026
 
+- **0.4.270** iPhone, iPad: choose the quality music downloads at (Settings → Music → Download music as)
+- **0.4.269** iPhone, iPad, Apple TV: songs flow into the next one without a pause
 - **0.4.268** iPhone/iPad: music away from home stops buffering mid-song
 - **0.4.267** iPhone/iPad/Apple TV: the next song plays right away from the songs saved ahead
 - **0.4.266** iPhone/iPad/Apple TV: music starts faster away from home
