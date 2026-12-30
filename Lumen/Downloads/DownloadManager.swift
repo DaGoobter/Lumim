@@ -284,10 +284,15 @@ final class DownloadManager {
     private func begin(_ id: String, client: JellyfinClient) async {
         guard var record = records[id] else { return }
         let item = record.item
-        // Music and books: always the original file, byte for byte.
+        // Music: the original file, or a smaller copy at the "Download music" quality. Books: always the original.
         if item.isAudio || item.isBook {
             record.kind = .original
-            let task = fileSession.downloadTask(with: client.originalDownloadURL(itemId: item.id))
+            var source = client.originalDownloadURL(itemId: item.id)
+            let quality = MusicStreaming.shared.downloadQuality
+            if item.isAudio, !item.isAudiobook, quality.kbps != nil {
+                source = MusicStreaming.shared.fileURL(client: client, itemId: item.id, quality: quality)
+            }
+            let task = fileSession.downloadTask(with: source)
             task.taskDescription = item.id
             task.resume()
             record.state = .downloading
@@ -541,6 +546,12 @@ final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, AVAssetDownl
         }
         // The temp file is deleted when this method returns, so move it synchronously.
         var ext = (downloadTask.response?.suggestedFilename as NSString?)?.pathExtension ?? ""
+        // A song the server converted: name it after what it is, or the player won't open it.
+        switch (downloadTask.response?.mimeType ?? "").lowercased() {
+        case "audio/aac", "audio/x-aac", "audio/aacp": ext = "aac"
+        case "audio/mpeg", "audio/mp3": ext = "mp3"
+        default: break
+        }
         if ext.isEmpty { ext = "mp4" }
         let dest = downloadsDirectory().appendingPathComponent("\(id).\(ext)")
         try? FileManager.default.removeItem(at: dest)

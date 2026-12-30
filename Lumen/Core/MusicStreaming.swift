@@ -70,6 +70,10 @@ final class MusicStreaming {
     var cellularQuality: MusicQuality {
         didSet { UserDefaults.standard.set(cellularQuality.rawValue, forKey: "huefin.music.cellular") }
     }
+    /// The quality songs download at (Downloads, albums and playlists you save). Original keeps the file untouched.
+    var downloadQuality: MusicQuality {
+        didSet { UserDefaults.standard.set(downloadQuality.rawValue, forKey: "huefin.music.download") }
+    }
     /// Most room the music cache may take, in megabytes.
     var cacheLimitMB: Int {
         didSet { UserDefaults.standard.set(cacheLimitMB, forKey: "huefin.music.cacheMB"); MusicCache.shared.trim() }
@@ -100,6 +104,8 @@ final class MusicStreaming {
         let d = UserDefaults.standard
         wifiQuality = d.string(forKey: "huefin.music.wifi").flatMap(MusicQuality.init) ?? .lossless
         cellularQuality = d.string(forKey: "huefin.music.cellular").flatMap(MusicQuality.init) ?? .auto
+        let dl = d.string(forKey: "huefin.music.download").flatMap(MusicQuality.init) ?? .lossless
+        downloadQuality = dl == .auto ? .lossless : dl
         #if os(tvOS)
         cacheLimitMB = d.object(forKey: "huefin.music.cacheMB") as? Int ?? 500
         smartCache = false

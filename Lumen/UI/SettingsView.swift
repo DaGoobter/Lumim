@@ -567,6 +567,11 @@ struct MusicStreamingSection: View {
         Section {
             Picker("At home", selection: $music.wifiQuality) { options }
             Picker("Away or on cellular", selection: $music.cellularQuality) { options }
+            Picker("Download music as", selection: $music.downloadQuality) {
+                ForEach(MusicQuality.levels) { q in
+                    Text(q.kbps.map { "\(q.label) (\($0) kbps)" } ?? "Original files").tag(q)
+                }
+            }
             Toggle("Save favorites & most played", isOn: $music.smartCache)
             Picker("Space for saved music", selection: $music.cacheLimitMB) {
                 ForEach([500, 1024, 2048, 5120, 10240], id: \.self) { mb in
