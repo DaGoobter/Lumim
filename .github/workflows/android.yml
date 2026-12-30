@@ -120,5 +120,5 @@ jobs:
           cp app/build/outputs/apk/release/*.apk Huefin.apk
           gh release view android-latest >/dev/null 2>&1 || gh release create android-latest --title "Huefin for Android (latest)" --notes "Newest Android build. Download Huefin.apk on your phone and open it to install or update." --prerelease
           gh release upload android-latest Huefin.apk --clobber
-          { echo "Newest Android build. Download Huefin.apk on your phone and open it to install or update."; echo; echo "Version $(${GITHUB_WORKSPACE}/scripts/version.sh). Newest changes:"; echo; python3 "${GITHUB_WORKSPACE}/scripts/changelog.py" --notes Android 15; echo; echo "Full list: CHANGELOG.md"; } > "$RUNNER_TEMP/notes.md"
+          { echo "Newest Android build. Download Huefin.apk on your phone and open it to install or update."; echo; echo "Version $(${GITHUB_WORKSPACE}/scripts/version.sh). Newest changes:"; echo; python3 "${GITHUB_WORKSPACE}/scripts/changelog.py" --notes Android,Server 15; echo; echo "Full list: CHANGELOG.md"; } > "$RUNNER_TEMP/notes.md"
           gh release edit android-latest --notes-file "$RUNNER_TEMP/notes.md"

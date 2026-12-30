@@ -8,6 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # scripts/changelog.py reads the history for "What to Test"
       - name: Set up Test Information, the Family & Friends link, and beta review
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

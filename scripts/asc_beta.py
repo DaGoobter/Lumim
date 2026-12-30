@@ -24,8 +24,20 @@ DESCRIPTION = ("Huefin is a player for your own Jellyfin media server: movies, s
 NOTES = ("Huefin needs a Jellyfin server. For review, use the public Jellyfin demo server: "
          "enter the server address https://demo.jellyfin.org/stable, username \"demo\", "
          "and leave the password blank.")
-WHATS_NEW = ("Browse your library, play movies, shows and music. "
-             "Please report anything slow or broken with the Feedback button in Settings.")
+FEEDBACK = "Please report anything slow or broken with the Feedback button in Settings."
+
+
+def whats_new(words):
+    """TestFlight's "What to Test": the newest CHANGELOG lines for these apps (scripts/changelog.py --notes)."""
+    import subprocess
+    try:
+        notes = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "changelog.py"),
+                                "--notes", words, "12"], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        notes = ""
+    if not notes:
+        return "Browse your library, play movies, shows and music. " + FEEDBACK
+    return ("Newest changes:\n" + notes)[:3900 - len(FEEDBACK)] + "\n\n" + FEEDBACK
 
 
 def token():
@@ -129,12 +141,13 @@ def main():
 
     for plat, b in newest.items():
         label = {"IOS": "iPhone/iPad", "TV_OS": "Apple TV"}.get(plat, plat)
+        words = {"IOS": "iPhone,iPad,Server", "TV_OS": "Apple TV,Server"}.get(plat, "Server")
         bid = b["id"]
         bl = api("GET", f"/builds/{bid}/betaBuildLocalizations")["data"]
         if bl:
-            api("PATCH", f"/betaBuildLocalizations/{bl[0]['id']}", {"data": {"type": "betaBuildLocalizations", "id": bl[0]["id"], "attributes": {"whatsNew": WHATS_NEW}}})
+            api("PATCH", f"/betaBuildLocalizations/{bl[0]['id']}", {"data": {"type": "betaBuildLocalizations", "id": bl[0]["id"], "attributes": {"whatsNew": whats_new(words)}}})
         else:
-            api("POST", "/betaBuildLocalizations", {"data": {"type": "betaBuildLocalizations", "attributes": {"locale": "en-US", "whatsNew": WHATS_NEW},
+            api("POST", "/betaBuildLocalizations", {"data": {"type": "betaBuildLocalizations", "attributes": {"locale": "en-US", "whatsNew": whats_new(words)},
                                                               "relationships": {"build": {"data": {"type": "builds", "id": bid}}}}})
         api("POST", f"/betaGroups/{group['id']}/relationships/builds", {"data": [{"type": "builds", "id": bid}]}, ok=(409,))
         r = api("POST", "/betaAppReviewSubmissions", {"data": {"type": "betaAppReviewSubmissions",
