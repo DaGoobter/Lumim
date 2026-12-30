@@ -612,6 +612,23 @@ final class JellyfinClient {
         return URL(string: full)
     }
 
+    /// The server lists every text subtitle in its HLS stream list when the subtitle is sent "Hls"; if two share a name
+    /// Apple's player refuses the whole list (-12642 "duplicate name"). Burn the chosen subtitle in instead, or drop it.
+    static func withoutHLSSubtitleList(_ url: URL) -> URL {
+        guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false), var items = comps.percentEncodedQueryItems,
+              items.contains(where: { $0.name.lowercased() == "subtitlemethod" && $0.value?.lowercased() == "hls" })
+        else { return url }
+        let index = items.first { $0.name.lowercased() == "subtitlestreamindex" }?.value.flatMap { Int($0) } ?? -1
+        if index >= 0 {
+            items = items.map { $0.name.lowercased() == "subtitlemethod" ? URLQueryItem(name: $0.name, value: "Encode") : $0 }
+        } else {
+            let drop: Set<String> = ["subtitlemethod", "subtitlestreamindex", "subtitlecodec"]
+            items = items.filter { !drop.contains($0.name.lowercased()) }
+        }
+        comps.percentEncodedQueryItems = items
+        return comps.url ?? url
+    }
+
     /// Burning subtitles into the picture forces a full video re-encode (and loses Dolby Vision/HDR).
     /// Until subtitle selection exists, strip any burn-in request so the video can be copied untouched.
     static func removingSubtitleBurnIn(_ path: String) -> String {

@@ -238,6 +238,9 @@ final class PlayerModel {
     /// This stream asked the server to keep HDR; if it fails, ask once more for the normal one.
     @ObservationIgnored private var askedForHDR = false
     @ObservationIgnored private var hdrStreamFailed = false
+    /// Apple's player refused the server's stream list because two subtitles share a name ("duplicate name ... for
+    /// rendition group subs"): ask again with the chosen subtitle drawn into the picture instead of listed.
+    @ObservationIgnored private var hlsSubtitlesFailed = false
     @ObservationIgnored private var externalCancellable: AnyCancellable?
     /// True while video is going to an AirPlay screen (car, TV); we then send a stream any receiver can decode.
     private(set) var airPlayMode = false
@@ -947,8 +950,10 @@ final class PlayerModel {
                 } else if let t = src.transcodingUrl,
                           let u = client.absoluteURL(serverRelative: t, allowSubtitleBurnIn: serverSub >= 0) {
                     if !airPlayMode, !hdrStreamFailed, serverSub < 0, let hdr = DeviceCapabilities.askingForHDR(u, source: src) {
-                        url = hdr
+                        url = hlsSubtitlesFailed ? JellyfinClient.withoutHLSSubtitleList(hdr) : hdr
                         askedForHDR = true
+                    } else if hlsSubtitlesFailed {
+                        url = JellyfinClient.withoutHLSSubtitleList(u)
                     } else {
                         url = u
                     }
@@ -1050,6 +1055,16 @@ final class PlayerModel {
             if let e = item.error as NSError?, e.code == NSURLErrorCancelled { return }
             let detail = PlaybackDiary.describe(item, player: player)
             if isLive, await reconnectLive(reason: "The channel dropped. Reconnecting…") { diary.stalled(detail); return }
+            if !hlsSubtitlesFailed, !stopped, !isLive, detail.contains("EXT-X-MEDIA"), detail.contains("duplicate name") {
+                // Two subtitles in the file have the same name, and Apple's player rejects the whole stream for it.
+                hlsSubtitlesFailed = true
+                diary.note("subtitle list refused (\(detail.prefix(200))); asking with the subtitle drawn into the picture")
+                let now = player.currentTime().seconds
+                let spot = itemReady && now.isFinite && now > 0 ? Int64(now * 10_000_000) : pendingSeekTicks
+                if let old = playSessionId, let client { await client.stopEncoding(playSessionId: old) }
+                await load(startTicks: spot)
+                return
+            }
             if askedForHDR, !hdrStreamFailed, !stopped {
                 // The server couldn't make the HDR version after all: carry on from here with the normal one.
                 hdrStreamFailed = true
