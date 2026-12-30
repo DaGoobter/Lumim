@@ -396,7 +396,7 @@ final class AudioPlayer {
         let playerItem = AVPlayerItem(asset: asset)
         playerItem.audioTimePitchAlgorithm = .timeDomain   // natural voice at 1.5×/2×
         // Hold more music in memory on the go, so short dead zones pass unnoticed.
-        playerItem.preferredForwardBufferDuration = net.onCellular ? 60 : 0
+        playerItem.preferredForwardBufferDuration = (net.onCellular || net.awayFromHome) ? 60 : 0
         player.replaceCurrentItem(with: playerItem)
         if seconds > 1 { player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
         currentTime = seconds

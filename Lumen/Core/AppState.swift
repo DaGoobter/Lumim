@@ -245,6 +245,7 @@ final class AppState {
 
         let routeChanged = route != newRoute || client?.baseURL != target
         route = newRoute
+        MusicStreaming.shared.awayFromHome = newRoute == .remote
         if client?.baseURL != target {
             client = JellyfinClient(baseURL: target, deviceName: UIDevice.current.name, token: s.token, userId: s.userId)
         }

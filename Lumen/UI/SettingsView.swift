@@ -565,8 +565,8 @@ struct MusicStreamingSection: View {
 
     var body: some View {
         Section {
-            Picker("On Wi‑Fi", selection: $music.wifiQuality) { options }
-            Picker("On cellular", selection: $music.cellularQuality) { options }
+            Picker("At home", selection: $music.wifiQuality) { options }
+            Picker("Away or on cellular", selection: $music.cellularQuality) { options }
             Toggle("Save favorites & most played", isOn: $music.smartCache)
             Picker("Space for saved music", selection: $music.cacheLimitMB) {
                 ForEach([500, 1024, 2048, 5120, 10240], id: \.self) { mb in
@@ -578,7 +578,7 @@ struct MusicStreamingSection: View {
         } header: {
             Text("Music")
         } footer: {
-            Text("Automatic matches your signal. The next few songs save as you listen, so music keeps playing through dead zones. Favorites save on Wi‑Fi only.")
+            Text("Automatic matches your signal. The next few songs save as you listen, so music keeps playing through dead zones. Favorites save on home Wi‑Fi only.")
         }
     }
 

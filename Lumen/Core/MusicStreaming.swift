@@ -80,6 +80,9 @@ final class MusicStreaming {
     }
 
     private(set) var onCellular = false
+    /// Connected through the away-from-home address: the home internet's upload is the limit, however fast
+    /// the Wi‑Fi here is, so music follows the "Away from home" (cellular) choice and saves ahead for longer.
+    var awayFromHome = false
     private(set) var lowDataMode = false
     private(set) var isOnline = true
     /// Last measured speed to the server (bits per second), from the app's connection check.
@@ -128,7 +131,7 @@ final class MusicStreaming {
 
     /// The quality to fetch songs at right now.
     var quality: MusicQuality {
-        let chosen = onCellular ? cellularQuality : wifiQuality
+        let chosen = (onCellular || awayFromHome) ? cellularQuality : wifiQuality
         var q = chosen
         if chosen == .auto {
             if lowDataMode {
@@ -385,7 +388,8 @@ final class MusicCache {
     /// On Wi‑Fi, save your favorites, most played and recently played songs (at most every 6 hours).
     func smartFill(client: JellyfinClient) {
         let net = MusicStreaming.shared
-        guard net.smartCache, net.isOnline, !net.onCellular, !net.lowDataMode, smartTask == nil else { return }
+        // Home Wi‑Fi only: away from home it competed with the song you were listening to.
+        guard net.smartCache, net.isOnline, !net.onCellular, !net.awayFromHome, !net.lowDataMode, smartTask == nil else { return }
         let last = UserDefaults.standard.double(forKey: "huefin.music.smartAt")
         guard Date().timeIntervalSince1970 - last > 6 * 3600 else { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "huefin.music.smartAt")
@@ -399,7 +403,7 @@ final class MusicCache {
             let songs = (await fav + most + recent).filter { seen.insert($0.id).inserted && !$0.isAudiobook }
             let room = Int64(net.cacheLimitMB) * 1_048_576 * 8 / 10   // leave space for load-ahead
             for song in songs {
-                guard !Task.isCancelled, net.isOnline, !net.onCellular, usedBytes < room else { return }
+                guard !Task.isCancelled, net.isOnline, !net.onCellular, !net.awayFromHome, usedBytes < room else { return }
                 await fetch(song, quality: quality, client: client)
             }
         }
