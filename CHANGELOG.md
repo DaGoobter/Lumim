@@ -5,6 +5,10 @@ the apps built from it show (Settings → About). An app on that version or newe
 
 This file updates itself after every change is pushed to main (see scripts/changelog.py).
 
+## January 1, 2027
+
+- **0.4.274** All apps: leaving a Live TV channel lets the server stop tuning it, instead of keeping it open for hours
+
 ## December 30, 2026
 
 - **0.4.273** iPhone, iPad, Apple TV: a song that drops out picks up again instead of skipping to the next
