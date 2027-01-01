@@ -153,7 +153,7 @@ class Client {
     }
     /** Releases a Live TV tuner/stream the server opened for us. */
     closeLiveStream(liveStreamId: string): Promise<any> {
-        return this.send('LiveTv/LiveStreams/Close', undefined, 'POST', { liveStreamId }).catch(() => null);
+        return this.send('LiveStreams/Close', undefined, 'POST', { liveStreamId }).catch(() => null);
     }
     /** A text report into the server's log folder (Dashboard → Logs, "upload_Huefin_<version>_….log"), like the other Huefin apps. */
     clientLog(text: string): Promise<any> {

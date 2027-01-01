@@ -714,7 +714,7 @@ impl JellyfinClient {
     pub async fn close_live_stream(&self, live_stream_id: &str) {
         let _ = self
             .send_raw(
-                "LiveTv/LiveStreams/Close",
+                "LiveStreams/Close",
                 &[("liveStreamId", Some(live_stream_id))],
                 Method::POST,
                 None,

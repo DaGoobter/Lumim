@@ -530,10 +530,11 @@ final class JellyfinClient {
         return comps.url ?? url
     }
 
+    /// Jellyfin's endpoint is /LiveStreams/Close (not under LiveTv/): the old path 404ed, so channels stayed tuned.
     /// Runs in a task of its own: leaving the player cancels the task that was loading, and a cancelled task's
     /// requests never reach the server, which then kept the channel open.
     func closeLiveStream(_ liveStreamId: String) async {
-        await Task { _ = try? await self.send("LiveTv/LiveStreams/Close", query: ["liveStreamId": liveStreamId]) }.value
+        await Task { _ = try? await self.send("LiveStreams/Close", query: ["liveStreamId": liveStreamId]) }.value
     }
 
     // MARK: Playback

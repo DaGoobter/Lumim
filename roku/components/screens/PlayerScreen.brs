@@ -883,7 +883,7 @@ sub endPlayback()
     m.seekTimer.control = "stop"
     if m.started then report("Sessions/Playing/Stopped")
     m.started = false
-    if m.liveStreamId <> invalid then jfPost("LiveTv/LiveStreams/Close", { liveStreamId: m.liveStreamId }, invalid, "close", "onReported")
+    if m.liveStreamId <> invalid then jfPost("LiveStreams/Close", { liveStreamId: m.liveStreamId }, invalid, "close", "onReported")
     if m.playSessionId <> invalid then startRequest(jfUrl("Videos/ActiveEncodings", { deviceId: deviceId(), playSessionId: m.playSessionId }), "DELETE", jfHeaders(), "{}", "enc", "onReported")
     m.liveStreamId = invalid
     m.playSessionId = invalid

@@ -228,7 +228,7 @@ class JellyfinClient(val baseUrl: String, var accessToken: String? = null, var u
             "sortBy" to "StartDate", "limit" to "3000", "enableImages" to "false"))
         return r.items.groupBy { it.channelId ?: "" }
     }
-    suspend fun closeLiveStream(id: String) { runCatching { send("LiveTv/LiveStreams/Close", mapOf("liveStreamId" to id)) } }
+    suspend fun closeLiveStream(id: String) { runCatching { send("LiveStreams/Close", mapOf("liveStreamId" to id)) } }
 
     // MARK: Playback
 
